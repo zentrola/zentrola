@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	billingapp "github.com/zentrola/zentrola/internal/application/billing"
 	gw "github.com/zentrola/zentrola/internal/application/gateway"
+	kb "github.com/zentrola/zentrola/internal/application/knowledge"
 	mgmt "github.com/zentrola/zentrola/internal/application/management"
 	quotaapp "github.com/zentrola/zentrola/internal/application/quota"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
@@ -29,6 +30,7 @@ type SecurityHandlers struct {
 	Keys               *appsec.Keys
 	Management         *mgmt.Service
 	Applications       *mgmt.ApplicationService
+	Knowledge          *kb.Service
 	Gateway            *GatewayHandler
 	OpenAI             *GatewayHandler
 	ActiveModels       gw.ActiveModelReader
@@ -174,6 +176,10 @@ func (s *SecurityHandlers) mount(r chi.Router) {
 			// @Router /api/v1/access-keys/{id}/revoke [post]
 			protected.Post("/access-keys/{id}/revoke", s.revokeKey)
 			protected.Put("/access-keys/{id}/management-permission", s.setKeyManagementPermission)
+			// 知识库路由独立于其他管理服务挂载，只依赖知识库服务本身。
+			if s.Knowledge != nil {
+				s.mountKnowledgeRoutes(protected)
+			}
 			if s.Management != nil {
 				s.mountManagement(protected)
 			}

@@ -1,0 +1,265 @@
+package http
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	kb "github.com/zentrola/zentrola/internal/application/knowledge"
+	mgmt "github.com/zentrola/zentrola/internal/application/management"
+)
+
+// knowledgePage 把通用分页参数转换为知识库用例的分页；需要探测下一页时多取一条。
+func knowledgePage(p mgmt.Page) kb.Page {
+	limit := p.Limit
+	if p.ProbeNext {
+		limit++
+	}
+	return kb.Page{After: p.After, Limit: limit}
+}
+
+func knowledgePageData[T any](data kb.PageData[T], err error) (mgmt.PageData[T], error) {
+	return mgmt.PageData[T]{Items: data.Items, Total: data.Total}, err
+}
+
+func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
+	k := s.Knowledge
+	// @Summary 知识库列表
+	// @Tags 知识库
+	// @Description 按 ID 倒序分页，含文章数、文件数、切块数，以及待处理与失败的数量（用于展示重新处理进度）。
+	// @Produce json
+	// @Security AdminBearer
+	// @Param status query string false "状态" Enums(READY,REINDEXING,DISABLED)
+	// @Param after query string false "上一页最后一条的 ID"
+	// @Param limit query int false "每页条数，1～100，默认 50"
+	// @Success 200 {object} response{data=PageResponse[kb.KnowledgeBase]}
+	// @Failure 400,401,503 {object} response
+	// @Router /api/v1/knowledge-bases [get]
+	r.Get("/knowledge-bases", listEndpoint(func(req *http.Request, page mgmt.Page) (mgmt.PageData[kb.KnowledgeBase], error) {
+		return knowledgePageData(k.KnowledgeBases(req.Context(), adminFrom(req), knowledgePage(page), strings.TrimSpace(req.URL.Query().Get("status"))))
+	}, func(value kb.KnowledgeBase) int64 { return value.ID }, "status"))
+	// @Summary 创建知识库
+	// @Tags 知识库
+	// @Description 向量模型必须是已启用、只由一个服务商提供的向量模型；维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50。
+	// @Accept json
+	// @Produce json
+	// @Security AdminBearer
+	// @Param body body KnowledgeBaseRequest true "知识库字段"
+	// @Success 201 {object} response{data=kb.KnowledgeBase}
+	// @Failure 400,401,404,409,503 {object} response
+	// @Router /api/v1/knowledge-bases [post]
+	r.Post("/knowledge-bases", func(w http.ResponseWriter, req *http.Request) {
+		input, ok := decodeRequest[KnowledgeBaseRequest](w, req)
+		if !ok {
+			return
+		}
+		data, err := k.CreateKnowledgeBase(req.Context(), adminFrom(req), input.input(), requestMeta(req))
+		adminResult(w, req, http.StatusCreated, data, err)
+	})
+	// @Summary 知识库详情
+	// @Tags 知识库
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "知识库 ID"
+	// @Success 200 {object} response{data=kb.KnowledgeBase}
+	// @Failure 400,401,404,503 {object} response
+	// @Router /api/v1/knowledge-bases/{id} [get]
+	r.Get("/knowledge-bases/{id}", func(w http.ResponseWriter, req *http.Request) {
+		id, err := routeID(req, "id")
+		if err != nil {
+			securityError(w, req, err)
+			return
+		}
+		data, err := k.KnowledgeBase(req.Context(), adminFrom(req), id)
+		adminResult(w, req, http.StatusOK, data, err)
+	})
+	// @Summary 修改知识库名称与说明
+	// @Tags 知识库
+	// @Description 只修改名称和说明，不触发重新处理；修改向量模型或切块参数请使用 reconfigure。
+	// @Accept json
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "知识库 ID"
+	// @Param body body KnowledgeBaseInfoRequest true "名称与说明"
+	// @Success 200 {object} response{data=kb.KnowledgeBase}
+	// @Failure 400,401,404,409,503 {object} response
+	// @Router /api/v1/knowledge-bases/{id} [patch]
+	r.Patch("/knowledge-bases/{id}", func(w http.ResponseWriter, req *http.Request) {
+		input, ok := decodeRequest[KnowledgeBaseInfoRequest](w, req)
+		if !ok {
+			return
+		}
+		id, err := routeID(req, "id")
+		if err != nil {
+			securityError(w, req, err)
+			return
+		}
+		data, err := k.UpdateKnowledgeBase(req.Context(), adminFrom(req), id, input.Name, input.Description, requestMeta(req))
+		adminResult(w, req, http.StatusOK, data, err)
+	})
+	// @Summary 预估重新处理的影响
+	// @Tags 知识库
+	// @Description 按新的向量模型、维度和切块参数预估影响范围，不做修改：将删除的切块数、需重新处理的文章与文件数、按现有切块估算的 Token 数。
+	// @Accept json
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "知识库 ID"
+	// @Param body body KnowledgeVectorConfigRequest true "新配置"
+	// @Success 200 {object} response{data=kb.ReindexEstimate}
+	// @Failure 400,401,404,409,503 {object} response
+	// @Router /api/v1/knowledge-bases/{id}/reindex-estimate [post]
+	r.Post("/knowledge-bases/{id}/reindex-estimate", func(w http.ResponseWriter, req *http.Request) {
+		input, ok := decodeRequest[KnowledgeVectorConfigRequest](w, req)
+		if !ok {
+			return
+		}
+		id, err := routeID(req, "id")
+		if err != nil {
+			securityError(w, req, err)
+			return
+		}
+		data, err := k.EstimateReindex(req.Context(), adminFrom(req), id, input.config())
+		adminResult(w, req, http.StatusOK, data, err)
+	})
+	// @Summary 修改向量配置并重新处理
+	// @Tags 知识库
+	// @Description 修改向量模型、维度或切块参数：同一事务删除该库全部切块，文章和文件全部重新排队，知识库进入 REINDEXING；处理期间照常检索，但结果不完整。配置没有变化时不做任何事。停用的知识库不能修改。
+	// @Accept json
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "知识库 ID"
+	// @Param body body KnowledgeVectorConfigRequest true "新配置"
+	// @Success 200 {object} response{data=kb.KnowledgeBase}
+	// @Failure 400,401,404,409,503 {object} response
+	// @Router /api/v1/knowledge-bases/{id}/reconfigure [post]
+	r.Post("/knowledge-bases/{id}/reconfigure", func(w http.ResponseWriter, req *http.Request) {
+		input, ok := decodeRequest[KnowledgeVectorConfigRequest](w, req)
+		if !ok {
+			return
+		}
+		id, err := routeID(req, "id")
+		if err != nil {
+			securityError(w, req, err)
+			return
+		}
+		data, err := k.Reconfigure(req.Context(), adminFrom(req), id, input.config(), requestMeta(req))
+		adminResult(w, req, http.StatusOK, data, err)
+	})
+	// @Summary 启用或停用知识库
+	// @Tags 知识库
+	// @Description 停用后不可检索，后台任务跳过该库；重新处理中不能停用。
+	// @Accept json
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "知识库 ID"
+	// @Param body body UpdateStatusRequest true "ACTIVE=启用；DISABLED=停用"
+	// @Success 200 {object} response{data=kb.KnowledgeBase}
+	// @Failure 400,401,404,409,503 {object} response
+	// @Router /api/v1/knowledge-bases/{id}/status [post]
+	r.Post("/knowledge-bases/{id}/status", func(w http.ResponseWriter, req *http.Request) {
+		input, ok := decodeRequest[UpdateStatusRequest](w, req)
+		if !ok {
+			return
+		}
+		id, err := routeID(req, "id")
+		if err != nil {
+			securityError(w, req, err)
+			return
+		}
+		data, err := k.SetKnowledgeBaseStatus(req.Context(), adminFrom(req), id, input.Status == "ACTIVE", requestMeta(req))
+		adminResult(w, req, http.StatusOK, data, err)
+	})
+	// @Summary 删除知识库
+	// @Tags 知识库
+	// @Description 逻辑删除知识库和分类，物理删除文章、文件、切块与向量索引；不可恢复，用量与操作日志保留。
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "知识库 ID"
+	// @Success 200 {object} response
+	// @Failure 400,401,404,503 {object} response
+	// @Router /api/v1/knowledge-bases/{id} [delete]
+	r.Delete("/knowledge-bases/{id}", deleteEndpoint(k.DeleteKnowledgeBase))
+}
+
+// KnowledgeBaseRequest 是创建知识库的 HTTP 契约；切块参数不传时使用默认值。
+type KnowledgeBaseRequest struct {
+	Name                string `json:"name" binding:"required"`
+	Description         string `json:"description"`
+	EmbeddingModelID    int64  `json:"embeddingModelId,string" binding:"required"`
+	EmbeddingDimensions int    `json:"embeddingDimensions" binding:"required" minimum:"1" maximum:"2000"`
+	ChunkTargetTokens   *int   `json:"chunkTargetTokens" minimum:"50" maximum:"8000" example:"400"`
+	ChunkMaxTokens      *int   `json:"chunkMaxTokens" minimum:"50" maximum:"8000" example:"800"`
+	ChunkOverlapTokens  *int   `json:"chunkOverlapTokens" minimum:"0" example:"50"`
+}
+
+func (r *KnowledgeBaseRequest) Normalize() {
+	r.Name, r.Description = strings.TrimSpace(r.Name), strings.TrimSpace(r.Description)
+}
+
+func (r KnowledgeBaseRequest) Valid() bool {
+	return r.EmbeddingModelID > 0 && r.EmbeddingDimensions > 0
+}
+
+func (r KnowledgeBaseRequest) input() kb.KnowledgeBaseInput {
+	value := func(v *int, fallback int) int {
+		if v == nil {
+			return fallback
+		}
+		return *v
+	}
+	return kb.KnowledgeBaseInput{
+		Name: r.Name, Description: r.Description,
+		VectorConfig: kb.VectorConfig{
+			EmbeddingModelID: r.EmbeddingModelID, EmbeddingDimensions: r.EmbeddingDimensions,
+			ChunkTargetTokens:  value(r.ChunkTargetTokens, kb.DefaultTargetTokens),
+			ChunkMaxTokens:     value(r.ChunkMaxTokens, kb.DefaultMaxTokens),
+			ChunkOverlapTokens: value(r.ChunkOverlapTokens, kb.DefaultOverlapTokens),
+		},
+	}
+}
+
+type KnowledgeBaseInfoRequest struct {
+	Name        string `json:"name" binding:"required"`
+	Description string `json:"description"`
+}
+
+func (r *KnowledgeBaseInfoRequest) Normalize() {
+	r.Name, r.Description = strings.TrimSpace(r.Name), strings.TrimSpace(r.Description)
+}
+
+func (r KnowledgeBaseInfoRequest) Valid() bool { return true }
+
+// KnowledgeVectorConfigRequest 是会触发重新处理的完整配置，全部字段必填。
+type KnowledgeVectorConfigRequest struct {
+	EmbeddingModelID    int64 `json:"embeddingModelId,string" binding:"required"`
+	EmbeddingDimensions int   `json:"embeddingDimensions" binding:"required" minimum:"1" maximum:"2000"`
+	ChunkTargetTokens   int   `json:"chunkTargetTokens" binding:"required" minimum:"50" maximum:"8000"`
+	ChunkMaxTokens      int   `json:"chunkMaxTokens" binding:"required" minimum:"50" maximum:"8000"`
+	ChunkOverlapTokens  *int  `json:"chunkOverlapTokens" binding:"required" minimum:"0"`
+}
+
+func (*KnowledgeVectorConfigRequest) Normalize() {}
+
+func (r KnowledgeVectorConfigRequest) Valid() bool { return r.ChunkOverlapTokens != nil }
+
+func (r KnowledgeVectorConfigRequest) config() kb.VectorConfig {
+	overlap := 0
+	if r.ChunkOverlapTokens != nil {
+		overlap = *r.ChunkOverlapTokens
+	}
+	return kb.VectorConfig{
+		EmbeddingModelID: r.EmbeddingModelID, EmbeddingDimensions: r.EmbeddingDimensions,
+		ChunkTargetTokens: r.ChunkTargetTokens, ChunkMaxTokens: r.ChunkMaxTokens, ChunkOverlapTokens: overlap,
+	}
+}
+
+var knowledgeErrorMappings = []applicationErrorMapping{
+	{kb.ErrConflict, http.StatusConflict, "CONFLICT", "The request conflicts with the current state."},
+	{kb.ErrNameExists, http.StatusConflict, "KNOWLEDGE_BASE_NAME_EXISTS", "A knowledge base with this name already exists."},
+	{kb.ErrEmbeddingModelUnavailable, http.StatusConflict, "KNOWLEDGE_EMBEDDING_MODEL_UNAVAILABLE", "Choose an active embedding model that is served by exactly one provider."},
+	{kb.ErrStateConflict, http.StatusConflict, "KNOWLEDGE_BASE_STATE_CONFLICT", "The knowledge base status does not allow this operation."},
+}
+
+var _ requestPayload = (*KnowledgeBaseRequest)(nil)
+var _ requestPayload = (*KnowledgeBaseInfoRequest)(nil)
+var _ requestPayload = (*KnowledgeVectorConfigRequest)(nil)

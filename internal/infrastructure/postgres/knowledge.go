@@ -1,0 +1,266 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	kb "github.com/zentrola/zentrola/internal/application/knowledge"
+	appsec "github.com/zentrola/zentrola/internal/application/security"
+	"github.com/zentrola/zentrola/internal/domain/admin"
+	"github.com/zentrola/zentrola/internal/domain/shared"
+	"github.com/zentrola/zentrola/internal/infrastructure/idgen"
+	"github.com/zentrola/zentrola/internal/infrastructure/postgres/dbgen"
+)
+
+// KnowledgeStore 实现知识库管理用例的事务会话。写事务与其他管理写入共用同一把 advisory lock，
+// 因而与模型、服务商的修改串行执行；事务内复核管理员仍然在职。
+type KnowledgeStore struct {
+	pool   *pgxpool.Pool
+	audit  *SecurityStore
+	logger *slog.Logger
+}
+
+func NewKnowledgeStore(pool *pgxpool.Pool, ids shared.IDGenerator, loggers ...*slog.Logger) *KnowledgeStore {
+	logger := optionalLogger(loggers)
+	return &KnowledgeStore{pool: pool, audit: NewSecurityStore(pool, ids, logger), logger: logger}
+}
+
+type knowledgeSession struct {
+	q     *dbgen.Queries
+	actor admin.Identity
+	store *KnowledgeStore
+}
+
+func (s *KnowledgeStore) Read(ctx context.Context, actor admin.Identity, fn func(kb.Reader) error) error {
+	return s.run(ctx, actor, false, func(session *knowledgeSession) error { return fn(session) })
+}
+
+func (s *KnowledgeStore) Write(ctx context.Context, actor admin.Identity, fn func(kb.Writer) error) error {
+	return s.run(ctx, actor, true, func(session *knowledgeSession) error { return fn(session) })
+}
+
+func (s *KnowledgeStore) run(ctx context.Context, actor admin.Identity, write bool, fn func(*knowledgeSession) error) error {
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	if write {
+		opts = pgx.TxOptions{}
+	}
+	tx, err := s.pool.BeginTx(ctx, opts)
+	if err != nil {
+		return s.knowledgeError(ctx, "begin_transaction", err)
+	}
+	defer tx.Rollback(context.Background())
+	ctx = idgen.WithQuerier(ctx, tx)
+	q := dbgen.New(tx)
+	if write {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(829314004)"); err != nil {
+			return s.knowledgeError(ctx, "acquire_management_lock", err)
+		}
+	}
+	if err := validateActor(ctx, q, actor); err != nil {
+		return s.knowledgeError(ctx, "validate_actor", err)
+	}
+	if err := fn(&knowledgeSession{q: q, actor: actor, store: s}); err != nil {
+		return s.knowledgeError(ctx, "execute_callback", err)
+	}
+	return s.knowledgeError(ctx, "commit_transaction", tx.Commit(ctx))
+}
+
+func (s *KnowledgeStore) knowledgeError(ctx context.Context, operation string, err error) error {
+	mapped := knowledgeError(err)
+	if err != nil && errors.Is(mapped, appsec.ErrUnavailable) && !errors.Is(err, appsec.ErrUnavailable) {
+		return diagnosePostgresError(ctx, s.logger, "knowledge", operation, err, mapped)
+	}
+	return mapped
+}
+
+// knowledgeError 把驱动错误翻译为稳定的应用错误；唯一约束按约束名映射为具体业务错误。
+func knowledgeError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return appsec.ErrNotFound
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch {
+		case pgErr.Code == "23505" && pgErr.ConstraintName == "uk_knowledge_base_name":
+			return kb.ErrNameExists
+		case pgErr.Code == "23505", pgErr.Code == "40001", pgErr.Code == "40P01":
+			return kb.ErrConflict
+		case pgErr.Code == "22001", pgErr.Code == "23514":
+			return appsec.ErrInvalidArgument
+		}
+	}
+	for _, known := range append([]error{appsec.ErrInvalidArgument, appsec.ErrUnauthenticated, appsec.ErrNotFound, appsec.ErrUnavailable}, kb.PublicErrors()...) {
+		if errors.Is(err, known) {
+			return known
+		}
+	}
+	return appsec.ErrUnavailable
+}
+
+func knowledgeBaseView(id int64, status, name, description string, modelID int64, modelCode, modelName string,
+	dimensions, embeddingVersion, target, max, overlap, chunkVersion int32, reindexStartedAt, createdAt, updatedAt time.Time,
+	reindexing bool, articles, files, chunks, pending, failed int64) kb.KnowledgeBase {
+	view := kb.KnowledgeBase{
+		ID: id, Status: status, Name: name, Description: description,
+		EmbeddingModelID: modelID, EmbeddingModelCode: modelCode, EmbeddingModelName: modelName,
+		EmbeddingDimensions: int(dimensions), EmbeddingVersion: int(embeddingVersion),
+		ChunkTargetTokens: int(target), ChunkMaxTokens: int(max), ChunkOverlapTokens: int(overlap),
+		ChunkConfigVersion: int(chunkVersion), ArticleCount: articles, FileCount: files, ChunkCount: chunks,
+		PendingCount: pending, FailedCount: failed, CreatedAt: createdAt.UTC(), UpdatedAt: updatedAt.UTC(),
+	}
+	if reindexing {
+		started := reindexStartedAt.UTC()
+		view.ReindexStartedAt = &started
+	}
+	return view
+}
+
+func (s *knowledgeSession) KnowledgeBases(ctx context.Context, page kb.Page, status string) ([]kb.KnowledgeBase, error) {
+	rows, err := s.q.KnowledgeBases(ctx, dbgen.KnowledgeBasesParams{Status: status, AfterID: page.After, PageLimit: page.Limit})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]kb.KnowledgeBase, 0, len(rows))
+	for _, r := range rows {
+		result = append(result, knowledgeBaseView(r.ID, r.Status, r.Name, r.Description, r.EmbeddingModelID, r.EmbeddingModelCode,
+			r.EmbeddingModelName, r.EmbeddingDimensions, r.EmbeddingVersion, r.ChunkTargetTokens, r.ChunkMaxTokens,
+			r.ChunkOverlapTokens, r.ChunkConfigVersion, r.ReindexStartedAt.Time, r.CreatedAt.Time, r.UpdatedAt.Time,
+			r.ReindexStartedAt.Valid, r.ArticleCount, r.FileCount, r.ChunkCount, r.PendingCount, r.FailedCount))
+	}
+	return result, nil
+}
+
+func (s *knowledgeSession) CountKnowledgeBases(ctx context.Context, status string) (int64, error) {
+	return s.q.CountKnowledgeBases(ctx, status)
+}
+
+func (s *knowledgeSession) KnowledgeBase(ctx context.Context, id int64) (kb.KnowledgeBase, error) {
+	r, err := s.q.KnowledgeBase(ctx, id)
+	if err != nil {
+		return kb.KnowledgeBase{}, err
+	}
+	return knowledgeBaseView(r.ID, r.Status, r.Name, r.Description, r.EmbeddingModelID, r.EmbeddingModelCode,
+		r.EmbeddingModelName, r.EmbeddingDimensions, r.EmbeddingVersion, r.ChunkTargetTokens, r.ChunkMaxTokens,
+		r.ChunkOverlapTokens, r.ChunkConfigVersion, r.ReindexStartedAt.Time, r.CreatedAt.Time, r.UpdatedAt.Time,
+		r.ReindexStartedAt.Valid, r.ArticleCount, r.FileCount, r.ChunkCount, r.PendingCount, r.FailedCount), nil
+}
+
+func (s *knowledgeSession) EmbeddingModel(ctx context.Context, id int64) (kb.EmbeddingModel, error) {
+	r, err := s.q.KnowledgeEmbeddingModel(ctx, id)
+	if err != nil {
+		return kb.EmbeddingModel{}, err
+	}
+	return kb.EmbeddingModel{
+		ID: r.ID, Status: r.Status, Type: r.ModelType, EmbeddingDimensions: r.EmbeddingDimensions,
+		SupportsCustomDimensions: r.SupportsCustomDimensions, MaxInputTokens: r.MaxInputTokens, MappingCount: r.MappingCount,
+	}, nil
+}
+
+func (s *knowledgeSession) ReindexEstimate(ctx context.Context, id int64) (kb.ReindexEstimate, error) {
+	r, err := s.q.KnowledgeReindexEstimate(ctx, id)
+	if err != nil {
+		return kb.ReindexEstimate{}, err
+	}
+	return kb.ReindexEstimate{ArticleCount: r.ArticleCount, FileCount: r.FileCount, ChunkCount: r.ChunkCount, EstimatedTokens: r.TokenCount}, nil
+}
+
+func (s *knowledgeSession) LockKnowledgeBase(ctx context.Context, id int64) (kb.KnowledgeBaseRecord, error) {
+	r, err := s.q.LockKnowledgeBase(ctx, id)
+	if err != nil {
+		return kb.KnowledgeBaseRecord{}, err
+	}
+	return kb.KnowledgeBaseRecord{
+		ID: r.ID, Status: r.Status, Name: r.Name, Description: r.Description,
+		EmbeddingModelID: r.EmbeddingModelID, EmbeddingDimensions: int(r.EmbeddingDimensions), EmbeddingVersion: int(r.EmbeddingVersion),
+		ChunkTargetTokens: int(r.ChunkTargetTokens), ChunkMaxTokens: int(r.ChunkMaxTokens),
+		ChunkOverlapTokens: int(r.ChunkOverlapTokens), ChunkConfigVersion: int(r.ChunkConfigVersion),
+	}, nil
+}
+
+func (s *knowledgeSession) CreateKnowledgeBase(ctx context.Context, r kb.KnowledgeBaseRecord, at time.Time) error {
+	return s.q.CreateKnowledgeBase(ctx, dbgen.CreateKnowledgeBaseParams{
+		ID: r.ID, Name: r.Name, Description: r.Description, EmbeddingModelID: r.EmbeddingModelID,
+		EmbeddingDimensions: int32(r.EmbeddingDimensions), ChunkTargetTokens: int32(r.ChunkTargetTokens),
+		ChunkMaxTokens: int32(r.ChunkMaxTokens), ChunkOverlapTokens: int32(r.ChunkOverlapTokens),
+		CreatedBy: actorRef(s.actor.ID), CreatedAt: pgTime(at),
+	})
+}
+
+func (s *knowledgeSession) UpdateKnowledgeBaseInfo(ctx context.Context, id int64, name, description string, at time.Time) error {
+	return s.q.UpdateKnowledgeBaseInfo(ctx, dbgen.UpdateKnowledgeBaseInfoParams{
+		ID: id, Name: name, Description: description, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(at),
+	})
+}
+
+func (s *knowledgeSession) SetKnowledgeBaseStatus(ctx context.Context, id int64, status string, at time.Time) error {
+	return s.q.SetKnowledgeBaseStatus(ctx, dbgen.SetKnowledgeBaseStatusParams{
+		ID: id, Status: status, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(at),
+	})
+}
+
+func (s *knowledgeSession) ReconfigureKnowledgeBase(ctx context.Context, r kb.KnowledgeBaseRecord, at time.Time) error {
+	if err := s.q.ReconfigureKnowledgeBase(ctx, dbgen.ReconfigureKnowledgeBaseParams{
+		ID: r.ID, EmbeddingModelID: r.EmbeddingModelID, EmbeddingDimensions: int32(r.EmbeddingDimensions),
+		EmbeddingVersion: int32(r.EmbeddingVersion), ChunkTargetTokens: int32(r.ChunkTargetTokens),
+		ChunkMaxTokens: int32(r.ChunkMaxTokens), ChunkOverlapTokens: int32(r.ChunkOverlapTokens),
+		ChunkConfigVersion: int32(r.ChunkConfigVersion), ReindexStartedAt: pgTime(at), UpdatedBy: actorRef(s.actor.ID),
+	}); err != nil {
+		return err
+	}
+	if err := s.q.DeleteKnowledgeBaseChunks(ctx, r.ID); err != nil {
+		return err
+	}
+	if err := s.q.ResetKnowledgeArticles(ctx, dbgen.ResetKnowledgeArticlesParams{KnowledgeBaseID: r.ID, NextAttemptAt: pgTime(at)}); err != nil {
+		return err
+	}
+	return s.q.ResetKnowledgeFiles(ctx, dbgen.ResetKnowledgeFilesParams{KnowledgeBaseID: r.ID, NextAttemptAt: pgTime(at)})
+}
+
+func (s *knowledgeSession) DeleteKnowledgeBase(ctx context.Context, id int64, at time.Time) ([]string, error) {
+	actor, updatedAt := actorRef(s.actor.ID), pgTime(at)
+	if err := s.q.SoftDeleteKnowledgeBase(ctx, dbgen.SoftDeleteKnowledgeBaseParams{ID: id, UpdatedBy: actor, UpdatedAt: updatedAt}); err != nil {
+		return nil, err
+	}
+	if err := s.q.SoftDeleteKnowledgeCategories(ctx, dbgen.SoftDeleteKnowledgeCategoriesParams{KnowledgeBaseID: id, UpdatedBy: actor, UpdatedAt: updatedAt}); err != nil {
+		return nil, err
+	}
+	if err := s.q.DeleteKnowledgeArticles(ctx, id); err != nil {
+		return nil, err
+	}
+	keys, err := s.q.DeleteKnowledgeFiles(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if key != nil {
+			result = append(result, *key)
+		}
+	}
+	return result, nil
+}
+
+func (s *knowledgeSession) Audit(ctx context.Context, a kb.Audit, meta appsec.RequestMeta) error {
+	var before, after []byte
+	var err error
+	if a.Before != nil {
+		if before, err = json.Marshal(a.Before); err != nil {
+			return err
+		}
+	}
+	if a.After != nil {
+		if after, err = json.Marshal(a.After); err != nil {
+			return err
+		}
+	}
+	return s.store.audit.appendLog(ctx, s.q, s.actor, "KNOWLEDGE", a.Event, a.Target, a.ID, a.Name, "SUCCESS", "", meta, before, after, "")
+}

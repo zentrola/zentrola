@@ -1,0 +1,400 @@
+package knowledge
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	appsec "github.com/zentrola/zentrola/internal/application/security"
+	"github.com/zentrola/zentrola/internal/domain/admin"
+	"github.com/zentrola/zentrola/internal/domain/operation"
+)
+
+type fakeIDs struct{ next int64 }
+
+func (f *fakeIDs) NextID(context.Context) (int64, error) {
+	f.next++
+	return f.next, nil
+}
+
+type fakeStore struct {
+	bases      map[int64]*KnowledgeBaseRecord
+	models     map[int64]EmbeddingModel
+	estimate   ReindexEstimate
+	audits     []Audit
+	writes     int
+	reads      int
+	reconfigs  []KnowledgeBaseRecord
+	deleted    []int64
+	deleteKeys []string
+}
+
+func newFakeStore() *fakeStore {
+	dimensions, maxInput := int32(1024), int32(8192)
+	fixed := int32(768)
+	return &fakeStore{
+		bases: map[int64]*KnowledgeBaseRecord{},
+		models: map[int64]EmbeddingModel{
+			7: {ID: 7, Status: "ACTIVE", Type: "EMBEDDING", EmbeddingDimensions: &dimensions, SupportsCustomDimensions: true, MaxInputTokens: &maxInput, MappingCount: 1},
+			8: {ID: 8, Status: "ACTIVE", Type: "EMBEDDING", EmbeddingDimensions: &fixed, MappingCount: 1},
+			9: {ID: 9, Status: "ACTIVE", Type: "CHAT", MappingCount: 1},
+		},
+	}
+}
+
+func (f *fakeStore) Read(_ context.Context, _ admin.Identity, fn func(Reader) error) error {
+	f.reads++
+	return fn(f)
+}
+
+func (f *fakeStore) Write(_ context.Context, _ admin.Identity, fn func(Writer) error) error {
+	f.writes++
+	return fn(f)
+}
+
+func (f *fakeStore) view(r KnowledgeBaseRecord) KnowledgeBase {
+	return KnowledgeBase{
+		ID: r.ID, Status: r.Status, Name: r.Name, Description: r.Description, EmbeddingModelID: r.EmbeddingModelID,
+		EmbeddingDimensions: r.EmbeddingDimensions, EmbeddingVersion: r.EmbeddingVersion, ChunkTargetTokens: r.ChunkTargetTokens,
+		ChunkMaxTokens: r.ChunkMaxTokens, ChunkOverlapTokens: r.ChunkOverlapTokens, ChunkConfigVersion: r.ChunkConfigVersion,
+	}
+}
+
+func (f *fakeStore) KnowledgeBases(context.Context, Page, string) ([]KnowledgeBase, error) {
+	result := make([]KnowledgeBase, 0)
+	for _, r := range f.bases {
+		result = append(result, f.view(*r))
+	}
+	return result, nil
+}
+func (f *fakeStore) CountKnowledgeBases(context.Context, string) (int64, error) {
+	return int64(len(f.bases)), nil
+}
+func (f *fakeStore) KnowledgeBase(_ context.Context, id int64) (KnowledgeBase, error) {
+	r, ok := f.bases[id]
+	if !ok {
+		return KnowledgeBase{}, appsec.ErrNotFound
+	}
+	return f.view(*r), nil
+}
+func (f *fakeStore) EmbeddingModel(_ context.Context, id int64) (EmbeddingModel, error) {
+	m, ok := f.models[id]
+	if !ok {
+		return EmbeddingModel{}, appsec.ErrNotFound
+	}
+	return m, nil
+}
+func (f *fakeStore) ReindexEstimate(context.Context, int64) (ReindexEstimate, error) {
+	return f.estimate, nil
+}
+func (f *fakeStore) LockKnowledgeBase(_ context.Context, id int64) (KnowledgeBaseRecord, error) {
+	r, ok := f.bases[id]
+	if !ok {
+		return KnowledgeBaseRecord{}, appsec.ErrNotFound
+	}
+	return *r, nil
+}
+func (f *fakeStore) CreateKnowledgeBase(_ context.Context, r KnowledgeBaseRecord, _ time.Time) error {
+	f.bases[r.ID] = &r
+	return nil
+}
+func (f *fakeStore) UpdateKnowledgeBaseInfo(_ context.Context, id int64, name, description string, _ time.Time) error {
+	f.bases[id].Name, f.bases[id].Description = name, description
+	return nil
+}
+func (f *fakeStore) SetKnowledgeBaseStatus(_ context.Context, id int64, status string, _ time.Time) error {
+	f.bases[id].Status = status
+	return nil
+}
+func (f *fakeStore) ReconfigureKnowledgeBase(_ context.Context, r KnowledgeBaseRecord, _ time.Time) error {
+	f.reconfigs = append(f.reconfigs, r)
+	*f.bases[r.ID] = r
+	return nil
+}
+func (f *fakeStore) DeleteKnowledgeBase(_ context.Context, id int64, _ time.Time) ([]string, error) {
+	f.deleted = append(f.deleted, id)
+	delete(f.bases, id)
+	return f.deleteKeys, nil
+}
+func (f *fakeStore) Audit(_ context.Context, a Audit, _ appsec.RequestMeta) error {
+	f.audits = append(f.audits, a)
+	return nil
+}
+
+type indexCall struct {
+	op      string
+	id      int64
+	version int32
+	dims    int
+}
+
+type fakeIndexes struct {
+	calls []indexCall
+	err   error
+}
+
+func (f *fakeIndexes) Ensure(_ context.Context, id int64, version int32, dims int) error {
+	f.calls = append(f.calls, indexCall{"ensure", id, version, dims})
+	return f.err
+}
+func (f *fakeIndexes) DropExcept(_ context.Context, id int64, keep int32) error {
+	f.calls = append(f.calls, indexCall{"drop", id, keep, 0})
+	return f.err
+}
+
+type fakeFiles struct{ removed []string }
+
+func (f *fakeFiles) Delete(_ context.Context, key string) error {
+	f.removed = append(f.removed, key)
+	return nil
+}
+
+var actor = admin.Identity{ID: 1}
+
+func validInput() KnowledgeBaseInput {
+	return KnowledgeBaseInput{Name: "制度库", VectorConfig: VectorConfig{
+		EmbeddingModelID: 7, EmbeddingDimensions: 1024, ChunkTargetTokens: 400, ChunkMaxTokens: 800, ChunkOverlapTokens: 50,
+	}}
+}
+
+func newTestService(store *fakeStore, indexes *fakeIndexes, options ...Option) *Service {
+	return New(store, &fakeIDs{next: 100}, indexes, options...)
+}
+
+func TestCreateKnowledgeBaseValidatesBeforeStore(t *testing.T) {
+	for name, mutate := range map[string]func(*KnowledgeBaseInput){
+		"blank name":        func(i *KnowledgeBaseInput) { i.Name = " " },
+		"untrimmed name":    func(i *KnowledgeBaseInput) { i.Name = " 库" },
+		"long description":  func(i *KnowledgeBaseInput) { i.Description = string(make([]byte, 2001)) },
+		"no model":          func(i *KnowledgeBaseInput) { i.EmbeddingModelID = 0 },
+		"too many dims":     func(i *KnowledgeBaseInput) { i.EmbeddingDimensions = 2001 },
+		"target too small":  func(i *KnowledgeBaseInput) { i.ChunkTargetTokens = 49 },
+		"max too large":     func(i *KnowledgeBaseInput) { i.ChunkMaxTokens = 8001 },
+		"target above max":  func(i *KnowledgeBaseInput) { i.ChunkTargetTokens, i.ChunkMaxTokens = 900, 800 },
+		"overlap too large": func(i *KnowledgeBaseInput) { i.ChunkOverlapTokens = 400 },
+		"negative overlap":  func(i *KnowledgeBaseInput) { i.ChunkOverlapTokens = -1 },
+	} {
+		store := newFakeStore()
+		input := validInput()
+		mutate(&input)
+		if _, err := newTestService(store, &fakeIndexes{}).CreateKnowledgeBase(context.Background(), actor, input, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrInvalidArgument) {
+			t.Errorf("%s: error = %v", name, err)
+		}
+		if store.writes != 0 {
+			t.Errorf("%s: invalid input reached the store", name)
+		}
+	}
+}
+
+func TestCreateKnowledgeBaseChecksEmbeddingModel(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mutate func(*fakeStore, *KnowledgeBaseInput)
+		want   error
+	}{
+		"chat model":               {func(_ *fakeStore, i *KnowledgeBaseInput) { i.EmbeddingModelID = 9 }, ErrEmbeddingModelUnavailable},
+		"missing model":            {func(_ *fakeStore, i *KnowledgeBaseInput) { i.EmbeddingModelID = 404 }, appsec.ErrNotFound},
+		"disabled model":           {func(s *fakeStore, _ *KnowledgeBaseInput) { m := s.models[7]; m.Status = "DISABLED"; s.models[7] = m }, ErrEmbeddingModelUnavailable},
+		"two providers":            {func(s *fakeStore, _ *KnowledgeBaseInput) { m := s.models[7]; m.MappingCount = 2; s.models[7] = m }, ErrEmbeddingModelUnavailable},
+		"no provider":              {func(s *fakeStore, _ *KnowledgeBaseInput) { m := s.models[7]; m.MappingCount = 0; s.models[7] = m }, ErrEmbeddingModelUnavailable},
+		"above default dimensions": {func(_ *fakeStore, i *KnowledgeBaseInput) { i.EmbeddingDimensions = 1536 }, appsec.ErrInvalidArgument},
+		"fixed dimensions differ":  {func(_ *fakeStore, i *KnowledgeBaseInput) { i.EmbeddingModelID, i.EmbeddingDimensions = 8, 512 }, appsec.ErrInvalidArgument},
+	} {
+		store := newFakeStore()
+		input := validInput()
+		tc.mutate(store, &input)
+		_, err := newTestService(store, &fakeIndexes{}).CreateKnowledgeBase(context.Background(), actor, input, appsec.RequestMeta{})
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: error = %v, want %v", name, err, tc.want)
+		}
+		if len(store.bases) != 0 || len(store.audits) != 0 {
+			t.Errorf("%s: rejected knowledge base was persisted", name)
+		}
+	}
+	// 切块上限超过模型单次输入上限时拒绝。
+	store := newFakeStore()
+	limit := int32(512)
+	m := store.models[7]
+	m.MaxInputTokens = &limit
+	store.models[7] = m
+	if _, err := newTestService(store, &fakeIndexes{}).CreateKnowledgeBase(context.Background(), actor, validInput(), appsec.RequestMeta{}); !errors.Is(err, appsec.ErrInvalidArgument) {
+		t.Fatalf("chunk max above model input error = %v", err)
+	}
+}
+
+func TestCreateKnowledgeBaseAuditsAndBuildsIndex(t *testing.T) {
+	store, indexes := newFakeStore(), &fakeIndexes{}
+	created, err := newTestService(store, indexes).CreateKnowledgeBase(context.Background(), actor, validInput(), appsec.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.ID != 101 || created.Status != StatusReady || created.EmbeddingVersion != 1 || created.ChunkConfigVersion != 1 {
+		t.Fatalf("created = %+v", created)
+	}
+	if len(store.audits) != 1 || store.audits[0].Event != operation.KnowledgeBaseCreate || store.audits[0].Target != TargetKnowledgeBase {
+		t.Fatalf("audits = %+v", store.audits)
+	}
+	if len(indexes.calls) != 1 || indexes.calls[0] != (indexCall{"ensure", 101, 1, 1024}) {
+		t.Fatalf("index calls = %+v", indexes.calls)
+	}
+	// 索引创建失败不影响创建结果，由后台任务补建。
+	failing := &fakeIndexes{err: errors.New("index failed")}
+	if _, err := newTestService(newFakeStore(), failing).CreateKnowledgeBase(context.Background(), actor, validInput(), appsec.RequestMeta{}); err != nil {
+		t.Fatalf("index failure failed creation: %v", err)
+	}
+}
+
+func createdBase(t *testing.T, store *fakeStore, indexes *fakeIndexes) (*Service, int64) {
+	t.Helper()
+	service := newTestService(store, indexes)
+	created, err := service.CreateKnowledgeBase(context.Background(), actor, validInput(), appsec.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexes.calls = nil
+	store.audits = nil
+	return service, created.ID
+}
+
+func TestReconfigureBumpsVersionsAndRebuildsIndexes(t *testing.T) {
+	store, indexes := newFakeStore(), &fakeIndexes{}
+	service, id := createdBase(t, store, indexes)
+
+	// 只改维度：只递增向量代次。
+	config := validInput().VectorConfig
+	config.EmbeddingDimensions = 512
+	result, err := service.Reconfigure(context.Background(), actor, id, config, appsec.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != StatusReindexing || result.EmbeddingVersion != 2 || result.ChunkConfigVersion != 1 || result.EmbeddingDimensions != 512 {
+		t.Fatalf("dimension change result = %+v", result)
+	}
+	if len(indexes.calls) != 2 || indexes.calls[0] != (indexCall{"drop", id, 2, 0}) || indexes.calls[1] != (indexCall{"ensure", id, 2, 512}) {
+		t.Fatalf("index calls = %+v", indexes.calls)
+	}
+	if len(store.audits) != 1 || store.audits[0].Event != operation.KnowledgeBaseReconfigure {
+		t.Fatalf("audits = %+v", store.audits)
+	}
+
+	// 改切块参数：两个代次都递增。
+	config.ChunkTargetTokens = 300
+	if result, err = service.Reconfigure(context.Background(), actor, id, config, appsec.RequestMeta{}); err != nil || result.EmbeddingVersion != 3 || result.ChunkConfigVersion != 2 {
+		t.Fatalf("chunking change result = %+v err=%v", result, err)
+	}
+
+	// 配置没有变化：不改代次、不写审计、不动索引。
+	indexes.calls, store.audits = nil, nil
+	if result, err = service.Reconfigure(context.Background(), actor, id, config, appsec.RequestMeta{}); err != nil || result.EmbeddingVersion != 3 {
+		t.Fatalf("no-op result = %+v err=%v", result, err)
+	}
+	if len(indexes.calls) != 0 || len(store.audits) != 0 || len(store.reconfigs) != 2 {
+		t.Fatalf("no-op reconfigure had side effects: indexes=%+v audits=%+v", indexes.calls, store.audits)
+	}
+}
+
+func TestReconfigureRejectsDisabledAndInvalidModel(t *testing.T) {
+	store, indexes := newFakeStore(), &fakeIndexes{}
+	service, id := createdBase(t, store, indexes)
+	config := validInput().VectorConfig
+	config.EmbeddingModelID = 9
+	if _, err := service.Reconfigure(context.Background(), actor, id, config, appsec.RequestMeta{}); !errors.Is(err, ErrEmbeddingModelUnavailable) {
+		t.Fatalf("chat model error = %v", err)
+	}
+	store.bases[id].Status = StatusDisabled
+	config.EmbeddingModelID, config.EmbeddingDimensions = 7, 512
+	if _, err := service.Reconfigure(context.Background(), actor, id, config, appsec.RequestMeta{}); !errors.Is(err, ErrStateConflict) {
+		t.Fatalf("disabled knowledge base error = %v", err)
+	}
+	if len(store.reconfigs) != 0 || len(indexes.calls) != 0 {
+		t.Fatal("rejected reconfigure had side effects")
+	}
+}
+
+func TestEstimateReindexReportsChangesWithoutWriting(t *testing.T) {
+	store, indexes := newFakeStore(), &fakeIndexes{}
+	service, id := createdBase(t, store, indexes)
+	store.estimate = ReindexEstimate{ArticleCount: 3, FileCount: 2, ChunkCount: 40, EstimatedTokens: 12000}
+	writes := store.writes
+	config := validInput().VectorConfig
+	config.ChunkOverlapTokens = 20
+	estimate, err := service.EstimateReindex(context.Background(), actor, id, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !estimate.EmbeddingChanged || !estimate.ChunkingChanged || estimate.ChunkCount != 40 || estimate.EstimatedTokens != 12000 {
+		t.Fatalf("estimate = %+v", estimate)
+	}
+	if store.writes != writes || len(store.reconfigs) != 0 {
+		t.Fatal("estimate wrote to the store")
+	}
+	config = validInput().VectorConfig
+	if estimate, err = service.EstimateReindex(context.Background(), actor, id, config); err != nil || estimate.EmbeddingChanged || estimate.ChunkingChanged {
+		t.Fatalf("unchanged estimate = %+v err=%v", estimate, err)
+	}
+}
+
+func TestKnowledgeBaseStatusTransitions(t *testing.T) {
+	store, indexes := newFakeStore(), &fakeIndexes{}
+	service, id := createdBase(t, store, indexes)
+	if result, err := service.SetKnowledgeBaseStatus(context.Background(), actor, id, false, appsec.RequestMeta{}); err != nil || result.Status != StatusDisabled {
+		t.Fatalf("disable = %+v err=%v", result, err)
+	}
+	if result, err := service.SetKnowledgeBaseStatus(context.Background(), actor, id, false, appsec.RequestMeta{}); err != nil || result.Status != StatusDisabled || len(store.audits) != 1 {
+		t.Fatalf("repeated disable was not idempotent: %+v err=%v audits=%d", result, err, len(store.audits))
+	}
+	if result, err := service.SetKnowledgeBaseStatus(context.Background(), actor, id, true, appsec.RequestMeta{}); err != nil || result.Status != StatusReady {
+		t.Fatalf("enable = %+v err=%v", result, err)
+	}
+	store.bases[id].Status = StatusReindexing
+	if _, err := service.SetKnowledgeBaseStatus(context.Background(), actor, id, false, appsec.RequestMeta{}); !errors.Is(err, ErrStateConflict) {
+		t.Fatalf("disable while reindexing error = %v", err)
+	}
+	if result, err := service.SetKnowledgeBaseStatus(context.Background(), actor, id, true, appsec.RequestMeta{}); err != nil || result.Status != StatusReindexing {
+		t.Fatalf("enable while reindexing changed status: %+v err=%v", result, err)
+	}
+}
+
+func TestUpdateKnowledgeBaseIsIdempotent(t *testing.T) {
+	store, indexes := newFakeStore(), &fakeIndexes{}
+	service, id := createdBase(t, store, indexes)
+	if _, err := service.UpdateKnowledgeBase(context.Background(), actor, id, "制度库", "", appsec.RequestMeta{}); err != nil || len(store.audits) != 0 {
+		t.Fatalf("unchanged update audited: err=%v audits=%d", err, len(store.audits))
+	}
+	result, err := service.UpdateKnowledgeBase(context.Background(), actor, id, "人事制度库", "公司制度", appsec.RequestMeta{})
+	if err != nil || result.Name != "人事制度库" || result.Description != "公司制度" || len(store.audits) != 1 {
+		t.Fatalf("update = %+v err=%v audits=%d", result, err, len(store.audits))
+	}
+}
+
+func TestDeleteKnowledgeBaseDropsIndexesAndFiles(t *testing.T) {
+	store, indexes := newFakeStore(), &fakeIndexes{}
+	files := &fakeFiles{}
+	service := newTestService(store, indexes, WithFileRemover(files))
+	created, err := service.CreateKnowledgeBase(context.Background(), actor, validInput(), appsec.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexes.calls = nil
+	store.deleteKeys = []string{"kb/101/5.pdf"}
+	if err := service.DeleteKnowledgeBase(context.Background(), actor, created.ID, appsec.RequestMeta{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.deleted) != 1 || len(indexes.calls) != 1 || indexes.calls[0] != (indexCall{"drop", created.ID, 0, 0}) {
+		t.Fatalf("delete side effects: deleted=%v indexes=%+v", store.deleted, indexes.calls)
+	}
+	if len(files.removed) != 1 || files.removed[0] != "kb/101/5.pdf" {
+		t.Fatalf("files removed = %v", files.removed)
+	}
+	if err := service.DeleteKnowledgeBase(context.Background(), actor, created.ID, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrNotFound) {
+		t.Fatalf("second delete error = %v", err)
+	}
+}
+
+func TestListRejectsInvalidStatusFilter(t *testing.T) {
+	store := newFakeStore()
+	service := newTestService(store, &fakeIndexes{})
+	if _, err := service.KnowledgeBases(context.Background(), actor, Page{Limit: 10}, "UNKNOWN"); !errors.Is(err, appsec.ErrInvalidArgument) || store.reads != 0 {
+		t.Fatalf("invalid status filter error = %v reads=%d", err, store.reads)
+	}
+}

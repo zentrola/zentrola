@@ -19,6 +19,7 @@ import (
 	billingapp "github.com/zentrola/zentrola/internal/application/billing"
 	"github.com/zentrola/zentrola/internal/application/gateway"
 	"github.com/zentrola/zentrola/internal/application/health"
+	knowledgeapp "github.com/zentrola/zentrola/internal/application/knowledge"
 	"github.com/zentrola/zentrola/internal/application/management"
 	quotaapp "github.com/zentrola/zentrola/internal/application/quota"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
@@ -329,6 +330,10 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		// 与网关共用 Redis 订阅刷新锁：网关注入协调器后只持有这把锁。
 		management.WithSubscriptionRefreshCoordinator(routeState),
 	)
+	knowledgeService := knowledgeapp.New(
+		postgres.NewKnowledgeStore(pool, ids, logger), ids, postgres.NewKnowledgeVectorIndexes(pool, logger),
+		knowledgeapp.WithLogger(logger),
+	)
 	quotaService := quotaapp.New(postgres.NewQuotaStore(pool, logger), logger)
 	gatewayStore := gatewaycache.NewGatewayStore(postgres.NewGatewayStore(pool, logger), gatewayCache, logger)
 	anthropicClient.ObserveSubscriptionResponses(anthropicclaude.NewQuotaObserver(gatewayStore, logger))
@@ -436,7 +441,7 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 	var active sync.WaitGroup
 	var admission sync.Mutex
 	stopping := false
-	router := httptransport.NewRouter(logger, readiness, httptransport.CORSOptions{Enabled: cfg.CORS.Enabled, Origins: cfg.CORS.Origins}, cfg.HealthTimeout, cfg.Environment, &httptransport.SecurityHandlers{Admin: adminService, Keys: keyService, MemberProvisioning: appsec.NewMemberProvisioning(keyService, postgres.NewMemberProvisionStore(pool, ids, logger), gatewayCache), Management: managementService, Applications: management.NewApplications(managementStore, ids), Gateway: gatewayHandler, OpenAI: openaiHandler, ActiveModels: gatewayCache, Usage: usageapp.NewQuery(usageStore), SelfQuota: usageapp.NewSelfQuota(postgres.NewSelfQuotaStore(pool, logger), usageapp.WithUpstreamQuotaRefresher(managementService)), TokenQuotas: quotaService, UsageWriter: usageWriter, Billing: billingService, BillingCosts: billingapp.NewUsageCostQuery(billingStore), BodyReadTimeout: cfg.BodyReadTimeout, Version: resolveBackendVersion(zentrola.Version())})
+	router := httptransport.NewRouter(logger, readiness, httptransport.CORSOptions{Enabled: cfg.CORS.Enabled, Origins: cfg.CORS.Origins}, cfg.HealthTimeout, cfg.Environment, &httptransport.SecurityHandlers{Admin: adminService, Keys: keyService, MemberProvisioning: appsec.NewMemberProvisioning(keyService, postgres.NewMemberProvisionStore(pool, ids, logger), gatewayCache), Management: managementService, Applications: management.NewApplications(managementStore, ids), Knowledge: knowledgeService, Gateway: gatewayHandler, OpenAI: openaiHandler, ActiveModels: gatewayCache, Usage: usageapp.NewQuery(usageStore), SelfQuota: usageapp.NewSelfQuota(postgres.NewSelfQuotaStore(pool, logger), usageapp.WithUpstreamQuotaRefresher(managementService)), TokenQuotas: quotaService, UsageWriter: usageWriter, Billing: billingService, BillingCosts: billingapp.NewUsageCostQuery(billingStore), BodyReadTimeout: cfg.BodyReadTimeout, Version: resolveBackendVersion(zentrola.Version())})
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
