@@ -371,7 +371,8 @@ func TestOpenAIIntegration(t *testing.T) {
 		t.Fatalf("OpenAI Images usage invalid: %+v", r)
 	}
 	if r := byID[requestIDs["embeddings"]]; r.ClientProtocol != "OPENAI_EMBEDDINGS" || r.Status != "SUCCESS" ||
-		r.InputTokens == nil || *r.InputTokens != 4 || r.OutputTokens == nil || *r.OutputTokens != 0 || r.ModelID != embedding.ID {
+		r.InputTokens == nil || *r.InputTokens != 4 || r.OutputTokens == nil || *r.OutputTokens != 0 ||
+		r.CachedInputTokens == nil || *r.CachedInputTokens != 0 || r.ModelID != embedding.ID {
 		t.Fatalf("OpenAI Embeddings usage invalid: input=%v output=%v row=%+v", tokenValue(r.InputTokens), tokenValue(r.OutputTokens), r)
 	}
 	if r := byID[requestIDs["anthropic"]]; r.ClientProtocol != "ANTHROPIC_MESSAGES" || r.Status != "SUCCESS" || r.ProviderModelID != byID[requestIDs["normal"]].ProviderModelID {

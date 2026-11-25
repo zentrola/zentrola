@@ -298,7 +298,7 @@ func TestOpenAIEmbeddingsUsageObserver(t *testing.T) {
 			t.Fatal("valid embeddings response did not complete")
 		}
 		input, output, cached := o.Tokens(true)
-		if input == nil || *input != 12 || output == nil || *output != 0 || cached != nil {
+		if input == nil || *input != 12 || output == nil || *output != 0 || cached == nil || *cached != 0 {
 			t.Fatalf("tokens = %v %v %v", input, output, cached)
 		}
 		if cap(o.json.capture) > 64<<10 {

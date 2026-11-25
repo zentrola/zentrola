@@ -89,7 +89,8 @@ func NewOpenAIUsageObserver(stream bool) *UsageObserver {
 
 // NewOpenAIEmbeddingsUsageObserver 解析 Embeddings 的 JSON 响应：
 // {"object":"list","data":[...],"usage":{"prompt_tokens":N,"total_tokens":N}}。
-// 向量化只消耗输入 Token，输出 Token 记为 0；data 中的向量只被扫描跳过，不缓存。
+// 向量化只消耗输入 Token，没有输出和缓存命中，两者记为 0（计费核算要求三项计数齐全）；
+// data 中的向量只被扫描跳过，不缓存。
 func NewOpenAIEmbeddingsUsageObserver() *UsageObserver {
 	o := &UsageObserver{openai: true}
 	o.json.kindKey = "object"
@@ -105,9 +106,14 @@ func NewOpenAIEmbeddingsUsageObserver() *UsageObserver {
 		}
 		if key == "usage" && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			o.update(raw)
-			if o.output == nil {
+			if o.input != nil {
 				zero := int64(0)
-				o.output = &zero
+				if o.output == nil {
+					o.output = &zero
+				}
+				if o.cached == nil {
+					o.cached = &zero
+				}
 			}
 		}
 	}
