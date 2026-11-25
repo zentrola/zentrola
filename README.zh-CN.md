@@ -78,7 +78,7 @@ Codex / Claude Code / OpenAI 兼容客户端 / 应用
 ### 环境要求
 
 - Windows、macOS 或 Linux 主机
-- PostgreSQL 17
+- PostgreSQL 17，并安装 pgvector（0.8 及以上）和 pg_bigm 扩展；Compose 使用的镜像 `longjianghu/postgres:17.11-alpine3.24` 已包含这两个扩展
 - Redis，用于保存 Gateway 缓存和路由冷却状态；Redis 暂时不可用时，Gateway 会回退到 PostgreSQL
 
 如果 [GitHub Releases](https://github.com/zentrola/zentrola/releases) 已提供目标操作系统和 CPU 架构的发布包，请优先使用。发布包包含 Backend、Admin Web、静态资源、`VERSION`、`.env.example`、项目许可证和第三方许可证声明。

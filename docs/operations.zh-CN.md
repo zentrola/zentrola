@@ -60,6 +60,13 @@ curl -i http://127.0.0.1:9527/health/ready
 
 除非 Release Notes 明确要求并提供步骤，不要对生产数据执行破坏性迁移或 Down Migration。
 
+### 必需的 PostgreSQL 扩展
+
+知识库依赖 `vector`（pgvector 0.8 及以上）、`pg_bigm` 和 `btree_gin` 三个扩展。Backend 执行迁移前会检查 `pg_available_extensions`，缺少任何一个都会报错退出，并列出缺少的扩展。
+
+- Compose 部署：使用 `longjianghu/postgres:17.11-alpine3.24`。它基于官方 `postgres:17.11-alpine3.24`，额外提供 pgvector 和 pg_bigm，原先使用 `postgres:17.11-alpine` 的数据卷可以直接沿用。先用 `pg_dump` 备份，再执行 `docker compose pull` 和 `docker compose up -d`。
+- 外部数据库：在数据库服务器上安装 pgvector 和 pg_bigm。如果 Zentrola 使用的数据库账号没有创建扩展的权限，请在升级前由 DBA 在 Zentrola 数据库中执行 `CREATE EXTENSION vector; CREATE EXTENSION pg_bigm; CREATE EXTENSION btree_gin;`。`btree_gin` 随 PostgreSQL 自带。
+
 ## 备份与恢复
 
 Master Key 仅保存在所选通用配置中。二进制部署默认为：

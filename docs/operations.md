@@ -60,6 +60,13 @@ Before every upgrade:
 
 Do not run destructive or down migrations against production data unless the release explicitly requires and documents them.
 
+### Required PostgreSQL extensions
+
+The knowledge base needs the `vector` (pgvector 0.8 or later), `pg_bigm`, and `btree_gin` extensions. Before applying migrations, the Backend checks `pg_available_extensions` and stops with an error that lists any missing extension.
+
+- Compose deployments: use `longjianghu/postgres:17.11-alpine3.24`. It is the official `postgres:17.11-alpine3.24` image plus pgvector and pg_bigm, so an existing `postgres:17.11-alpine` data volume can be reused. Back up with `pg_dump`, then run `docker compose pull` and `docker compose up -d`.
+- External databases: install pgvector and pg_bigm on the server. If the Zentrola database user cannot create extensions, ask a database administrator to run `CREATE EXTENSION vector; CREATE EXTENSION pg_bigm; CREATE EXTENSION btree_gin;` in the Zentrola database before upgrading. `btree_gin` ships with PostgreSQL.
+
 ## Backup and recovery
 
 The master key is stored only in the selected common configuration. A binary deployment defaults to:
