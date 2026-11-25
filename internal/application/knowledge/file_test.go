@@ -310,3 +310,52 @@ func TestFilesFilterAndDetail(t *testing.T) {
 		t.Fatalf("missing file error = %v", err)
 	}
 }
+
+func (f *fakeStore) FileSource(_ context.Context, id int64) (FileSource, error) {
+	r, ok := f.files[id]
+	if !ok {
+		return FileSource{}, appsec.ErrNotFound
+	}
+	return FileSource{
+		ID: r.ID, FileName: r.FileName, FileType: r.FileType, FileHash: r.FileHash, StorageDriver: r.StorageDriver,
+		StorageKey: r.StorageKey, Content: r.Content, ContentHash: r.ContentHash,
+	}, nil
+}
+
+func TestDownloadFile(t *testing.T) {
+	service, _, files, kbID := uploadService(t)
+	text := upload(t, service, kbID, UploadOptions{}, "手册.md", "---\ntitle: x\n---\n# 标题\r\n正文")
+	pdf := upload(t, service, kbID, UploadOptions{}, "b.pdf", "%PDF-1 original")
+
+	download, err := service.DownloadFile(context.Background(), actor, text.File.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(download.Content)
+	_ = download.Content.Close()
+	if string(body) != "# 标题\n正文" || download.FileName != "手册.md" || download.ContentType != "text/markdown; charset=utf-8" ||
+		download.ETag != contentHash("# 标题\n正文") {
+		t.Fatalf("text download = %+v body=%q", download, body)
+	}
+	if _, ok := download.Content.(io.Seeker); !ok {
+		t.Fatal("text download cannot seek")
+	}
+
+	if download, err = service.DownloadFile(context.Background(), actor, pdf.File.ID); err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(download.Content)
+	if string(body) != "%PDF-1 original" || download.ContentType != "application/pdf" || download.ETag != fileHash([]byte("%PDF-1 original")) {
+		t.Fatalf("pdf download = %+v body=%q", download, body)
+	}
+
+	files.objects = map[string][]byte{}
+	if _, err := service.DownloadFile(context.Background(), actor, pdf.File.ID); !errors.Is(err, ErrStoredFileMissing) {
+		t.Fatalf("missing original error = %v", err)
+	}
+	for id, want := range map[int64]error{0: appsec.ErrInvalidArgument, 12345: appsec.ErrNotFound} {
+		if _, err := service.DownloadFile(context.Background(), actor, id); !errors.Is(err, want) {
+			t.Errorf("id %d error = %v, want %v", id, err, want)
+		}
+	}
+}

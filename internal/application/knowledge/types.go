@@ -191,6 +191,7 @@ type Reader interface {
 	FileDetail(context.Context, int64) (FileDetail, error)
 	Files(context.Context, FileQuery, Page) ([]File, error)
 	CountFiles(context.Context, FileQuery) (int64, error)
+	FileSource(context.Context, int64) (FileSource, error)
 }
 
 type Writer interface {

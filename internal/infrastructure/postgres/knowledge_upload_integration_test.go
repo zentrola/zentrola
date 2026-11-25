@@ -231,6 +231,47 @@ func TestKnowledgeFileUploadAPI(t *testing.T) {
 	}
 	request("GET", "/api/v1/knowledge-files/404404", nil, 404)
 
+	// 下载：md 返回入库正文，PDF 返回原件；支持 Range 与 If-None-Match。
+	download := func(id int64, headers map[string]string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/api/v1/knowledge-files/"+strconv.FormatInt(id, 10)+"/download", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		for key, value := range headers {
+			req.Header.Set(key, value)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("download %d: got %d, want %d; body=%s", id, rec.Code, want, rec.Body.String())
+		}
+		return rec
+	}
+	rec := download(page.Items[0].ID, nil, 200)
+	if rec.Body.String() != "# 第一章\n请假需提前申请" || rec.Header().Get("Content-Type") != "text/markdown; charset=utf-8" ||
+		rec.Header().Get("Content-Disposition") != `attachment; filename="____.md"; filename*=UTF-8''%E5%91%98%E5%B7%A5%E6%89%8B%E5%86%8C.md` {
+		t.Fatalf("markdown download headers=%v body=%q", rec.Header(), rec.Body.String())
+	}
+	rec = download(pdfID, nil, 200)
+	etag := rec.Header().Get("ETag")
+	if !bytes.Equal(rec.Body.Bytes(), pdf) || rec.Header().Get("Content-Type") != "application/pdf" ||
+		etag != `"`+hex.EncodeToString(sum[:])+`"` || rec.Header().Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("pdf download headers=%v", rec.Header())
+	}
+	if rec = download(pdfID, map[string]string{"Range": "bytes=0-4"}, 206); rec.Body.String() != "%PDF-" {
+		t.Fatalf("range body = %q", rec.Body.String())
+	}
+	download(pdfID, map[string]string{"If-None-Match": etag}, 304)
+	if err := os.Remove(pdfPath); err != nil {
+		t.Fatal(err)
+	}
+	if rec = download(pdfID, nil, 404); !bytes.Contains(rec.Body.Bytes(), []byte("KNOWLEDGE_ORIGINAL_FILE_MISSING")) {
+		t.Fatalf("missing original body = %s", rec.Body.String())
+	}
+	if err := os.WriteFile(pdfPath, pdf, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	download(404404, nil, 404)
+
 	// 超过文件数上限的文件不处理。
 	result, _ = upload("", []uploadPart{{"files", "1.md", []byte("一")}, {"files", "2.md", []byte("二")}, {"files", "3.md", []byte("三")}, {"files", "4.md", []byte("四")}}, 200)
 	if len(result.Items) != 4 || result.Items[3].Error == nil || result.Items[3].Error.Code != "KNOWLEDGE_UPLOAD_TOO_MANY_FILES" {

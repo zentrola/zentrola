@@ -115,6 +115,11 @@ SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.fil
        f.parsed_at,f.processed_at,f.created_at,f.updated_at,f.content,f.content_hash
 FROM knowledge_file f WHERE f.id=$1;
 
+-- name: KnowledgeFileSource :one
+-- 下载所需的来源：PDF 读原件，md/txt 返回入库的正文。
+SELECT f.id,f.file_name,f.file_type,f.file_hash,f.storage_driver,f.storage_key,f.content,f.content_hash,f.created_at
+FROM knowledge_file f WHERE f.id=$1;
+
 -- name: KnowledgeFiles :many
 -- 列表不读取正文；category_path 非空时按分类子树过滤；关键字同时匹配文件名与标题。
 SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.file_type,f.file_size,f.file_hash,

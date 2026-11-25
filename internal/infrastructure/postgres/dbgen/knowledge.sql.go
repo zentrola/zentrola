@@ -1046,6 +1046,41 @@ func (q *Queries) KnowledgeFileDetail(ctx context.Context, id int64) (KnowledgeF
 	return i, err
 }
 
+const knowledgeFileSource = `-- name: KnowledgeFileSource :one
+SELECT f.id,f.file_name,f.file_type,f.file_hash,f.storage_driver,f.storage_key,f.content,f.content_hash,f.created_at
+FROM knowledge_file f WHERE f.id=$1
+`
+
+type KnowledgeFileSourceRow struct {
+	ID            int64
+	FileName      string
+	FileType      string
+	FileHash      string
+	StorageDriver *string
+	StorageKey    *string
+	Content       *string
+	ContentHash   *string
+	CreatedAt     pgtype.Timestamptz
+}
+
+// 下载所需的来源：PDF 读原件，md/txt 返回入库的正文。
+func (q *Queries) KnowledgeFileSource(ctx context.Context, id int64) (KnowledgeFileSourceRow, error) {
+	row := q.db.QueryRow(ctx, knowledgeFileSource, id)
+	var i KnowledgeFileSourceRow
+	err := row.Scan(
+		&i.ID,
+		&i.FileName,
+		&i.FileType,
+		&i.FileHash,
+		&i.StorageDriver,
+		&i.StorageKey,
+		&i.Content,
+		&i.ContentHash,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const knowledgeFiles = `-- name: KnowledgeFiles :many
 SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.file_type,f.file_size,f.file_hash,
        f.page_count,f.content_size,f.sort_order,f.chunk_count,f.token_count,f.attempt_count,f.last_error,

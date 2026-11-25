@@ -5791,6 +5791,73 @@
                 }
             }
         },
+        "/api/v1/knowledge-files/{id}/download": {
+            "get": {
+                "security": [
+                    {
+                        "AdminBearer": []
+                    }
+                ],
+                "description": "PDF 返回上传时保存的原件（逐字节一致）；md/txt 不保存原件，返回入库的 UTF-8 正文（换行已统一、front matter 已去掉）。以附件形式返回，文件名按 RFC 5987 编码；支持 Range 断点续传与 If-None-Match 条件请求，ETag 为所返回内容的 SHA-256。原件丢失时返回 KNOWLEDGE_ORIGINAL_FILE_MISSING，通常是多实例未共享 KNOWLEDGE_FILE_DIR。",
+                "produces": [
+                    "application/pdf",
+                    "text/markdown",
+                    "text/plain",
+                    "application/json"
+                ],
+                "tags": [
+                    "知识库"
+                ],
+                "summary": "下载文件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "文件 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "文件内容",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "206": {
+                        "description": "按 Range 返回的部分内容",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/me": {
             "get": {
                 "security": [

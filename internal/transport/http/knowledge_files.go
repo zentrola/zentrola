@@ -2,6 +2,7 @@ package http
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -141,6 +142,81 @@ func (s *SecurityHandlers) mountKnowledgeFileRoutes(r chi.Router) {
 		data, err := k.File(req.Context(), adminFrom(req), id)
 		adminResult(w, req, http.StatusOK, data, err)
 	}))
+	// @Summary 下载文件
+	// @Tags 知识库
+	// @Description PDF 返回上传时保存的原件（逐字节一致）；md/txt 不保存原件，返回入库的 UTF-8 正文（换行已统一、front matter 已去掉）。以附件形式返回，文件名按 RFC 5987 编码；支持 Range 断点续传与 If-None-Match 条件请求，ETag 为所返回内容的 SHA-256。原件丢失时返回 KNOWLEDGE_ORIGINAL_FILE_MISSING，通常是多实例未共享 KNOWLEDGE_FILE_DIR。
+	// @Produce application/pdf,text/markdown,text/plain,json
+	// @Security AdminBearer
+	// @Param id path string true "文件 ID"
+	// @Success 200 {file} file "文件内容"
+	// @Success 206 {file} file "按 Range 返回的部分内容"
+	// @Failure 400,401,404,503 {object} response
+	// @Router /api/v1/knowledge-files/{id}/download [get]
+	r.Get("/knowledge-files/{id}/download", idHandler(func(w http.ResponseWriter, req *http.Request, id int64) {
+		download, err := k.DownloadFile(req.Context(), adminFrom(req), id)
+		if err != nil {
+			securityError(w, req, err)
+			return
+		}
+		defer download.Content.Close()
+		serveDownload(w, req, download)
+	}))
+}
+
+// serveDownload 以附件形式发送文件。内容可 Seek 时交给 http.ServeContent 处理 Range、If-None-Match 等条件请求，
+// 并在 Linux 上走 sendfile；否则直接复制。
+func serveDownload(w http.ResponseWriter, r *http.Request, download kb.Download) {
+	header := w.Header()
+	header.Set("Content-Type", download.ContentType)
+	header.Set("Content-Disposition", attachmentDisposition(download.FileName))
+	header.Set("X-Content-Type-Options", "nosniff")
+	// 管理端文件不进入共享缓存；浏览器每次都按 ETag 重新验证。
+	header.Set("Cache-Control", "private, no-cache")
+	if download.ETag != "" {
+		header.Set("ETag", `"`+download.ETag+`"`)
+	}
+	if seeker, ok := download.Content.(io.ReadSeeker); ok {
+		http.ServeContent(w, r, "", download.ModTime, seeker)
+		return
+	}
+	if !download.ModTime.IsZero() {
+		header.Set("Last-Modified", download.ModTime.UTC().Format(http.TimeFormat))
+	}
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = io.Copy(w, download.Content)
+	}
+}
+
+// attachmentDisposition 生成兼容新旧客户端的 Content-Disposition：filename 为只含安全 ASCII 的回退名，
+// filename* 按 RFC 5987 以 UTF-8 百分号编码完整文件名。
+func attachmentDisposition(name string) string {
+	var fallback, encoded strings.Builder
+	for _, r := range name {
+		switch {
+		case r < 0x20 || r > 0x7e || r == '"' || r == '\\' || r == '%' || r == ';':
+			fallback.WriteByte('_')
+		default:
+			fallback.WriteRune(r)
+		}
+	}
+	for _, b := range []byte(name) {
+		if isRFC5987AttrChar(b) {
+			encoded.WriteByte(b)
+		} else {
+			fmt.Fprintf(&encoded, "%%%02X", b)
+		}
+	}
+	return `attachment; filename="` + fallback.String() + `"; filename*=UTF-8''` + encoded.String()
+}
+
+// isRFC5987AttrChar 判断字节是否属于 RFC 5987 的 attr-char，可在 filename* 中原样出现。
+func isRFC5987AttrChar(b byte) bool {
+	switch {
+	case b >= 'a' && b <= 'z', b >= 'A' && b <= 'Z', b >= '0' && b <= '9':
+		return true
+	}
+	return strings.IndexByte("!#$&+-.^_`|~", b) >= 0
 }
 
 // uploadKnowledgeFiles 流式读取 multipart：每读完一个文件就交给用例处理，内存里最多只有一个文件。

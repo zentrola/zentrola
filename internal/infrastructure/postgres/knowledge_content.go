@@ -350,3 +350,14 @@ func (s *knowledgeSession) CreateFile(ctx context.Context, r kb.FileRecord, at t
 		ParserVersion: optionalInt32(r.ParserVersion), ParsedAt: parsedAt, CreatedAt: pgTime(at), CreatedBy: actorRef(s.actor.ID),
 	})
 }
+
+func (s *knowledgeSession) FileSource(ctx context.Context, id int64) (kb.FileSource, error) {
+	r, err := s.q.KnowledgeFileSource(ctx, id)
+	if err != nil {
+		return kb.FileSource{}, err
+	}
+	return kb.FileSource{
+		ID: r.ID, FileName: r.FileName, FileType: r.FileType, FileHash: r.FileHash, StorageDriver: r.StorageDriver,
+		StorageKey: r.StorageKey, Content: r.Content, ContentHash: r.ContentHash, CreatedAt: r.CreatedAt.Time.UTC(),
+	}, nil
+}
