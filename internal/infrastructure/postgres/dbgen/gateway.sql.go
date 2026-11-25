@@ -198,6 +198,37 @@ func (q *Queries) GatewayCandidates(ctx context.Context, arg GatewayCandidatesPa
 	return items, nil
 }
 
+const gatewayEmbeddingModel = `-- name: GatewayEmbeddingModel :one
+SELECT id,model_code,display_name,status,model_type,embedding_dimensions,supports_custom_dimensions
+FROM model WHERE id=$1 AND NOT is_deleted
+`
+
+type GatewayEmbeddingModelRow struct {
+	ID                       int64
+	ModelCode                string
+	DisplayName              string
+	Status                   string
+	ModelType                string
+	EmbeddingDimensions      *int32
+	SupportsCustomDimensions bool
+}
+
+// 知识库内部向量化按模型 ID 解析，不经过 Access Key 与分组授权。
+func (q *Queries) GatewayEmbeddingModel(ctx context.Context, id int64) (GatewayEmbeddingModelRow, error) {
+	row := q.db.QueryRow(ctx, gatewayEmbeddingModel, id)
+	var i GatewayEmbeddingModelRow
+	err := row.Scan(
+		&i.ID,
+		&i.ModelCode,
+		&i.DisplayName,
+		&i.Status,
+		&i.ModelType,
+		&i.EmbeddingDimensions,
+		&i.SupportsCustomDimensions,
+	)
+	return i, err
+}
+
 const gatewayIdentityActive = `-- name: GatewayIdentityActive :one
 SELECT EXISTS (SELECT 1 FROM principal_access_key k
 JOIN principal p ON p.id=k.principal_id
@@ -284,6 +315,17 @@ func (q *Queries) GatewayRouteExists(ctx context.Context, modelID int64) (bool, 
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const gatewaySystemPrincipal = `-- name: GatewaySystemPrincipal :one
+SELECT id FROM principal WHERE principal_type='SYSTEM' AND NOT is_deleted
+`
+
+func (q *Queries) GatewaySystemPrincipal(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, gatewaySystemPrincipal)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const gatewayTokenQuotaConfiguration = `-- name: GatewayTokenQuotaConfiguration :one

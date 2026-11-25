@@ -217,6 +217,7 @@ VALUES (64,40,'Another name',decode(repeat('99',32),'hex'),decode(repeat('aa',12
 	t.Run("usage facts and append only audit", func(t *testing.T) {
 		withFixture(t, ctx, pool, func(tx pgx.Tx) {
 			mustExec(t, ctx, tx, `INSERT INTO usage_record (id,request_id,attempt_no,principal_id,provider_id,provider_model_id,provider_credential_id,model_id,usage_scene,client_protocol,started_at,completed_at,latency_ms,status,created_at) VALUES (101,'req_test',1,10,40,50,60,30,'MODEL_GATEWAY','ANTHROPIC_MESSAGES',now(),now(),0,'SUCCESS',now())`)
+			mustExec(t, ctx, tx, `UPDATE usage_record SET client_protocol='OPENAI_EMBEDDINGS' WHERE id=101`)
 			mustExec(t, ctx, tx, `UPDATE usage_record SET client_protocol='OPENAI_IMAGES' WHERE id=101`)
 			var unknown bool
 			if err := tx.QueryRow(ctx, `SELECT input_tokens IS NULL AND output_tokens IS NULL AND cached_input_tokens IS NULL FROM usage_record WHERE id=101`).Scan(&unknown); err != nil || !unknown {
@@ -271,7 +272,7 @@ ORDER BY c.relname,a.attnum`, schema)
 		"admin_user": "locked_until,last_login_at", "principal": "remark,monthly_token_limit", "principal_access_key": "expires_at,last_used_at,revoked_at",
 		"principal_group": "remark,monthly_token_limit", "provider_credential": "blocked_reason,blocked_at,last_error_at,last_http_status,last_error_code,subscription_type,plan_code,external_account_ref,effective_at,expires_at,quota_checked_at,quota_resets_at,credential_refreshed_at,credential_expires_at",
 		"provider_credential_quota":       "quota_name,quota_unit,limit_value,used_value,remaining_value,used_percent,window_duration_seconds,resets_at,reached_type",
-		"usage_record":                    "access_key_id,input_tokens,output_tokens,cached_input_tokens,cache_creation_input_tokens,error_type",
+		"usage_record":                    "knowledge_base_id,access_key_id,input_tokens,output_tokens,cached_input_tokens,cache_creation_input_tokens,error_type",
 		"operation_log":                   "operator_id,target_id,target_name,request_id,request_method,request_path,ip_address,user_agent,error_code,before_data,after_data,remark",
 		"billing_document":                "source_id,original_document_id",
 		"billing_document_item":           "allocation_ratio",

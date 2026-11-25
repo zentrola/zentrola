@@ -61,13 +61,13 @@ func (s *SecurityHandlers) mountBillingCosts(r chi.Router) {
 	// @Security AdminBearer
 	// @Param from query string true "起始时间（含），UTC RFC3339 Z"
 	// @Param to query string true "结束时间（不含），UTC RFC3339 Z"
-	// @Param principalType query string false "主体类型" Enums(MEMBER,APPLICATION)
+	// @Param principalType query string false "主体类型；SYSTEM 为知识库等平台内置主体" Enums(MEMBER,APPLICATION,SYSTEM)
 	// @Param principalId query string false "成员或应用 ID"
 	// @Param groupId query string false "当前所属分组 ID"
 	// @Param modelId query string false "逻辑模型 ID"
 	// @Param providerId query string false "服务商 ID"
 	// @Param resourceId query string false "资源 ID"
-	// @Param clientProtocol query string false "客户端协议" Enums(OPENAI_CHAT,OPENAI_RESPONSES,OPENAI_IMAGES,ANTHROPIC_MESSAGES)
+	// @Param clientProtocol query string false "客户端协议" Enums(OPENAI_CHAT,OPENAI_RESPONSES,OPENAI_IMAGES,OPENAI_EMBEDDINGS,ANTHROPIC_MESSAGES)
 	// @Param status query string false "调用状态" Enums(SUCCESS,FAILED,CANCELLED)
 	// @Param ratingStatus query string false "核算状态" Enums(RATED,SUBSCRIPTION_SHARED,INCOMPLETE_TOKENS,MISSING_PRICE,PENDING_RATING,NOT_BILLABLE)
 	// @Param billingType query string false "计费类型" Enums(API_KEY,SUBSCRIPTION)
@@ -300,12 +300,13 @@ func writeUsageCostCSV(w http.ResponseWriter, filter app.UsageCostFilter, rows [
 
 var usageCostCSVLabels = map[string]map[string][2]string{
 	"principal_type": {
-		"MEMBER": {"用户", "User"}, "APPLICATION": {"应用", "Application"},
+		"MEMBER": {"用户", "User"}, "APPLICATION": {"应用", "Application"}, "SYSTEM": {"系统", "System"},
 	},
 	"client_protocol": {
 		"OPENAI_CHAT":        {"OpenAI Chat", "OpenAI Chat"},
 		"OPENAI_RESPONSES":   {"OpenAI Responses", "OpenAI Responses"},
 		"OPENAI_IMAGES":      {"OpenAI Images", "OpenAI Images"},
+		"OPENAI_EMBEDDINGS":  {"OpenAI Embeddings", "OpenAI Embeddings"},
 		"ANTHROPIC_MESSAGES": {"Anthropic Messages", "Anthropic Messages"},
 	},
 	"status": {

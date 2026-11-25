@@ -84,6 +84,18 @@ import gw "github.com/zentrola/zentrola/internal/application/gateway"
 // @Header all {string} X-Request-ID "平台请求追踪 ID"
 // @Router /v1/images/generations [post]
 
+// @Summary OpenAI 向量化
+// @Tags OpenAI Gateway
+// @Description 使用成员 Access Key 的 Bearer 认证。model 为平台逻辑模型编码，且必须是向量模型（modelType=EMBEDDING）；请求和响应按 OpenAI Embeddings 协议透传，仅路由到使用 API Key 的 OpenAI 协议上游。向量模型只由一个服务商提供，不跨服务商故障转移。不支持 stream。用量按 usage.prompt_tokens 记为输入 Token。执行会调用真实上游并可能产生费用。
+// @Accept json
+// @Produce json
+// @Security GatewayBearer
+// @Param body body map[string]interface{} true "OpenAI Embeddings 请求；至少包含 model、input"
+// @Success 200 {object} map[string]interface{} "上游原生向量化响应"
+// @Failure 400,401,403,404,413,415,429,502,503,504 {object} OpenAIErrorResponse
+// @Header all {string} X-Request-ID "平台请求追踪 ID"
+// @Router /v1/embeddings [post]
+
 // @Summary 可用的 OpenAI 逻辑模型
 // @Tags OpenAI Gateway
 // @Description 返回当前成员被授权且有可用 OpenAI 资源的逻辑模型；不接受查询参数。

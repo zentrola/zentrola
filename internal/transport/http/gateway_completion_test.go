@@ -251,6 +251,49 @@ func TestOpenAIImageGenerationPassThrough(t *testing.T) {
 	}
 }
 
+func TestOpenAIEmbeddingsForwardingRecordsInputUsage(t *testing.T) {
+	const requestBody = `{"model":"client-model","input":"向量化文本","encoding_format":"float"}`
+	const response = `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2]}],"model":"upstream-model","usage":{"prompt_tokens":5,"total_tokens":5}}`
+	var trace *usage.Event
+	upstream := completionUpstream(func(_ context.Context, _ gw.Route, request gw.Request, _ []byte) (*gw.Response, error) {
+		trace = request.Trace
+		wantBody := strings.Replace(requestBody, `"client-model"`, `"upstream-model"`, 1)
+		if request.Protocol != gw.OpenAIEmbeddingsProtocol || request.Path != "/v1/embeddings" || string(request.Body) != wantBody {
+			t.Fatalf("unexpected Embeddings request: protocol=%s path=%s body=%s", request.Protocol, request.Path, request.Body)
+		}
+		return &gw.Response{Status: http.StatusOK, Headers: map[string][]string{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(response))}, nil
+	})
+	service := gw.New(completionStore{}, completionCipher{}, upstream)
+	handler := NewOpenAIGatewayHandler(service, GatewayOptions{
+		MaxBodyBytes:    1 << 20,
+		RequestTimeout:  time.Second,
+		BodyReadTimeout: time.Second,
+		WriteTimeout:    time.Second,
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	serve := func(body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/v1/embeddings", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request = request.WithContext(context.WithValue(request.Context(), principalIdentityKey{}, appsec.PrincipalIdentity{ID: 1, AccessKeyID: 2}))
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	recorder := serve(requestBody)
+	if recorder.Code != http.StatusOK || recorder.Body.String() != response {
+		t.Fatalf("Embeddings response changed: status=%d body=%q", recorder.Code, recorder.Body.String())
+	}
+	if trace == nil || trace.ClientProtocol != gw.OpenAIEmbeddingsProtocol || trace.Status != usage.Success || trace.Attempt == nil {
+		t.Fatalf("Embeddings usage trace incorrect: %+v", trace)
+	}
+	if a := trace.Attempt; a.InputTokens == nil || *a.InputTokens != 5 || a.OutputTokens == nil || *a.OutputTokens != 0 {
+		t.Fatalf("Embeddings tokens incorrect: input=%v output=%v", a.InputTokens, a.OutputTokens)
+	}
+	trace = nil
+	if recorder := serve(`{"model":"client-model","input":"x","stream":true}`); recorder.Code != http.StatusBadRequest || trace != nil {
+		t.Fatalf("streaming Embeddings request was not rejected: status=%d", recorder.Code)
+	}
+}
+
 func TestOpenAIResponsesCompletionWinsFollowingClientCancellation(t *testing.T) {
 	requestContext, cancelRequest := context.WithCancel(context.Background())
 	defer cancelRequest()

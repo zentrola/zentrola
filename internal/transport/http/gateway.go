@@ -114,6 +114,8 @@ func (g *GatewayHandler) resolveRoute(r *http.Request) gatewayRoute {
 		route.protocol, route.inferencePath = gw.OpenAIResponsesProtocol, "/v1/responses"
 	case "/v1/images/generations":
 		route.protocol, route.inferencePath = gw.OpenAIImagesProtocol, "/v1/images/generations"
+	case "/v1/embeddings":
+		route.protocol, route.inferencePath = gw.OpenAIEmbeddingsProtocol, "/v1/embeddings"
 	default:
 		route.protocol, route.inferencePath = gw.OpenAIProtocol, "/v1/chat/completions"
 	}

@@ -254,7 +254,7 @@ export interface Usage {
   clientProtocol: string
   principalId: string
   principalName: string
-  principalType: 'MEMBER' | 'APPLICATION'
+  principalType: 'MEMBER' | 'APPLICATION' | 'SYSTEM'
   modelId: string
   resourceId: string
   providerId: string
@@ -344,7 +344,7 @@ export interface BillingCurrencyTotal {
 export interface BillingPrincipalTotal {
   principalId: string
   principalName: string
-  principalType: 'MEMBER' | 'APPLICATION'
+  principalType: 'MEMBER' | 'APPLICATION' | 'SYSTEM'
   billingType: BillingType
   currency: BillingCurrency
   amount: string
@@ -376,7 +376,7 @@ export interface BillingDocumentItem {
   id: string
   principalId: string
   principalName: string
-  principalType: 'MEMBER' | 'APPLICATION'
+  principalType: 'MEMBER' | 'APPLICATION' | 'SYSTEM'
   usageTokens: number
   allocationRatio: string | null
   amount: string
@@ -392,7 +392,7 @@ export interface UnratedUsage {
   usageRecordId: string
   principalId: string
   principalName: string
-  principalType: 'MEMBER' | 'APPLICATION'
+  principalType: 'MEMBER' | 'APPLICATION' | 'SYSTEM'
   credentialId: string
   credentialName: string
   providerModelId: string
@@ -437,7 +437,7 @@ export interface UsageCost {
   attemptNo: number
   principalId: string
   principalName: string
-  principalType: 'MEMBER' | 'APPLICATION'
+  principalType: 'MEMBER' | 'APPLICATION' | 'SYSTEM'
   modelId: string
   modelName: string
   providerId: string
