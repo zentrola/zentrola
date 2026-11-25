@@ -190,6 +190,7 @@ onBeforeUnmount(() => {
             <option value="">{{ t('common.all') }}</option>
             <option value="MEMBER">{{ t('billing.principalTypes.MEMBER') }}</option>
             <option value="APPLICATION">{{ t('billing.principalTypes.APPLICATION') }}</option>
+            <option value="SYSTEM">{{ t('billing.principalTypes.SYSTEM') }}</option>
           </select>
           <div
             ref="callerAutocomplete"

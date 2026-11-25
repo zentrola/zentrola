@@ -61,7 +61,7 @@ func (s *SecurityHandlers) mountBillingCosts(r chi.Router) {
 	// @Security AdminBearer
 	// @Param from query string true "起始时间（含），UTC RFC3339 Z"
 	// @Param to query string true "结束时间（不含），UTC RFC3339 Z"
-	// @Param principalType query string false "主体类型" Enums(MEMBER,APPLICATION)
+	// @Param principalType query string false "主体类型；SYSTEM 为知识库等平台内置主体" Enums(MEMBER,APPLICATION,SYSTEM)
 	// @Param principalId query string false "成员或应用 ID"
 	// @Param groupId query string false "当前所属分组 ID"
 	// @Param modelId query string false "逻辑模型 ID"
@@ -300,7 +300,7 @@ func writeUsageCostCSV(w http.ResponseWriter, filter app.UsageCostFilter, rows [
 
 var usageCostCSVLabels = map[string]map[string][2]string{
 	"principal_type": {
-		"MEMBER": {"用户", "User"}, "APPLICATION": {"应用", "Application"},
+		"MEMBER": {"用户", "User"}, "APPLICATION": {"应用", "Application"}, "SYSTEM": {"系统", "System"},
 	},
 	"client_protocol": {
 		"OPENAI_CHAT":        {"OpenAI Chat", "OpenAI Chat"},

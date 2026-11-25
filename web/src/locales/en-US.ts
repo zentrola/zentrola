@@ -233,7 +233,11 @@ export default {
       OPENAI_EMBEDDINGS: 'OpenAI Embeddings',
       ANTHROPIC_MESSAGES: 'Anthropic Messages',
     },
-    principalTypes: { MEMBER: 'User', APPLICATION: 'Application' },
+    principalTypes: {
+      MEMBER: 'User',
+      APPLICATION: 'Application',
+      SYSTEM: 'System (knowledge base)',
+    },
   },
   home: {
     refresh: 'Refresh',
@@ -1114,6 +1118,7 @@ export default {
     statisticsFilters: 'Ranking filters',
     member: 'User',
     application: 'Application',
+    system: 'System (knowledge base)',
     principal: 'Principal',
     principalType: 'Principal type',
     memberPlaceholder: 'Enter username',

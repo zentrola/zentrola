@@ -2,11 +2,20 @@ package usage
 
 import "time"
 
+// 使用场景。知识库后台调用记在 SYSTEM 主体名下，并带上知识库 ID。
+const (
+	SceneModelGateway  = "MODEL_GATEWAY"
+	SceneKnowledgeBase = "KNOWLEDGE_BASE"
+)
+
 // Event 不持有 Prompt、响应文本、Credential 或数据库连接。
 type Event struct {
-	RequestID              string
-	TraceID, SpanID        string
-	ClientProtocol         string
+	RequestID       string
+	TraceID, SpanID string
+	ClientProtocol  string
+	// Scene 为空时按模型网关调用记录；KnowledgeBaseID 仅知识库场景有值。
+	Scene                  string
+	KnowledgeBaseID        int64
 	PrincipalID            int64
 	AccessKeyID            int64
 	ModelID                int64

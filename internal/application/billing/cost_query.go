@@ -443,7 +443,7 @@ func validateUsageCostQuery(actor admin.Identity, filter *UsageCostFilter, paged
 			return appsec.ErrInvalidArgument
 		}
 	}
-	if !oneOf(filter.PrincipalType, "", "MEMBER", "APPLICATION") ||
+	if !oneOf(filter.PrincipalType, "", "MEMBER", "APPLICATION", "SYSTEM") ||
 		!oneOf(filter.ClientProtocol, "", "OPENAI_CHAT", "OPENAI_RESPONSES", "OPENAI_IMAGES", "OPENAI_EMBEDDINGS", "ANTHROPIC_MESSAGES") ||
 		!oneOf(filter.Status, "", "SUCCESS", "FAILED", "CANCELLED") ||
 		!oneOf(filter.RatingStatus, "", "RATED", "SUBSCRIPTION_SHARED", "INCOMPLETE_TOKENS", "MISSING_PRICE", "PENDING_RATING", "NOT_BILLABLE") ||

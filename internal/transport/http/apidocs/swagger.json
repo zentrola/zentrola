@@ -2369,10 +2369,11 @@
                     {
                         "enum": [
                             "MEMBER",
-                            "APPLICATION"
+                            "APPLICATION",
+                            "SYSTEM"
                         ],
                         "type": "string",
-                        "description": "主体类型",
+                        "description": "主体类型；SYSTEM 为知识库等平台内置主体",
                         "name": "principalType",
                         "in": "query"
                     },
@@ -8810,10 +8811,11 @@
                     {
                         "enum": [
                             "MEMBER",
-                            "APPLICATION"
+                            "APPLICATION",
+                            "SYSTEM"
                         ],
                         "type": "string",
-                        "description": "主体类型",
+                        "description": "主体类型；SYSTEM 为知识库等平台内置主体",
                         "name": "principalType",
                         "in": "query"
                     },

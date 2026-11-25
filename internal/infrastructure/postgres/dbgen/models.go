@@ -202,7 +202,7 @@ type Principal struct {
 	IsDeleted bool
 	// 状态：ACTIVE=启用；DISABLED=停用
 	Status string
-	// 主体类型：MEMBER=成员；APPLICATION=应用
+	// 主体类型：MEMBER=成员；APPLICATION=应用；SYSTEM=平台内置主体，承接知识库等后台调用，不能调用网关
 	PrincipalType string
 	// 主体名称
 	Name string
@@ -628,9 +628,9 @@ type UsageRecord struct {
 	ProviderCredentialID int64
 	// 逻辑模型 ID
 	ModelID int64
-	// 使用场景：MODEL_GATEWAY=模型网关调用
+	// 使用场景：MODEL_GATEWAY=模型网关调用；KNOWLEDGE_BASE=知识库后台调用（主体为 SYSTEM 主体）
 	UsageScene string
-	// 客户端协议：OPENAI_CHAT=Chat Completions；OPENAI_RESPONSES=Responses；OPENAI_IMAGES=Images；ANTHROPIC_MESSAGES=Messages
+	// 客户端协议：OPENAI_CHAT=Chat Completions；OPENAI_RESPONSES=Responses；OPENAI_IMAGES=Images；OPENAI_EMBEDDINGS=Embeddings；ANTHROPIC_MESSAGES=Messages
 	ClientProtocol string
 	// 输入 Token 总数，包含缓存读取与缓存写入；NULL=上游未返回可靠值，0=已确认零用量
 	InputTokens *int64
@@ -654,4 +654,6 @@ type UsageRecord struct {
 	CacheCreationInputTokens *int64
 	// 发起调用的 Access Key ID；历史记录为 NULL
 	AccessKeyID *int64
+	// 知识库 ID；仅知识库后台调用（切块向量化、检索问题向量化）有值
+	KnowledgeBaseID *int64
 }
