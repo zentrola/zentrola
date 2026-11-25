@@ -202,6 +202,35 @@ func TestKnowledgeFileUploadAPI(t *testing.T) {
 		t.Fatalf("records sharing original = %d err=%v", shared, err)
 	}
 
+	// 列表：不返回正文，按分类子树、类型与关键字筛选；详情含正文。
+	var page struct {
+		Items []kb.File `json:"items"`
+		Total int64     `json:"total"`
+	}
+	decode(request("GET", basePath+"/files?categoryId="+strconv.FormatInt(category.ID, 10), nil, 200), &page)
+	if page.Total != 3 || len(page.Items) != 3 {
+		t.Fatalf("category page = %+v", page)
+	}
+	decode(request("GET", basePath+"/files?fileType=PDF&limit=1", nil, 200), &page)
+	if page.Total != 2 || len(page.Items) != 1 {
+		t.Fatalf("pdf page = %+v", page)
+	}
+	decode(request("GET", basePath+"/files?keyword=员工", nil, 200), &page)
+	if page.Total != 1 || page.Items[0].Title != "员工手册" {
+		t.Fatalf("keyword page = %+v", page)
+	}
+	request("GET", basePath+"/files?fileType=DOCX", nil, 400)
+	var detail kb.FileDetail
+	decode(request("GET", "/api/v1/knowledge-files/"+strconv.FormatInt(page.Items[0].ID, 10), nil, 200), &detail)
+	if detail.Content == nil || *detail.Content != "# 第一章\n请假需提前申请" || detail.ContentHash == nil {
+		t.Fatalf("markdown detail = %+v", detail)
+	}
+	decode(request("GET", "/api/v1/knowledge-files/"+strconv.FormatInt(pdfID, 10), nil, 200), &detail)
+	if detail.Content != nil || detail.FileType != "PDF" {
+		t.Fatalf("pdf detail = %+v", detail)
+	}
+	request("GET", "/api/v1/knowledge-files/404404", nil, 404)
+
 	// 超过文件数上限的文件不处理。
 	result, _ = upload("", []uploadPart{{"files", "1.md", []byte("一")}, {"files", "2.md", []byte("二")}, {"files", "3.md", []byte("三")}, {"files", "4.md", []byte("四")}}, 200)
 	if len(result.Items) != 4 || result.Items[3].Error == nil || result.Items[3].Error.Code != "KNOWLEDGE_UPLOAD_TOO_MANY_FILES" {

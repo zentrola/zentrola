@@ -232,3 +232,81 @@ func TestUploadPDFRemovesOriginalWhenRecordFails(t *testing.T) {
 		t.Fatalf("no file store error = %v", err)
 	}
 }
+
+func (f *fakeStore) FileDetail(ctx context.Context, id int64) (FileDetail, error) {
+	file, err := f.File(ctx, id)
+	if err != nil {
+		return FileDetail{}, err
+	}
+	r := f.files[id]
+	return FileDetail{File: file, Content: r.Content, ContentHash: r.ContentHash}, nil
+}
+
+func (f *fakeStore) Files(ctx context.Context, q FileQuery, _ Page) ([]File, error) {
+	result := []File{}
+	for id, r := range f.files {
+		if r.KnowledgeBaseID != q.KnowledgeBaseID || (q.FileType != "" && r.FileType != q.FileType) {
+			continue
+		}
+		if q.CategoryPath != "" && (r.CategoryID == nil || !strings.HasPrefix(f.categories[*r.CategoryID].Path, q.CategoryPath)) {
+			continue
+		}
+		file, _ := f.File(ctx, id)
+		result = append(result, file)
+	}
+	return result, nil
+}
+
+func (f *fakeStore) CountFiles(ctx context.Context, q FileQuery) (int64, error) {
+	items, _ := f.Files(ctx, q, Page{})
+	return int64(len(items)), nil
+}
+
+func TestFilesValidatesFiltersBeforeStore(t *testing.T) {
+	store := newFakeStore()
+	service := newTestService(store, &fakeIndexes{})
+	for name, filter := range map[string]FileFilter{
+		"status":   {Status: "DONE"},
+		"type":     {FileType: "DOCX"},
+		"category": {CategoryID: -1},
+		"keyword":  {Keyword: strings.Repeat("a", MaxArticleTitleBytes+1)},
+	} {
+		if _, err := service.Files(context.Background(), actor, 1, filter, Page{Limit: 10}); !errors.Is(err, appsec.ErrInvalidArgument) {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
+	if _, err := service.File(context.Background(), actor, 0); !errors.Is(err, appsec.ErrInvalidArgument) {
+		t.Errorf("detail error = %v", err)
+	}
+	if store.reads != 0 {
+		t.Fatal("invalid filters reached the store")
+	}
+}
+
+func TestFilesFilterAndDetail(t *testing.T) {
+	service, _, _, kbID := uploadService(t)
+	parent := createCategory(t, service, kbID, "A", nil)
+	child := createCategory(t, service, kbID, "B", &parent.ID)
+	upload(t, service, kbID, UploadOptions{CategoryID: &child.ID}, "a.md", "# A\n正文")
+	pdf := upload(t, service, kbID, UploadOptions{}, "b.pdf", "%PDF-1 b")
+	page, err := service.Files(context.Background(), actor, kbID, FileFilter{CategoryID: parent.ID}, Page{Limit: 10})
+	if err != nil || page.Total != 1 || page.Items[0].FileName != "a.md" {
+		t.Fatalf("subtree page = %+v err=%v", page, err)
+	}
+	if page, err = service.Files(context.Background(), actor, kbID, FileFilter{FileType: FileTypePDF}, Page{Limit: 10}); err != nil || page.Total != 1 {
+		t.Fatalf("type page = %+v err=%v", page, err)
+	}
+	if _, err := service.Files(context.Background(), actor, kbID, FileFilter{CategoryID: 999}, Page{Limit: 10}); !errors.Is(err, ErrCategoryNotFound) {
+		t.Fatalf("missing category error = %v", err)
+	}
+	if _, err := service.Files(context.Background(), actor, 404, FileFilter{}, Page{Limit: 10}); !errors.Is(err, appsec.ErrNotFound) {
+		t.Fatalf("missing knowledge base error = %v", err)
+	}
+	detail, err := service.File(context.Background(), actor, pdf.File.ID)
+	if err != nil || detail.Content != nil || detail.FileType != FileTypePDF {
+		t.Fatalf("pdf detail = %+v err=%v", detail, err)
+	}
+	if _, err := service.File(context.Background(), actor, 12345); !errors.Is(err, appsec.ErrNotFound) {
+		t.Fatalf("missing file error = %v", err)
+	}
+}

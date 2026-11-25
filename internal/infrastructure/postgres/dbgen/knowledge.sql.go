@@ -53,6 +53,40 @@ func (q *Queries) CountKnowledgeBases(ctx context.Context, status string) (int64
 	return column_1, err
 }
 
+const countKnowledgeFiles = `-- name: CountKnowledgeFiles :one
+SELECT count(*)::bigint FROM knowledge_file f
+WHERE f.knowledge_base_id=$1
+  AND ($2::text = '' OR f.status = $2::text)
+  AND ($3::text = '' OR f.file_type = $3::text)
+  AND ($4::text = '' OR f.file_name ILIKE $4::text ESCAPE '\'
+       OR f.title ILIKE $4::text ESCAPE '\')
+  AND ($5::text = '' OR f.category_id IN (
+        SELECT c.id FROM knowledge_category c
+        WHERE c.knowledge_base_id=$1 AND NOT c.is_deleted
+          AND starts_with(c.path, $5::text)))
+`
+
+type CountKnowledgeFilesParams struct {
+	KnowledgeBaseID int64
+	Status          string
+	FileType        string
+	NamePattern     string
+	CategoryPath    string
+}
+
+func (q *Queries) CountKnowledgeFiles(ctx context.Context, arg CountKnowledgeFilesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countKnowledgeFiles,
+		arg.KnowledgeBaseID,
+		arg.Status,
+		arg.FileType,
+		arg.NamePattern,
+		arg.CategoryPath,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createKnowledgeArticle = `-- name: CreateKnowledgeArticle :exec
 INSERT INTO knowledge_article(id,status,knowledge_base_id,category_id,title,content,content_hash,byte_size,sort_order,
     next_attempt_at,created_by,updated_by,created_at,updated_at)
@@ -947,6 +981,171 @@ func (q *Queries) KnowledgeFile(ctx context.Context, id int64) (KnowledgeFileRow
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const knowledgeFileDetail = `-- name: KnowledgeFileDetail :one
+SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.file_type,f.file_size,f.file_hash,
+       f.page_count,f.content_size,f.sort_order,f.chunk_count,f.token_count,f.attempt_count,f.last_error,
+       f.parsed_at,f.processed_at,f.created_at,f.updated_at,f.content,f.content_hash
+FROM knowledge_file f WHERE f.id=$1
+`
+
+type KnowledgeFileDetailRow struct {
+	ID              int64
+	KnowledgeBaseID int64
+	CategoryID      *int64
+	Status          string
+	Title           string
+	FileName        string
+	FileType        string
+	FileSize        int64
+	FileHash        string
+	PageCount       *int32
+	ContentSize     *int32
+	SortOrder       int32
+	ChunkCount      int32
+	TokenCount      int32
+	AttemptCount    int32
+	LastError       *string
+	ParsedAt        pgtype.Timestamptz
+	ProcessedAt     pgtype.Timestamptz
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	Content         *string
+	ContentHash     *string
+}
+
+// 详情含正文（md/txt 为解码后的原文，PDF 为解析出的文字，未解析时为空），用于预览。
+func (q *Queries) KnowledgeFileDetail(ctx context.Context, id int64) (KnowledgeFileDetailRow, error) {
+	row := q.db.QueryRow(ctx, knowledgeFileDetail, id)
+	var i KnowledgeFileDetailRow
+	err := row.Scan(
+		&i.ID,
+		&i.KnowledgeBaseID,
+		&i.CategoryID,
+		&i.Status,
+		&i.Title,
+		&i.FileName,
+		&i.FileType,
+		&i.FileSize,
+		&i.FileHash,
+		&i.PageCount,
+		&i.ContentSize,
+		&i.SortOrder,
+		&i.ChunkCount,
+		&i.TokenCount,
+		&i.AttemptCount,
+		&i.LastError,
+		&i.ParsedAt,
+		&i.ProcessedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Content,
+		&i.ContentHash,
+	)
+	return i, err
+}
+
+const knowledgeFiles = `-- name: KnowledgeFiles :many
+SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.file_type,f.file_size,f.file_hash,
+       f.page_count,f.content_size,f.sort_order,f.chunk_count,f.token_count,f.attempt_count,f.last_error,
+       f.parsed_at,f.processed_at,f.created_at,f.updated_at
+FROM knowledge_file f
+WHERE f.knowledge_base_id=$1
+  AND ($2::text = '' OR f.status = $2::text)
+  AND ($3::text = '' OR f.file_type = $3::text)
+  AND ($4::text = '' OR f.file_name ILIKE $4::text ESCAPE '\'
+       OR f.title ILIKE $4::text ESCAPE '\')
+  AND ($5::text = '' OR f.category_id IN (
+        SELECT c.id FROM knowledge_category c
+        WHERE c.knowledge_base_id=$1 AND NOT c.is_deleted
+          AND starts_with(c.path, $5::text)))
+  AND (f.id < $6 OR $6 = 0)
+ORDER BY f.id DESC
+LIMIT $7
+`
+
+type KnowledgeFilesParams struct {
+	KnowledgeBaseID int64
+	Status          string
+	FileType        string
+	NamePattern     string
+	CategoryPath    string
+	AfterID         int64
+	PageLimit       int32
+}
+
+type KnowledgeFilesRow struct {
+	ID              int64
+	KnowledgeBaseID int64
+	CategoryID      *int64
+	Status          string
+	Title           string
+	FileName        string
+	FileType        string
+	FileSize        int64
+	FileHash        string
+	PageCount       *int32
+	ContentSize     *int32
+	SortOrder       int32
+	ChunkCount      int32
+	TokenCount      int32
+	AttemptCount    int32
+	LastError       *string
+	ParsedAt        pgtype.Timestamptz
+	ProcessedAt     pgtype.Timestamptz
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+}
+
+// 列表不读取正文；category_path 非空时按分类子树过滤；关键字同时匹配文件名与标题。
+func (q *Queries) KnowledgeFiles(ctx context.Context, arg KnowledgeFilesParams) ([]KnowledgeFilesRow, error) {
+	rows, err := q.db.Query(ctx, knowledgeFiles,
+		arg.KnowledgeBaseID,
+		arg.Status,
+		arg.FileType,
+		arg.NamePattern,
+		arg.CategoryPath,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KnowledgeFilesRow{}
+	for rows.Next() {
+		var i KnowledgeFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.KnowledgeBaseID,
+			&i.CategoryID,
+			&i.Status,
+			&i.Title,
+			&i.FileName,
+			&i.FileType,
+			&i.FileSize,
+			&i.FileHash,
+			&i.PageCount,
+			&i.ContentSize,
+			&i.SortOrder,
+			&i.ChunkCount,
+			&i.TokenCount,
+			&i.AttemptCount,
+			&i.LastError,
+			&i.ParsedAt,
+			&i.ProcessedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const knowledgeReindexEstimate = `-- name: KnowledgeReindexEstimate :one

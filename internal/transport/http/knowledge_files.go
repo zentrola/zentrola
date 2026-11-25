@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"
+	mgmt "github.com/zentrola/zentrola/internal/application/management"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 )
 
@@ -94,6 +95,52 @@ func (s *SecurityHandlers) mountKnowledgeFileRoutes(r chi.Router) {
 	// @Failure 400,401,404,503 {object} response
 	// @Router /api/v1/knowledge-bases/{id}/files [post]
 	r.Post("/knowledge-bases/{id}/files", s.uploadKnowledgeFiles)
+	k := s.Knowledge
+	// @Summary 文件列表
+	// @Tags 知识库
+	// @Description 按 ID 倒序分页，不返回正文；按分类筛选时包含其全部子分类，关键字同时匹配文件名和标题。
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "知识库 ID"
+	// @Param categoryId query string false "分类 ID（含子分类）"
+	// @Param status query string false "处理状态" Enums(PENDING,PROCESSING,READY,FAILED)
+	// @Param fileType query string false "文件类型" Enums(MARKDOWN,TEXT,PDF)
+	// @Param keyword query string false "文件名或标题关键字"
+	// @Param after query string false "上一页最后一条的 ID"
+	// @Param limit query int false "每页条数，1～100，默认 50"
+	// @Success 200 {object} response{data=PageResponse[kb.File]}
+	// @Failure 400,401,404,503 {object} response
+	// @Router /api/v1/knowledge-bases/{id}/files [get]
+	r.Get("/knowledge-bases/{id}/files", listEndpoint(func(req *http.Request, page mgmt.Page) (mgmt.PageData[kb.File], error) {
+		id, err := routeID(req, "id")
+		if err != nil {
+			return mgmt.PageData[kb.File]{}, err
+		}
+		query := req.URL.Query()
+		filter := kb.FileFilter{
+			Status: strings.TrimSpace(query.Get("status")), FileType: strings.TrimSpace(query.Get("fileType")),
+			Keyword: strings.TrimSpace(query.Get("keyword")),
+		}
+		if value := strings.TrimSpace(query.Get("categoryId")); value != "" {
+			if filter.CategoryID, err = positiveID(value); err != nil {
+				return mgmt.PageData[kb.File]{}, err
+			}
+		}
+		return knowledgePageData(k.Files(req.Context(), adminFrom(req), id, filter, knowledgePage(page)))
+	}, func(value kb.File) int64 { return value.ID }, "categoryId", "status", "fileType", "keyword"))
+	// @Summary 文件详情
+	// @Tags 知识库
+	// @Description 含用于预览的正文：md/txt 为上传时解码后的原文，PDF 为解析出的文字（页间以换页符分隔），PDF 尚未解析时 content 为空。
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "文件 ID"
+	// @Success 200 {object} response{data=kb.FileDetail}
+	// @Failure 400,401,404,503 {object} response
+	// @Router /api/v1/knowledge-files/{id} [get]
+	r.Get("/knowledge-files/{id}", idHandler(func(w http.ResponseWriter, req *http.Request, id int64) {
+		data, err := k.File(req.Context(), adminFrom(req), id)
+		adminResult(w, req, http.StatusOK, data, err)
+	}))
 }
 
 // uploadKnowledgeFiles 流式读取 multipart：每读完一个文件就交给用例处理，内存里最多只有一个文件。

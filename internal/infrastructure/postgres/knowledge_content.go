@@ -272,6 +272,10 @@ func (s *knowledgeSession) File(ctx context.Context, id int64) (kb.File, error) 
 	if err != nil {
 		return kb.File{}, err
 	}
+	return fileView(r), nil
+}
+
+func fileView(r dbgen.KnowledgeFileRow) kb.File {
 	return kb.File{
 		ID: r.ID, KnowledgeBaseID: r.KnowledgeBaseID, CategoryID: r.CategoryID, Status: r.Status, Title: r.Title,
 		FileName: r.FileName, FileType: r.FileType, FileSize: r.FileSize, FileHash: r.FileHash,
@@ -279,7 +283,44 @@ func (s *knowledgeSession) File(ctx context.Context, id int64) (kb.File, error) 
 		ChunkCount: int(r.ChunkCount), TokenCount: int(r.TokenCount), AttemptCount: int(r.AttemptCount), LastError: r.LastError,
 		ParsedAt: optionalTime(r.ParsedAt), ProcessedAt: optionalTime(r.ProcessedAt),
 		CreatedAt: r.CreatedAt.Time.UTC(), UpdatedAt: r.UpdatedAt.Time.UTC(),
-	}, nil
+	}
+}
+
+func (s *knowledgeSession) FileDetail(ctx context.Context, id int64) (kb.FileDetail, error) {
+	r, err := s.q.KnowledgeFileDetail(ctx, id)
+	if err != nil {
+		return kb.FileDetail{}, err
+	}
+	view := fileView(dbgen.KnowledgeFileRow{
+		ID: r.ID, KnowledgeBaseID: r.KnowledgeBaseID, CategoryID: r.CategoryID, Status: r.Status, Title: r.Title,
+		FileName: r.FileName, FileType: r.FileType, FileSize: r.FileSize, FileHash: r.FileHash, PageCount: r.PageCount,
+		ContentSize: r.ContentSize, SortOrder: r.SortOrder, ChunkCount: r.ChunkCount, TokenCount: r.TokenCount,
+		AttemptCount: r.AttemptCount, LastError: r.LastError, ParsedAt: r.ParsedAt, ProcessedAt: r.ProcessedAt,
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+	})
+	return kb.FileDetail{File: view, Content: r.Content, ContentHash: r.ContentHash}, nil
+}
+
+func (s *knowledgeSession) Files(ctx context.Context, query kb.FileQuery, page kb.Page) ([]kb.File, error) {
+	rows, err := s.q.KnowledgeFiles(ctx, dbgen.KnowledgeFilesParams{
+		KnowledgeBaseID: query.KnowledgeBaseID, Status: query.Status, FileType: query.FileType,
+		NamePattern: likeContainsPattern(query.Keyword), CategoryPath: query.CategoryPath, AfterID: page.After, PageLimit: page.Limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]kb.File, 0, len(rows))
+	for _, r := range rows {
+		result = append(result, fileView(dbgen.KnowledgeFileRow(r)))
+	}
+	return result, nil
+}
+
+func (s *knowledgeSession) CountFiles(ctx context.Context, query kb.FileQuery) (int64, error) {
+	return s.q.CountKnowledgeFiles(ctx, dbgen.CountKnowledgeFilesParams{
+		KnowledgeBaseID: query.KnowledgeBaseID, Status: query.Status, FileType: query.FileType,
+		NamePattern: likeContainsPattern(query.Keyword), CategoryPath: query.CategoryPath,
+	})
 }
 
 func (s *knowledgeSession) DuplicateFiles(ctx context.Context, knowledgeBaseID int64, fileHash string, limit int) ([]kb.DuplicateFile, error) {

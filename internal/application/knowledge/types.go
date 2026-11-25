@@ -188,6 +188,9 @@ type Reader interface {
 	Article(context.Context, int64) (ArticleDetail, error)
 	ArticleChunks(context.Context, int64) ([]ChunkView, error)
 	File(context.Context, int64) (File, error)
+	FileDetail(context.Context, int64) (FileDetail, error)
+	Files(context.Context, FileQuery, Page) ([]File, error)
+	CountFiles(context.Context, FileQuery) (int64, error)
 }
 
 type Writer interface {

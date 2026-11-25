@@ -338,3 +338,83 @@ func auditFileUpload(r FileRecord, duplicate bool) map[string]any {
 		"duplicate": duplicate,
 	}
 }
+
+// FileDetail 是文件详情，含用于预览的正文：md/txt 为解码后的原文，PDF 为解析出的文字（页间以 \f 分隔），
+// PDF 尚未解析时为空。
+type FileDetail struct {
+	File
+	Content     *string `json:"content"`
+	ContentHash *string `json:"contentHash"`
+}
+
+// FileFilter 是文件列表的筛选条件；CategoryID 非零时包含其全部子分类，Keyword 同时匹配文件名与标题。
+type FileFilter struct {
+	CategoryID int64
+	Status     string
+	FileType   string
+	Keyword    string
+}
+
+// FileQuery 是传给存储的列表条件；CategoryPath 为空表示不按分类过滤。
+type FileQuery struct {
+	KnowledgeBaseID int64
+	CategoryPath    string
+	Status          string
+	FileType        string
+	Keyword         string
+}
+
+func validFileTypeFilter(fileType string) bool {
+	switch fileType {
+	case "", FileTypeMarkdown, FileTypeText, FileTypePDF:
+		return true
+	}
+	return false
+}
+
+// Files 按 ID 倒序分页列出文件，不返回正文。
+func (s *Service) Files(ctx context.Context, actor admin.Identity, knowledgeBaseID int64, filter FileFilter, page Page) (PageData[File], error) {
+	filter.Keyword = strings.TrimSpace(filter.Keyword)
+	if knowledgeBaseID <= 0 || filter.CategoryID < 0 || !validItemStatus(filter.Status) || !validFileTypeFilter(filter.FileType) ||
+		page.After < 0 || page.Limit < 1 || !utf8.ValidString(filter.Keyword) || len(filter.Keyword) > MaxArticleTitleBytes {
+		return PageData[File]{}, appsec.ErrInvalidArgument
+	}
+	var result PageData[File]
+	err := s.store.Read(ctx, actor, func(r Reader) error {
+		exists, err := r.KnowledgeBaseExists(ctx, knowledgeBaseID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return appsec.ErrNotFound
+		}
+		query := FileQuery{KnowledgeBaseID: knowledgeBaseID, Status: filter.Status, FileType: filter.FileType, Keyword: filter.Keyword}
+		if filter.CategoryID > 0 {
+			category, err := categoryRef(ctx, r, knowledgeBaseID, filter.CategoryID)
+			if err != nil {
+				return err
+			}
+			query.CategoryPath = category.Path
+		}
+		if result.Items, err = r.Files(ctx, query, page); err != nil {
+			return err
+		}
+		result.Total, err = r.CountFiles(ctx, query)
+		return err
+	})
+	return result, err
+}
+
+// File 返回文件详情，含用于预览的正文。
+func (s *Service) File(ctx context.Context, actor admin.Identity, id int64) (FileDetail, error) {
+	if id <= 0 {
+		return FileDetail{}, appsec.ErrInvalidArgument
+	}
+	var result FileDetail
+	err := s.store.Read(ctx, actor, func(r Reader) error {
+		var err error
+		result, err = r.FileDetail(ctx, id)
+		return err
+	})
+	return result, err
+}

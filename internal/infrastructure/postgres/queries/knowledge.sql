@@ -108,6 +108,44 @@ SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.fil
        f.parsed_at,f.processed_at,f.created_at,f.updated_at
 FROM knowledge_file f WHERE f.id=$1;
 
+-- name: KnowledgeFileDetail :one
+-- 详情含正文（md/txt 为解码后的原文，PDF 为解析出的文字，未解析时为空），用于预览。
+SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.file_type,f.file_size,f.file_hash,
+       f.page_count,f.content_size,f.sort_order,f.chunk_count,f.token_count,f.attempt_count,f.last_error,
+       f.parsed_at,f.processed_at,f.created_at,f.updated_at,f.content,f.content_hash
+FROM knowledge_file f WHERE f.id=$1;
+
+-- name: KnowledgeFiles :many
+-- 列表不读取正文；category_path 非空时按分类子树过滤；关键字同时匹配文件名与标题。
+SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.file_type,f.file_size,f.file_hash,
+       f.page_count,f.content_size,f.sort_order,f.chunk_count,f.token_count,f.attempt_count,f.last_error,
+       f.parsed_at,f.processed_at,f.created_at,f.updated_at
+FROM knowledge_file f
+WHERE f.knowledge_base_id=sqlc.arg(knowledge_base_id)
+  AND (sqlc.arg(status)::text = '' OR f.status = sqlc.arg(status)::text)
+  AND (sqlc.arg(file_type)::text = '' OR f.file_type = sqlc.arg(file_type)::text)
+  AND (sqlc.arg(name_pattern)::text = '' OR f.file_name ILIKE sqlc.arg(name_pattern)::text ESCAPE '\'
+       OR f.title ILIKE sqlc.arg(name_pattern)::text ESCAPE '\')
+  AND (sqlc.arg(category_path)::text = '' OR f.category_id IN (
+        SELECT c.id FROM knowledge_category c
+        WHERE c.knowledge_base_id=sqlc.arg(knowledge_base_id) AND NOT c.is_deleted
+          AND starts_with(c.path, sqlc.arg(category_path)::text)))
+  AND (f.id < sqlc.arg(after_id) OR sqlc.arg(after_id) = 0)
+ORDER BY f.id DESC
+LIMIT sqlc.arg(page_limit);
+
+-- name: CountKnowledgeFiles :one
+SELECT count(*)::bigint FROM knowledge_file f
+WHERE f.knowledge_base_id=sqlc.arg(knowledge_base_id)
+  AND (sqlc.arg(status)::text = '' OR f.status = sqlc.arg(status)::text)
+  AND (sqlc.arg(file_type)::text = '' OR f.file_type = sqlc.arg(file_type)::text)
+  AND (sqlc.arg(name_pattern)::text = '' OR f.file_name ILIKE sqlc.arg(name_pattern)::text ESCAPE '\'
+       OR f.title ILIKE sqlc.arg(name_pattern)::text ESCAPE '\')
+  AND (sqlc.arg(category_path)::text = '' OR f.category_id IN (
+        SELECT c.id FROM knowledge_category c
+        WHERE c.knowledge_base_id=sqlc.arg(knowledge_base_id) AND NOT c.is_deleted
+          AND starts_with(c.path, sqlc.arg(category_path)::text)));
+
 -- name: KnowledgeDuplicateFiles :many
 SELECT id,title,file_name,created_at FROM knowledge_file
 WHERE knowledge_base_id=sqlc.arg(knowledge_base_id) AND file_hash=sqlc.arg(file_hash)
