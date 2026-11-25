@@ -38,7 +38,13 @@ WHERE f.id IN (
     ORDER BY c.next_attempt_at, c.id
     LIMIT sqlc.arg(row_limit)
     FOR UPDATE OF c SKIP LOCKED)
-RETURNING f.id,f.knowledge_base_id,f.category_id,f.file_type,f.content,f.content_hash,f.attempt_count;
+RETURNING f.id,f.knowledge_base_id,f.category_id,f.file_type,f.storage_key,f.content,f.content_hash,f.attempt_count;
+
+-- name: SaveParsedKnowledgeFile :execrows
+-- 写回 PDF 解析出的文字；只有仍由本实例持有、尚无正文的文件才写入。重新处理不会重新解析。
+UPDATE knowledge_file SET content=sqlc.arg(content),content_hash=sqlc.arg(content_hash),content_size=sqlc.arg(content_size),
+    page_count=sqlc.arg(page_count),parser_version=sqlc.arg(parser_version),parsed_at=sqlc.arg(now)
+WHERE id=sqlc.arg(id) AND status='PROCESSING' AND locked_by=sqlc.arg(owner) AND content IS NULL;
 
 -- name: KnowledgeProcessingConfig :one
 SELECT id,status,embedding_model_id,embedding_dimensions,embedding_version,

@@ -3,6 +3,7 @@ package knowledge
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"sync"
 	"time"
@@ -43,8 +44,10 @@ type WorkItem struct {
 	KnowledgeBaseID int64
 	CategoryID      *int64
 	FileType        string
-	Content         *string
-	ContentHash     *string
+	// StorageKey 是 PDF 原件路径；Content 为 nil 时据此读取原件并解析。
+	StorageKey  *string
+	Content     *string
+	ContentHash *string
 	// Attempt 是包括本次在内的尝试次数。
 	Attempt int
 }
@@ -87,10 +90,20 @@ type ProcessingStore interface {
 	Complete(ctx context.Context, owner string, outcome ItemOutcome, now time.Time) (bool, error)
 	// RetryLater 把仍由 owner 持有的项改为 status（PENDING 或 FAILED），PENDING 时在 nextAttemptAt 之后重试。
 	RetryLater(ctx context.Context, owner string, item WorkItem, status string, nextAttemptAt time.Time, message string) error
+	// SaveParsedPDF 写回 PDF 解析出的文字；文件已不由 owner 持有或已有正文时不写入并返回 false。
+	SaveParsedPDF(ctx context.Context, owner string, item WorkItem, parsed ParsedPDF, now time.Time) (bool, error)
 	// Release 在进程退出时归还未完成的项，并退回本次领取计入的尝试次数。
 	Release(ctx context.Context, owner string, item WorkItem, now time.Time) error
 	// FinishReindexing 把已经没有待处理项的 REINDEXING 知识库改为 READY，返回改动的数量。
 	FinishReindexing(ctx context.Context) (int, error)
+}
+
+// ParsedPDF 是解析并规范化后的 PDF 正文。
+type ParsedPDF struct {
+	Content       string
+	ContentHash   string
+	PageCount     int
+	ParserVersion int
 }
 
 // EmbedInput 是一次内部向量化请求，用量记在知识库名下。
@@ -135,6 +148,9 @@ type Processor struct {
 	options  ProcessorOptions
 	now      func() time.Time
 
+	// pdf 为空时不处理尚未解析的 PDF（领取时跳过）。
+	pdf *pdfParsing
+
 	// ensured 记录本进程已确认存在的向量索引（知识库 ID → 代次），避免每项都检查；
 	// indexMu 让并发处理的多项不会同时对同一索引执行 CREATE INDEX CONCURRENTLY。
 	ensured   sync.Map
@@ -146,6 +162,23 @@ type Processor struct {
 
 // ProcessorOption 调整 Processor 的可替换依赖，供测试使用。
 type ProcessorOption func(*Processor)
+
+type pdfParsing struct {
+	files     FileStore
+	extractor PDFExtractor
+	maxPages  int
+	timeout   time.Duration
+}
+
+// WithPDFParsing 启用 PDF 解析：从原件存储读取尚未解析的 PDF，提取文字后写回正文再切块。
+// 每个文件最多 maxPages 页、解析最多 timeout。
+func WithPDFParsing(files FileStore, extractor PDFExtractor, maxPages int, timeout time.Duration) ProcessorOption {
+	return func(p *Processor) {
+		if files != nil && extractor != nil && maxPages > 0 && timeout > 0 {
+			p.pdf = &pdfParsing{files: files, extractor: extractor, maxPages: maxPages, timeout: timeout}
+		}
+	}
+}
 
 // WithProcessorClock 替换处理任务的时间来源。
 func WithProcessorClock(now func() time.Time) ProcessorOption {
@@ -211,7 +244,7 @@ func (p *Processor) RunOnce(ctx context.Context) int {
 	if err := p.store.FailStale(ctx, now, MaxProcessAttempts, staleLockMessage); err != nil && ctx.Err() == nil {
 		p.logger.WarnContext(ctx, "knowledge stale item cleanup failed", "error_code", "KNOWLEDGE_PROCESS_STALE_FAILED")
 	}
-	items, err := p.store.Claim(ctx, p.options.Owner, p.options.Batch, false, now, now.Add(p.options.LockTTL))
+	items, err := p.store.Claim(ctx, p.options.Owner, p.options.Batch, p.pdf != nil, now, now.Add(p.options.LockTTL))
 	if err != nil {
 		if ctx.Err() == nil {
 			p.logger.WarnContext(ctx, "knowledge item claim failed", "error_code", "KNOWLEDGE_PROCESS_CLAIM_FAILED")
@@ -255,7 +288,8 @@ func (p *Processor) handle(ctx context.Context, item WorkItem) {
 		return
 	}
 	status, next := ItemFailed, now
-	if item.Attempt < MaxProcessAttempts {
+	// 与文件本身有关的解析错误重试也不会成功，直接标记失败。
+	if item.Attempt < MaxProcessAttempts && !permanentFailure(err) {
 		status, next = ItemPending, now.Add(retryBackoff[min(item.Attempt, len(retryBackoff))-1])
 	}
 	message := failureMessage(err)
@@ -270,6 +304,11 @@ func (p *Processor) handle(ctx context.Context, item WorkItem) {
 
 var errUnparsedPDF = errors.New("pdf has not been parsed")
 
+func permanentFailure(err error) bool {
+	return errors.Is(err, domain.ErrNoTextLayer) || errors.Is(err, ErrPDFEncrypted) || errors.Is(err, ErrPDFInvalid) ||
+		errors.Is(err, ErrPDFTooManyPages)
+}
+
 func failureMessage(err error) string {
 	var embedErr *EmbedError
 	switch {
@@ -277,6 +316,18 @@ func failureMessage(err error) string {
 		return truncateRunes(embedErr.Message, maxLastErrorRuneCount)
 	case errors.Is(err, errUnparsedPDF):
 		return unparsedPDFMessage
+	case errors.Is(err, domain.ErrNoTextLayer):
+		return "未识别到文字，暂不支持扫描件"
+	case errors.Is(err, ErrPDFEncrypted):
+		return "PDF 已加密，暂不支持"
+	case errors.Is(err, ErrPDFTooManyPages):
+		return "PDF 页数超过上限"
+	case errors.Is(err, ErrPDFInvalid):
+		return "PDF 文件损坏或格式不受支持"
+	case errors.Is(err, ErrPDFParseTimeout):
+		return "PDF 解析超时"
+	case errors.Is(err, ErrStoredFileMissing):
+		return "原件不存在，请检查 KNOWLEDGE_FILE_DIR 是否为所有实例共享的目录"
 	case errors.Is(err, domain.ErrInvalidChunkConfig):
 		return invalidConfigMessage
 	default:
@@ -306,7 +357,11 @@ func chunkFormat(item WorkItem) domain.Format {
 // process 切块并向量化一项，最后一次性写回。已有相同内容哈希的向量直接复用，同一项内重复的块只向量化一次。
 func (p *Processor) process(ctx context.Context, item WorkItem) error {
 	if item.Content == nil {
-		return errUnparsedPDF
+		parsed, applied, err := p.parsePDF(ctx, item)
+		if err != nil || !applied {
+			return err
+		}
+		item.Content, item.ContentHash = &parsed.Content, &parsed.ContentHash
 	}
 	config, err := p.store.ProcessingConfig(ctx, item.KnowledgeBaseID)
 	if err != nil {
@@ -411,4 +466,40 @@ func (p *Processor) ensureIndex(ctx context.Context, config ProcessingConfig) {
 		return
 	}
 	p.ensured.Store(config.KnowledgeBaseID, config.EmbeddingVersion)
+}
+
+// parsePDF 读取原件、提取文字并规范化后写回正文。返回 applied=false 表示文件已被其他实例接手或删除，本次作废。
+func (p *Processor) parsePDF(ctx context.Context, item WorkItem) (ParsedPDF, bool, error) {
+	if p.pdf == nil || item.FileType != FileTypePDF || item.StorageKey == nil {
+		return ParsedPDF{}, false, errUnparsedPDF
+	}
+	reader, err := p.pdf.files.Open(ctx, *item.StorageKey)
+	if err != nil {
+		return ParsedPDF{}, false, err
+	}
+	data, err := io.ReadAll(reader)
+	_ = reader.Close()
+	if err != nil {
+		return ParsedPDF{}, false, err
+	}
+	parseCtx, cancel := context.WithTimeout(ctx, p.pdf.timeout)
+	pages, err := p.pdf.extractor.Extract(parseCtx, data, p.pdf.maxPages)
+	cancel()
+	if err != nil {
+		// 进程退出导致的中断按归还处理，而不是解析超时。
+		if ctx.Err() != nil {
+			return ParsedPDF{}, false, ctx.Err()
+		}
+		return ParsedPDF{}, false, err
+	}
+	content, err := domain.NormalizePDFPages(pages)
+	if err != nil {
+		return ParsedPDF{}, false, err
+	}
+	parsed := ParsedPDF{Content: content, ContentHash: contentHash(content), PageCount: len(pages), ParserVersion: domain.PDFParserVersion}
+	applied, err := p.store.SaveParsedPDF(ctx, p.options.Owner, item, parsed, p.businessTime())
+	if err == nil && !applied {
+		p.logger.InfoContext(ctx, "knowledge pdf parse result discarded", "source_id", item.ID, "knowledge_base_id", item.KnowledgeBaseID)
+	}
+	return parsed, applied, err
 }

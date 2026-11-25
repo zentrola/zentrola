@@ -491,11 +491,17 @@ func TestKnowledgeStorageConfig(t *testing.T) {
 	if cfg.Knowledge.StorageDriver != "local" || cfg.Knowledge.FileDir != "data/knowledge" || cfg.Knowledge.UploadMaxBytes != 10<<20 ||
 		cfg.Knowledge.UploadMaxFiles != 20 || cfg.Knowledge.UploadReadTimeout != 5*time.Minute ||
 		cfg.Knowledge.WorkerInterval != 5*time.Second || cfg.Knowledge.WorkerBatch != 4 ||
-		cfg.Knowledge.WorkerLockTTL != 10*time.Minute || cfg.Knowledge.EmbedTimeout != time.Minute {
+		cfg.Knowledge.WorkerLockTTL != 10*time.Minute || cfg.Knowledge.EmbedTimeout != time.Minute ||
+		cfg.Knowledge.PDFMaxPages != 500 || cfg.Knowledge.PDFParseTimeout != 2*time.Minute {
 		t.Fatalf("knowledge defaults = %+v", cfg.Knowledge)
 	}
-	if _, err := load(map[string]string{"KNOWLEDGE_WORKER_LOCK_TTL": "30s"}); err == nil || !strings.Contains(err.Error(), "KNOWLEDGE_WORKER_LOCK_TTL") {
-		t.Errorf("lock ttl shorter than embed timeout error = %v", err)
+	for _, values := range []map[string]string{
+		{"KNOWLEDGE_WORKER_LOCK_TTL": "30s"},
+		{"KNOWLEDGE_WORKER_LOCK_TTL": "3m", "KNOWLEDGE_PDF_PARSE_TIMEOUT": "5m"},
+	} {
+		if _, err := load(values); err == nil || !strings.Contains(err.Error(), "KNOWLEDGE_WORKER_LOCK_TTL") {
+			t.Errorf("%v: lock ttl error = %v", values, err)
+		}
 	}
 	if cfg, err = load(map[string]string{"KNOWLEDGE_STORAGE_DRIVER": " LOCAL ", "KNOWLEDGE_FILE_DIR": "/srv/knowledge"}); err != nil ||
 		cfg.Knowledge.StorageDriver != "local" || cfg.Knowledge.FileDir != "/srv/knowledge" {
@@ -505,6 +511,7 @@ func TestKnowledgeStorageConfig(t *testing.T) {
 		"KNOWLEDGE_STORAGE_DRIVER": "s3", "KNOWLEDGE_FILE_DIR": "  ", "KNOWLEDGE_UPLOAD_MAX_BYTES": "104857601",
 		"KNOWLEDGE_UPLOAD_MAX_FILES": "0", "KNOWLEDGE_UPLOAD_READ_TIMEOUT": "0s",
 		"KNOWLEDGE_WORKER_BATCH": "65", "KNOWLEDGE_WORKER_INTERVAL": "0s",
+		"KNOWLEDGE_PDF_MAX_PAGES": "5001", "KNOWLEDGE_PDF_PARSE_TIMEOUT": "0s",
 	} {
 		if _, err := load(map[string]string{key: value}); err == nil || !strings.Contains(err.Error(), key) {
 			t.Errorf("%s=%q error = %v", key, value, err)

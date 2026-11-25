@@ -61,6 +61,9 @@ type Knowledge struct {
 	WorkerLockTTL  time.Duration
 	// EmbedTimeout 是单次向量化调用的超时。
 	EmbedTimeout time.Duration
+	// PDFMaxPages 与 PDFParseTimeout 是单个 PDF 的页数上限与解析超时。
+	PDFMaxPages     int
+	PDFParseTimeout time.Duration
 }
 
 type Usage struct {
@@ -360,6 +363,8 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 			WorkerBatch:       integer("KNOWLEDGE_WORKER_BATCH", "4", 64),
 			WorkerLockTTL:     duration("KNOWLEDGE_WORKER_LOCK_TTL", "10m"),
 			EmbedTimeout:      duration("KNOWLEDGE_EMBED_TIMEOUT", "60s"),
+			PDFMaxPages:       integer("KNOWLEDGE_PDF_MAX_PAGES", "500", 5000),
+			PDFParseTimeout:   duration("KNOWLEDGE_PDF_PARSE_TIMEOUT", "2m"),
 		},
 		Security: Security{
 			MasterKey:        get("MASTER_KEY", ""),
@@ -406,8 +411,8 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		problems = append(problems, errors.New("KNOWLEDGE_STORAGE_DRIVER must be local"))
 	}
 	// 处理锁必须比单次向量化长，否则还在处理的项会被其他实例重复领取。
-	if cfg.Knowledge.WorkerLockTTL <= cfg.Knowledge.EmbedTimeout {
-		problems = append(problems, errors.New("KNOWLEDGE_WORKER_LOCK_TTL must be greater than KNOWLEDGE_EMBED_TIMEOUT"))
+	if cfg.Knowledge.WorkerLockTTL <= cfg.Knowledge.EmbedTimeout || cfg.Knowledge.WorkerLockTTL <= cfg.Knowledge.PDFParseTimeout {
+		problems = append(problems, errors.New("KNOWLEDGE_WORKER_LOCK_TTL must be greater than KNOWLEDGE_EMBED_TIMEOUT and KNOWLEDGE_PDF_PARSE_TIMEOUT"))
 	}
 	if cfg.Knowledge.FileDir == "" {
 		problems = append(problems, errors.New("KNOWLEDGE_FILE_DIR is required"))

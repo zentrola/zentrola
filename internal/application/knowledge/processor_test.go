@@ -30,6 +30,15 @@ type fakeProcessingStore struct {
 	released  []int64
 	finished  int
 	claimArgs []bool
+	parsed    []ParsedPDF
+	saveOK    bool
+}
+
+func (f *fakeProcessingStore) SaveParsedPDF(_ context.Context, _ string, _ WorkItem, parsed ParsedPDF, _ time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.parsed = append(f.parsed, parsed)
+	return f.saveOK, nil
 }
 
 func (f *fakeProcessingStore) FailStale(context.Context, time.Time, int, string) error { return nil }
@@ -271,5 +280,97 @@ func TestProcessorStartAndClose(t *testing.T) {
 	defer cancel()
 	if err := processor.Close(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type fakeExtractor struct {
+	pages []string
+	err   error
+	calls int
+}
+
+func (f *fakeExtractor) Extract(_ context.Context, data []byte, maxPages int) ([]string, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	if len(f.pages) > maxPages {
+		return nil, ErrPDFTooManyPages
+	}
+	return f.pages, nil
+}
+
+func pdfProcessor(t *testing.T, extractor *fakeExtractor) (*Processor, *fakeProcessingStore, *memoryFiles) {
+	t.Helper()
+	store, files := &fakeProcessingStore{saveOK: true}, &memoryFiles{objects: map[string][]byte{"kb/1/a.pdf": []byte("%PDF-1")}}
+	processor := newTestProcessor(t, store, &fakeEmbedder{})
+	WithPDFParsing(files, extractor, 10, time.Second)(processor)
+	return processor, store, files
+}
+
+func pdfItem(attempt int) WorkItem {
+	key := "kb/1/a.pdf"
+	return WorkItem{Source: SourceFile, ID: 50, KnowledgeBaseID: 1, FileType: FileTypePDF, StorageKey: &key, Attempt: attempt}
+}
+
+func TestProcessorParsesPDF(t *testing.T) {
+	page := strings.Repeat("知识库检索需要准确的页码。", 3)
+	extractor := &fakeExtractor{pages: []string{"1\n" + page, page + "\n2"}}
+	processor, store, _ := pdfProcessor(t, extractor)
+	store.items = []WorkItem{pdfItem(1)}
+	processor.RunOnce(context.Background())
+	if !store.claimArgs[0] {
+		t.Fatal("processor with a PDF parser did not claim unparsed PDFs")
+	}
+	if len(store.parsed) != 1 || store.parsed[0].PageCount != 2 || store.parsed[0].ParserVersion != 1 ||
+		store.parsed[0].Content != page+"\f"+page || store.parsed[0].ContentHash != contentHash(page+"\f"+page) {
+		t.Fatalf("parsed = %+v", store.parsed)
+	}
+	if len(store.completed) != 1 || len(store.retries) != 0 {
+		t.Fatalf("completed=%d retries=%+v", len(store.completed), store.retries)
+	}
+	chunks := store.completed[0].Chunks
+	if len(chunks) == 0 || chunks[0].PageStart != 1 || chunks[len(chunks)-1].PageEnd != 2 {
+		t.Fatalf("chunk pages = %+v", chunks)
+	}
+	// 解析结果被作废（文件已被其他实例接手）时不再切块。
+	processor, store, _ = pdfProcessor(t, &fakeExtractor{pages: []string{page}})
+	store.saveOK = false
+	store.items = []WorkItem{pdfItem(1)}
+	processor.RunOnce(context.Background())
+	if len(store.completed) != 0 || len(store.retries) != 0 {
+		t.Fatalf("discarded parse: completed=%d retries=%+v", len(store.completed), store.retries)
+	}
+}
+
+func TestProcessorPDFFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		pages   []string
+		err     error
+		status  string
+		message string
+	}{
+		{"scanned", []string{"", "1"}, nil, ItemFailed, "未识别到文字，暂不支持扫描件"},
+		{"encrypted", nil, ErrPDFEncrypted, ItemFailed, "PDF 已加密，暂不支持"},
+		{"damaged", nil, ErrPDFInvalid, ItemFailed, "PDF 文件损坏或格式不受支持"},
+		{"too many pages", make([]string, 11), nil, ItemFailed, "PDF 页数超过上限"},
+		{"timeout", nil, ErrPDFParseTimeout, ItemPending, "PDF 解析超时"},
+	} {
+		processor, store, _ := pdfProcessor(t, &fakeExtractor{pages: tc.pages, err: tc.err})
+		store.items = []WorkItem{pdfItem(1)}
+		processor.RunOnce(context.Background())
+		if len(store.retries) != 1 || store.retries[0].status != tc.status || store.retries[0].message != tc.message || len(store.parsed) != 0 {
+			t.Errorf("%s: retries = %+v parsed=%d", tc.name, store.retries, len(store.parsed))
+		}
+	}
+	// 原件不存在：可能是共享目录未挂载，按退避重试。
+	extractor := &fakeExtractor{pages: []string{"x"}}
+	processor, store, files := pdfProcessor(t, extractor)
+	files.objects = map[string][]byte{}
+	store.items = []WorkItem{pdfItem(1)}
+	processor.RunOnce(context.Background())
+	if len(store.retries) != 1 || store.retries[0].status != ItemPending || !strings.Contains(store.retries[0].message, "KNOWLEDGE_FILE_DIR") || extractor.calls != 0 {
+		t.Fatalf("missing original retries = %+v", store.retries)
 	}
 }

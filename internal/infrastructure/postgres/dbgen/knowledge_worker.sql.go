@@ -88,7 +88,7 @@ WHERE f.id IN (
     ORDER BY c.next_attempt_at, c.id
     LIMIT $5
     FOR UPDATE OF c SKIP LOCKED)
-RETURNING f.id,f.knowledge_base_id,f.category_id,f.file_type,f.content,f.content_hash,f.attempt_count
+RETURNING f.id,f.knowledge_base_id,f.category_id,f.file_type,f.storage_key,f.content,f.content_hash,f.attempt_count
 `
 
 type ClaimKnowledgeFilesParams struct {
@@ -104,6 +104,7 @@ type ClaimKnowledgeFilesRow struct {
 	KnowledgeBaseID int64
 	CategoryID      *int64
 	FileType        string
+	StorageKey      *string
 	Content         *string
 	ContentHash     *string
 	AttemptCount    int32
@@ -130,6 +131,7 @@ func (q *Queries) ClaimKnowledgeFiles(ctx context.Context, arg ClaimKnowledgeFil
 			&i.KnowledgeBaseID,
 			&i.CategoryID,
 			&i.FileType,
+			&i.StorageKey,
 			&i.Content,
 			&i.ContentHash,
 			&i.AttemptCount,
@@ -609,6 +611,41 @@ func (q *Queries) RetryLaterKnowledgeFile(ctx context.Context, arg RetryLaterKno
 		arg.Owner,
 	)
 	return err
+}
+
+const saveParsedKnowledgeFile = `-- name: SaveParsedKnowledgeFile :execrows
+UPDATE knowledge_file SET content=$1,content_hash=$2,content_size=$3,
+    page_count=$4,parser_version=$5,parsed_at=$6
+WHERE id=$7 AND status='PROCESSING' AND locked_by=$8 AND content IS NULL
+`
+
+type SaveParsedKnowledgeFileParams struct {
+	Content       *string
+	ContentHash   *string
+	ContentSize   *int32
+	PageCount     *int32
+	ParserVersion *int32
+	Now           pgtype.Timestamptz
+	ID            int64
+	Owner         *string
+}
+
+// 写回 PDF 解析出的文字；只有仍由本实例持有、尚无正文的文件才写入。重新处理不会重新解析。
+func (q *Queries) SaveParsedKnowledgeFile(ctx context.Context, arg SaveParsedKnowledgeFileParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveParsedKnowledgeFile,
+		arg.Content,
+		arg.ContentHash,
+		arg.ContentSize,
+		arg.PageCount,
+		arg.ParserVersion,
+		arg.Now,
+		arg.ID,
+		arg.Owner,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const shareLockKnowledgeBaseVersion = `-- name: ShareLockKnowledgeBaseVersion :one

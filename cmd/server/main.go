@@ -35,6 +35,7 @@ import (
 	"github.com/zentrola/zentrola/internal/infrastructure/modelcatalog"
 	"github.com/zentrola/zentrola/internal/infrastructure/openai"
 	"github.com/zentrola/zentrola/internal/infrastructure/openaicodex"
+	"github.com/zentrola/zentrola/internal/infrastructure/pdftext"
 	"github.com/zentrola/zentrola/internal/infrastructure/postgres"
 	"github.com/zentrola/zentrola/internal/infrastructure/redisstate"
 	cryptosec "github.com/zentrola/zentrola/internal/infrastructure/security"
@@ -399,12 +400,16 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		knowledgeapp.WithUploadLimits(cfg.Knowledge.UploadMaxBytes, cfg.Knowledge.UploadMaxFiles),
 		knowledgeapp.WithSearch(postgres.NewKnowledgeSearchStore(pool, logger), knowledgeEmbedder{gatewayService}),
 	)
+	// PDF 引擎在第一次解析时加载；实例数与每轮领取数一致。处理任务先关闭，引擎后关闭。
+	pdfExtractor := pdftext.New(cfg.Knowledge.WorkerBatch, logger)
+	defer pdfExtractor.Close()
 	knowledgeProcessor, err := knowledgeapp.NewProcessor(
 		postgres.NewKnowledgeWorkerStore(pool, logger), knowledgeEmbedder{gatewayService}, postgres.NewKnowledgeVectorIndexes(pool, logger),
 		logger, knowledgeapp.ProcessorOptions{
 			Owner: knowledgeWorkerOwner(), Interval: cfg.Knowledge.WorkerInterval, Batch: cfg.Knowledge.WorkerBatch,
 			LockTTL: cfg.Knowledge.WorkerLockTTL, EmbedTimeout: cfg.Knowledge.EmbedTimeout,
 		},
+		knowledgeapp.WithPDFParsing(knowledgeFiles, pdfExtractor, cfg.Knowledge.PDFMaxPages, cfg.Knowledge.PDFParseTimeout),
 	)
 	if err != nil {
 		return err

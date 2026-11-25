@@ -106,7 +106,7 @@ func (s *KnowledgeWorkerStore) Claim(ctx context.Context, owner string, limit in
 		for _, r := range rows {
 			items = append(items, kb.WorkItem{
 				Source: kb.SourceFile, ID: r.ID, KnowledgeBaseID: r.KnowledgeBaseID, CategoryID: r.CategoryID, FileType: r.FileType,
-				Content: r.Content, ContentHash: r.ContentHash, Attempt: int(r.AttemptCount),
+				StorageKey: r.StorageKey, Content: r.Content, ContentHash: r.ContentHash, Attempt: int(r.AttemptCount),
 			})
 		}
 		if articles == half {
@@ -294,4 +294,16 @@ func (s *KnowledgeWorkerStore) FinishReindexing(ctx context.Context) (int, error
 		}
 	}
 	return finished, nil
+}
+
+func (s *KnowledgeWorkerStore) SaveParsedPDF(ctx context.Context, owner string, item kb.WorkItem, parsed kb.ParsedPDF, now time.Time) (bool, error) {
+	size, pages, version := int32(len(parsed.Content)), int32(parsed.PageCount), int32(parsed.ParserVersion)
+	rows, err := dbgen.New(s.pool).SaveParsedKnowledgeFile(ctx, dbgen.SaveParsedKnowledgeFileParams{
+		ID: item.ID, Owner: &owner, Content: &parsed.Content, ContentHash: &parsed.ContentHash, ContentSize: &size,
+		PageCount: &pages, ParserVersion: &version, Now: pgTime(now),
+	})
+	if err != nil {
+		return false, s.storeError(ctx, "save_parsed_pdf", err)
+	}
+	return rows == 1, nil
 }
