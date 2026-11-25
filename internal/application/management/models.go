@@ -114,6 +114,28 @@ func applyModelInput(m Model, input ModelInput) Model {
 	return m
 }
 
+type modelMappingLister interface {
+	ModelProviderMappings(context.Context, int64) ([]ModelProviderMapping, error)
+}
+
+// embeddingMappedElsewhere 判断向量模型是否已由 providerID 以外的服务商提供。
+// 管理写入在同一把事务锁下串行执行，这里的先查后写不会与并发写入交错。
+func embeddingMappedElsewhere(ctx context.Context, r modelMappingLister, model Model, providerID int64) (bool, error) {
+	if model.Type != catalog.ModelTypeEmbedding {
+		return false, nil
+	}
+	mappings, err := r.ModelProviderMappings(ctx, model.ID)
+	if err != nil {
+		return false, err
+	}
+	for _, mapping := range mappings {
+		if mapping.ProviderID != providerID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func cloneInt32(value *int32) *int32 {
 	if value == nil {
 		return nil
@@ -171,6 +193,15 @@ func (s *ModelService) UpdateModel(ctx context.Context, actor admin.Identity, id
 		}
 		model = applyModelInput(before, input)
 		model.UpdatedAt = businessTime(s.now)
+		if model.Type == catalog.ModelTypeEmbedding {
+			mappings, err := w.ModelProviderMappings(ctx, id)
+			if err != nil {
+				return err
+			}
+			if len(mappings) > 1 {
+				return ErrEmbeddingModelSingleProvider
+			}
+		}
 		if err := hydrateModelPublisher(ctx, w, &model); err != nil {
 			return err
 		}

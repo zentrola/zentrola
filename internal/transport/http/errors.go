@@ -34,6 +34,7 @@ var managementErrorMappings = []applicationErrorMapping{
 	{mgmt.ErrCredentialExportUnsupported, http.StatusConflict, "CREDENTIAL_EXPORT_UNSUPPORTED", "Only OpenAI personal subscription credentials can be exported."},
 	{mgmt.ErrResetCreditUnsupported, http.StatusConflict, "RESET_CREDIT_UNSUPPORTED", "Only OpenAI personal subscriptions support rate-limit reset credits."},
 	{mgmt.ErrQuotaRefreshUnsupported, http.StatusConflict, "QUOTA_REFRESH_UNSUPPORTED", "Only subscription resources support quota refresh."},
+	{mgmt.ErrEmbeddingModelSingleProvider, http.StatusConflict, "EMBEDDING_MODEL_SINGLE_PROVIDER", "An embedding model can be served by only one provider. Remove its other provider mappings first."},
 }
 
 // securityError 是管理 API 的统一应用错误出口。错误语义属于 application，

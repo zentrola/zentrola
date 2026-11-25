@@ -253,6 +253,12 @@ func (s *ProviderService) persistDiscoveredModels(ctx context.Context, actor adm
 			if _, exists := mappedModels[model.ID]; exists {
 				continue
 			}
+			// 向量模型已由其他服务商提供时不自动追加映射，保持单一服务商。
+			if elsewhere, err := embeddingMappedElsewhere(ctx, writer, model, provider.ID); err != nil {
+				return err
+			} else if elsewhere {
+				continue
+			}
 			mappingID, err := s.next(ctx)
 			if err != nil {
 				return err

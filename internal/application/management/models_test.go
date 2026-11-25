@@ -205,3 +205,31 @@ func TestApplyModelInputCopiesSpec(t *testing.T) {
 }
 
 func int32Ref(value int32) *int32 { return &value }
+
+func TestUpdateModelRejectsEmbeddingWithMultipleProviders(t *testing.T) {
+	session := &modelSessionStub{
+		model:    Model{ID: 8, Code: "shared", Name: "共享模型", Status: "ACTIVE", Type: "CHAT", InputModalities: []string{"TEXT"}},
+		mappings: []ModelProviderMapping{{ID: 11, ProviderID: 1, ModelID: 8}, {ID: 12, ProviderID: 2, ModelID: 8}},
+	}
+	service := ModelService{store: modelStoreStub{session: session}, now: time.Now}
+	embedding := ModelInput{
+		Code: "shared", Name: "共享模型", Type: "EMBEDDING",
+		EmbeddingDimensions: int32Ref(1024), MaxInputTokens: int32Ref(8192),
+	}
+	if _, err := service.UpdateModel(context.Background(), admin.Identity{ID: 1}, 8, embedding, appsec.RequestMeta{}); !errors.Is(err, ErrEmbeddingModelSingleProvider) {
+		t.Fatalf("error = %v, want ErrEmbeddingModelSingleProvider", err)
+	}
+	if session.updated != nil || len(session.audits) != 0 {
+		t.Fatal("rejected update was persisted")
+	}
+	session.mappings = session.mappings[:1]
+	if _, err := service.UpdateModel(context.Background(), admin.Identity{ID: 1}, 8, embedding, appsec.RequestMeta{}); err != nil {
+		t.Fatalf("single provider embedding update failed: %v", err)
+	}
+	// 对话模型可以由多个服务商提供，用于故障转移。
+	session.mappings = append(session.mappings, ModelProviderMapping{ID: 12, ProviderID: 2, ModelID: 8})
+	chat := ModelInput{Code: "shared", Name: "共享模型", Type: "CHAT"}
+	if _, err := service.UpdateModel(context.Background(), admin.Identity{ID: 1}, 8, chat, appsec.RequestMeta{}); err != nil {
+		t.Fatalf("chat model with multiple providers rejected: %v", err)
+	}
+}

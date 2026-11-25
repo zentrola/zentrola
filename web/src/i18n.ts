@@ -1251,6 +1251,8 @@ export const i18n = createI18n({
         PROVIDER_CREDENTIAL_REQUIRED: '请先添加或启用服务商凭证，再启用服务商。',
         PROVIDER_CONNECTION_TEST_FAILED: '请确保至少一条已生效凭证连接测试通过，再启用服务商。',
         MODEL_SYNC_CREDENTIAL_REQUIRED: '请先添加或启用服务商凭证，再同步模型。',
+        EMBEDDING_MODEL_SINGLE_PROVIDER:
+          '向量模型只能由一个服务商提供，请先移除该模型在其他服务商上的映射。',
         PROXY_CONFIGURATION_UNRECOVERABLE: '代理配置无法解密，请重新保存服务商代理配置。',
         PROXY_AUTH_REJECTED: '代理拒绝认证，请检查代理用户名、密码或访问规则。',
         PROXY_SERVER_UNAVAILABLE: '服务商代理服务器不可用，请检查代理服务器状态或配置后重试。',

@@ -454,6 +454,15 @@ func (s *ProviderService) replaceProviderMappings(ctx context.Context, w Provide
 				return nil, appsec.ErrInvalidArgument
 			}
 			validatedModels[input.ModelID] = struct{}{}
+			if _, exists := currentByModel[input.ModelID]; !exists {
+				elsewhere, err := embeddingMappedElsewhere(ctx, w, model, provider.ID)
+				if err != nil {
+					return nil, err
+				}
+				if elsewhere {
+					return nil, ErrEmbeddingModelSingleProvider
+				}
+			}
 		}
 		mapping, exists := currentByModel[input.ModelID]
 		if !exists {

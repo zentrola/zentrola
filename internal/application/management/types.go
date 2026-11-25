@@ -27,6 +27,8 @@ var (
 	ErrCredentialExportUnsupported  = errors.New("credential export unsupported")
 	ErrResetCreditUnsupported       = errors.New("rate-limit reset credit unsupported")
 	ErrQuotaRefreshUnsupported      = errors.New("quota refresh unsupported")
+	// 向量模型生成的向量要长期入库，换服务商会混入不一致的向量，因此只允许一个服务商映射、不做故障转移。
+	ErrEmbeddingModelSingleProvider = errors.New("embedding model allows only one provider mapping")
 )
 
 var publicErrors = []error{
@@ -43,6 +45,7 @@ var publicErrors = []error{
 	ErrCredentialExportUnsupported,
 	ErrResetCreditUnsupported,
 	ErrQuotaRefreshUnsupported,
+	ErrEmbeddingModelSingleProvider,
 }
 
 // PublicErrors 返回允许跨 adapter/transport 边界传播的稳定业务错误。
