@@ -26,6 +26,9 @@ type Service struct {
 
 	uploadMaxBytes int64
 	uploadMaxFiles int
+
+	search   SearchStore
+	embedder Embedder
 }
 
 type Option func(*Service)

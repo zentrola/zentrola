@@ -53,7 +53,7 @@ var publicErrors = []error{
 	ErrConflict, ErrNameExists, ErrEmbeddingModelUnavailable, ErrStateConflict,
 	ErrCategoryNotFound, ErrCategoryNameExists, ErrCategoryNotEmpty, ErrCategoryTooDeep, ErrCategoryCycle, ErrNotRetryable, ErrStoredFileMissing,
 	ErrFileNameInvalid, ErrFileTypeUnsupported, ErrFileTooLarge, ErrFileEmpty, ErrFileInvalidPDF, ErrFileEncodingUnsupported,
-	ErrTooManyFiles,
+	ErrTooManyFiles, ErrSearchUnavailable,
 }
 
 // PublicErrors 返回允许跨 adapter / transport 边界传播的稳定业务错误。
@@ -193,6 +193,8 @@ type Reader interface {
 	CountFiles(context.Context, FileQuery) (int64, error)
 	FileSource(context.Context, int64) (FileSource, error)
 	FileChunks(context.Context, int64) ([]ChunkView, error)
+	// CategorySubtreeIDs 返回以 path 为前缀的分类（含自身）的 ID。
+	CategorySubtreeIDs(ctx context.Context, knowledgeBaseID int64, path string) ([]int64, error)
 }
 
 type Writer interface {

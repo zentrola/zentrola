@@ -55,6 +55,12 @@ type Knowledge struct {
 	UploadMaxFiles int
 	// UploadReadTimeout 是读取一次上传请求体的时限。
 	UploadReadTimeout time.Duration
+	// WorkerInterval、WorkerBatch、WorkerLockTTL 是后台处理任务的轮询间隔、每轮领取数（也是并发数）与处理锁有效期。
+	WorkerInterval time.Duration
+	WorkerBatch    int
+	WorkerLockTTL  time.Duration
+	// EmbedTimeout 是单次向量化调用的超时。
+	EmbedTimeout time.Duration
 }
 
 type Usage struct {
@@ -350,6 +356,10 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 			UploadMaxBytes:    int64(integer("KNOWLEDGE_UPLOAD_MAX_BYTES", "10485760", 100<<20)),
 			UploadMaxFiles:    integer("KNOWLEDGE_UPLOAD_MAX_FILES", "20", 100),
 			UploadReadTimeout: duration("KNOWLEDGE_UPLOAD_READ_TIMEOUT", "5m"),
+			WorkerInterval:    duration("KNOWLEDGE_WORKER_INTERVAL", "5s"),
+			WorkerBatch:       integer("KNOWLEDGE_WORKER_BATCH", "4", 64),
+			WorkerLockTTL:     duration("KNOWLEDGE_WORKER_LOCK_TTL", "10m"),
+			EmbedTimeout:      duration("KNOWLEDGE_EMBED_TIMEOUT", "60s"),
 		},
 		Security: Security{
 			MasterKey:        get("MASTER_KEY", ""),
@@ -394,6 +404,10 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 	}
 	if cfg.Knowledge.StorageDriver != "local" {
 		problems = append(problems, errors.New("KNOWLEDGE_STORAGE_DRIVER must be local"))
+	}
+	// 处理锁必须比单次向量化长，否则还在处理的项会被其他实例重复领取。
+	if cfg.Knowledge.WorkerLockTTL <= cfg.Knowledge.EmbedTimeout {
+		problems = append(problems, errors.New("KNOWLEDGE_WORKER_LOCK_TTL must be greater than KNOWLEDGE_EMBED_TIMEOUT"))
 	}
 	if cfg.Knowledge.FileDir == "" {
 		problems = append(problems, errors.New("KNOWLEDGE_FILE_DIR is required"))

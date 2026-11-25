@@ -420,3 +420,7 @@ func (s *knowledgeSession) RetryFile(ctx context.Context, id int64, at time.Time
 func (s *knowledgeSession) DeleteFile(ctx context.Context, id int64) (*string, error) {
 	return s.q.DeleteKnowledgeFile(ctx, id)
 }
+
+func (s *knowledgeSession) CategorySubtreeIDs(ctx context.Context, knowledgeBaseID int64, path string) ([]int64, error) {
+	return s.q.KnowledgeCategorySubtreeIDs(ctx, dbgen.KnowledgeCategorySubtreeIDsParams{KnowledgeBaseID: knowledgeBaseID, PathPrefix: path})
+}

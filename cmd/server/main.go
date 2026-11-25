@@ -340,11 +340,6 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		// 与网关共用 Redis 订阅刷新锁：网关注入协调器后只持有这把锁。
 		management.WithSubscriptionRefreshCoordinator(routeState),
 	)
-	knowledgeService := knowledgeapp.New(
-		postgres.NewKnowledgeStore(pool, ids, logger), ids, postgres.NewKnowledgeVectorIndexes(pool, logger),
-		knowledgeapp.WithLogger(logger), knowledgeapp.WithFileStore(knowledgeFiles),
-		knowledgeapp.WithUploadLimits(cfg.Knowledge.UploadMaxBytes, cfg.Knowledge.UploadMaxFiles),
-	)
 	quotaService := quotaapp.New(postgres.NewQuotaStore(pool, logger), logger)
 	gatewayStore := gatewaycache.NewGatewayStore(postgres.NewGatewayStore(pool, logger), gatewayCache, logger)
 	anthropicClient.ObserveSubscriptionResponses(anthropicclaude.NewQuotaObserver(gatewayStore, logger))
@@ -395,6 +390,34 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		defer workerCancel()
 		if err := subscriptionWorker.Close(workerShutdown); err != nil {
 			runErr = errors.Join(runErr, errors.New("cannot stop subscription refresh worker"))
+		}
+	}()
+	// 知识库服务依赖网关的内部向量化（检索时把问题向量化），在网关服务之后创建。
+	knowledgeService := knowledgeapp.New(
+		postgres.NewKnowledgeStore(pool, ids, logger), ids, postgres.NewKnowledgeVectorIndexes(pool, logger),
+		knowledgeapp.WithLogger(logger), knowledgeapp.WithFileStore(knowledgeFiles),
+		knowledgeapp.WithUploadLimits(cfg.Knowledge.UploadMaxBytes, cfg.Knowledge.UploadMaxFiles),
+		knowledgeapp.WithSearch(postgres.NewKnowledgeSearchStore(pool, logger), knowledgeEmbedder{gatewayService}),
+	)
+	knowledgeProcessor, err := knowledgeapp.NewProcessor(
+		postgres.NewKnowledgeWorkerStore(pool, logger), knowledgeEmbedder{gatewayService}, postgres.NewKnowledgeVectorIndexes(pool, logger),
+		logger, knowledgeapp.ProcessorOptions{
+			Owner: knowledgeWorkerOwner(), Interval: cfg.Knowledge.WorkerInterval, Batch: cfg.Knowledge.WorkerBatch,
+			LockTTL: cfg.Knowledge.WorkerLockTTL, EmbedTimeout: cfg.Knowledge.EmbedTimeout,
+		},
+	)
+	if err != nil {
+		return err
+	}
+	knowledgeProcessor.Start()
+	logger.Info("knowledge processing worker started",
+		"interval", cfg.Knowledge.WorkerInterval, "batch", cfg.Knowledge.WorkerBatch,
+		"lock_ttl", cfg.Knowledge.WorkerLockTTL, "embed_timeout", cfg.Knowledge.EmbedTimeout)
+	defer func() {
+		workerShutdown, workerCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		defer workerCancel()
+		if err := knowledgeProcessor.Close(workerShutdown); err != nil {
+			runErr = errors.Join(runErr, errors.New("cannot stop knowledge processing worker"))
 		}
 	}()
 	billingStore := postgres.NewBillingStore(pool)

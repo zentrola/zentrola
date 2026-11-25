@@ -5477,6 +5477,94 @@
                 }
             }
         },
+        "/api/v1/knowledge-bases/{id}/search": {
+            "post": {
+                "security": [
+                    {
+                        "AdminBearer": []
+                    }
+                ],
+                "description": "混合检索：问题向量化后走向量检索，同时拆出关键词走 pg_bigm 关键词检索，两路结果按 RRF 融合后返回前 topK 条切块（默认 5，最多 20）。问题向量化失败时只用关键词检索（mode=KEYWORD_ONLY），拆不出关键词时只用向量检索（mode=VECTOR_ONLY）；两路都无法进行时返回 KNOWLEDGE_SEARCH_UNAVAILABLE。重新处理中照常检索，reindexing=true 并给出进度，结果只覆盖已处理完的内容。停用的知识库不能检索。问题的向量化用量记在该知识库名下。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "知识库"
+                ],
+                "summary": "检索测试",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "知识库 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "检索参数",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/http.KnowledgeSearchRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/knowledge.SearchResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/knowledge-bases/{id}/status": {
             "post": {
                 "security": [
@@ -13288,6 +13376,28 @@
                 }
             }
         },
+        "http.KnowledgeSearchRequest": {
+            "type": "object",
+            "required": [
+                "query"
+            ],
+            "properties": {
+                "categoryId": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "query": {
+                    "type": "string",
+                    "maxLength": 2000
+                },
+                "topK": {
+                    "type": "integer",
+                    "maximum": 20,
+                    "minimum": 1,
+                    "example": 5
+                }
+            }
+        },
         "http.KnowledgeUploadItem": {
             "type": "object",
             "properties": {
@@ -14625,6 +14735,128 @@
                     "type": "integer"
                 },
                 "fileCount": {
+                    "type": "integer"
+                }
+            }
+        },
+        "knowledge.SearchHit": {
+            "type": "object",
+            "properties": {
+                "categoryId": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "categoryPath": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "chunkId": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "fileName": {
+                    "type": "string"
+                },
+                "headingPath": {
+                    "type": "string"
+                },
+                "keywordRank": {
+                    "type": "integer"
+                },
+                "pageEnd": {
+                    "type": "integer"
+                },
+                "pageStart": {
+                    "type": "integer"
+                },
+                "score": {
+                    "type": "number"
+                },
+                "sourceId": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "sourceType": {
+                    "type": "string",
+                    "enum": [
+                        "ARTICLE",
+                        "FILE"
+                    ]
+                },
+                "title": {
+                    "type": "string"
+                },
+                "vectorDistance": {
+                    "type": "number"
+                },
+                "vectorRank": {
+                    "type": "integer"
+                }
+            }
+        },
+        "knowledge.SearchProgress": {
+            "type": "object",
+            "properties": {
+                "done": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "knowledge.SearchResult": {
+            "type": "object",
+            "properties": {
+                "keywords": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": [
+                        "HYBRID",
+                        "VECTOR_ONLY",
+                        "KEYWORD_ONLY"
+                    ]
+                },
+                "progress": {
+                    "$ref": "#/definitions/knowledge.SearchProgress"
+                },
+                "reindexing": {
+                    "type": "boolean"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/knowledge.SearchHit"
+                    }
+                },
+                "timing": {
+                    "$ref": "#/definitions/knowledge.SearchTiming"
+                }
+            }
+        },
+        "knowledge.SearchTiming": {
+            "type": "object",
+            "properties": {
+                "embedMs": {
+                    "type": "integer"
+                },
+                "keywordMs": {
+                    "type": "integer"
+                },
+                "totalMs": {
+                    "type": "integer"
+                },
+                "vectorMs": {
                     "type": "integer"
                 }
             }

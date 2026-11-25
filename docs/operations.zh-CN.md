@@ -105,10 +105,15 @@ docker compose stop
 | `KNOWLEDGE_UPLOAD_MAX_BYTES` | `10485760` | `1` 至 `104857600` 的整数 | 单个上传文件的字节数上限（默认 10 MiB）。 |
 | `KNOWLEDGE_UPLOAD_MAX_FILES` | `20` | `1` 至 `100` 的整数 | 每次上传最多的文件数，超出的文件不处理。 |
 | `KNOWLEDGE_UPLOAD_READ_TIMEOUT` | `5m` | 大于 `0` 的 duration | 读取一次上传请求体的时限，替代普通接口的 `HTTP_BODY_READ_TIMEOUT`。 |
+| `KNOWLEDGE_WORKER_INTERVAL` | `5s` | 大于 `0` 的 duration | 后台处理任务的轮询间隔。 |
+| `KNOWLEDGE_WORKER_BATCH` | `4` | `1` 至 `64` 的整数 | 每轮领取的文章和文件数，也是每个实例的最大并发数。 |
+| `KNOWLEDGE_WORKER_LOCK_TTL` | `10m` | 大于 `KNOWLEDGE_EMBED_TIMEOUT` | 处理锁的有效期；实例退出未归还的项过期后由其他实例接手。 |
+| `KNOWLEDGE_EMBED_TIMEOUT` | `60s` | 大于 `0` 的 duration | 单次向量化调用的超时。 |
 
 - 镜像的工作目录是 `/app`，默认目录即 `/app/data/knowledge`，位于 `zentrola_data` 卷中，Compose 部署无需额外挂载。
 - Backend 启动时会创建该目录，并写入、读回、删除一个探测文件；目录不可写时直接退出，请检查挂载和权限。容器内以 `zentrola` 用户（uid 10001）运行，挂载宿主机目录时需允许该用户写入。
 - 多实例或 Kubernetes 多副本部署时，该目录必须由所有 Backend 实例共享（例如 NFS 或 `ReadWriteMany` 的 PVC）。`hostPath` 和 `ReadWriteOnce` 卷只适用于单副本，否则其他实例会找不到原件。
+- 每个 Backend 实例都运行后台处理任务：领取待处理的文章和文件，切块后调用知识库绑定的向量模型，用量记在内置的“知识库”主体名下。多实例之间用数据库行锁分工，无需额外配置。向量化失败按 1、5、15、60 分钟退避，共尝试 5 次后标记为失败，可在后台重试。PDF 解析尚未提供，上传的 PDF 会保持待处理状态。
 - 上传请求体上限为 `KNOWLEDGE_UPLOAD_MAX_BYTES × KNOWLEDGE_UPLOAD_MAX_FILES` 再加 1 MiB。经过 Nginx 时需要为上传路径单独放宽 `client_max_body_size` 和超时，见 [`nginx-multi-instance.conf`](nginx-multi-instance.conf)；调整这两个配置项时同步修改 Nginx。
 - 原件按文件内容的 SHA-256 命名，存放为 `kb/<知识库 ID>/<文件哈希>.pdf`，不使用上传时的文件名。同一知识库内确认重复上传的文件共用一份原件。写入时先写临时文件并落盘，再重命名为正式文件。
 - 删除文件或知识库时，数据库事务提交后才清理原件，并且只在没有其他文件记录引用同一原件时才删除；删除失败只记录 `KNOWLEDGE_FILE_DELETE_FAILED` 日志，不影响操作结果。
