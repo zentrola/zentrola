@@ -488,14 +488,18 @@ func TestKnowledgeStorageConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Knowledge.StorageDriver != "local" || cfg.Knowledge.FileDir != "data/knowledge" {
+	if cfg.Knowledge.StorageDriver != "local" || cfg.Knowledge.FileDir != "data/knowledge" || cfg.Knowledge.UploadMaxBytes != 10<<20 ||
+		cfg.Knowledge.UploadMaxFiles != 20 || cfg.Knowledge.UploadReadTimeout != 5*time.Minute {
 		t.Fatalf("knowledge defaults = %+v", cfg.Knowledge)
 	}
 	if cfg, err = load(map[string]string{"KNOWLEDGE_STORAGE_DRIVER": " LOCAL ", "KNOWLEDGE_FILE_DIR": "/srv/knowledge"}); err != nil ||
 		cfg.Knowledge.StorageDriver != "local" || cfg.Knowledge.FileDir != "/srv/knowledge" {
 		t.Fatalf("knowledge overrides = %+v err=%v", cfg.Knowledge, err)
 	}
-	for key, value := range map[string]string{"KNOWLEDGE_STORAGE_DRIVER": "s3", "KNOWLEDGE_FILE_DIR": "  "} {
+	for key, value := range map[string]string{
+		"KNOWLEDGE_STORAGE_DRIVER": "s3", "KNOWLEDGE_FILE_DIR": "  ", "KNOWLEDGE_UPLOAD_MAX_BYTES": "104857601",
+		"KNOWLEDGE_UPLOAD_MAX_FILES": "0", "KNOWLEDGE_UPLOAD_READ_TIMEOUT": "0s",
+	} {
 		if _, err := load(map[string]string{key: value}); err == nil || !strings.Contains(err.Error(), key) {
 			t.Errorf("%s=%q error = %v", key, value, err)
 		}

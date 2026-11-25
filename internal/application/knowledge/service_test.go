@@ -39,6 +39,9 @@ type fakeStore struct {
 	// referenced 是仍被其他文件记录引用的原件路径；locked 记录加锁清理过的路径。
 	referenced map[string]bool
 	locked     []string
+	// 文件（file_test.go）。
+	files     map[int64]FileRecord
+	createErr error
 }
 
 func (f *fakeStore) LockStorageKey(_ context.Context, key string, fn func(bool) error) error {

@@ -258,3 +258,54 @@ func (s *knowledgeSession) RetryArticle(ctx context.Context, id int64, at time.T
 func (s *knowledgeSession) DeleteArticle(ctx context.Context, id int64) error {
 	return s.q.DeleteKnowledgeArticle(ctx, id)
 }
+
+func optionalInt32(v *int) *int32 {
+	if v == nil {
+		return nil
+	}
+	value := int32(*v)
+	return &value
+}
+
+func (s *knowledgeSession) File(ctx context.Context, id int64) (kb.File, error) {
+	r, err := s.q.KnowledgeFile(ctx, id)
+	if err != nil {
+		return kb.File{}, err
+	}
+	return kb.File{
+		ID: r.ID, KnowledgeBaseID: r.KnowledgeBaseID, CategoryID: r.CategoryID, Status: r.Status, Title: r.Title,
+		FileName: r.FileName, FileType: r.FileType, FileSize: r.FileSize, FileHash: r.FileHash,
+		PageCount: optionalInt(r.PageCount), ContentSize: optionalInt(r.ContentSize), SortOrder: r.SortOrder,
+		ChunkCount: int(r.ChunkCount), TokenCount: int(r.TokenCount), AttemptCount: int(r.AttemptCount), LastError: r.LastError,
+		ParsedAt: optionalTime(r.ParsedAt), ProcessedAt: optionalTime(r.ProcessedAt),
+		CreatedAt: r.CreatedAt.Time.UTC(), UpdatedAt: r.UpdatedAt.Time.UTC(),
+	}, nil
+}
+
+func (s *knowledgeSession) DuplicateFiles(ctx context.Context, knowledgeBaseID int64, fileHash string, limit int) ([]kb.DuplicateFile, error) {
+	rows, err := s.q.KnowledgeDuplicateFiles(ctx, dbgen.KnowledgeDuplicateFilesParams{
+		KnowledgeBaseID: knowledgeBaseID, FileHash: fileHash, RowLimit: int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]kb.DuplicateFile, 0, len(rows))
+	for _, r := range rows {
+		result = append(result, kb.DuplicateFile{ID: r.ID, Title: r.Title, FileName: r.FileName, CreatedAt: r.CreatedAt.Time.UTC()})
+	}
+	return result, nil
+}
+
+// CreateFile 写入新文件记录；md/txt 的正文生成时间即上传时间，PDF 待后台任务解析后再写入。
+func (s *knowledgeSession) CreateFile(ctx context.Context, r kb.FileRecord, at time.Time) error {
+	var parsedAt pgtype.Timestamptz
+	if r.Content != nil {
+		parsedAt = pgTime(at)
+	}
+	return s.q.CreateKnowledgeFile(ctx, dbgen.CreateKnowledgeFileParams{
+		ID: r.ID, KnowledgeBaseID: r.KnowledgeBaseID, CategoryID: r.CategoryID, Title: r.Title, FileName: r.FileName,
+		FileType: r.FileType, FileSize: r.FileSize, FileHash: r.FileHash, StorageDriver: r.StorageDriver, StorageKey: r.StorageKey,
+		Content: r.Content, ContentHash: r.ContentHash, ContentSize: optionalInt32(r.ContentSize),
+		ParserVersion: optionalInt32(r.ParserVersion), ParsedAt: parsedAt, CreatedAt: pgTime(at), CreatedBy: actorRef(s.actor.ID),
+	})
+}

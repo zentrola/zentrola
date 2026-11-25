@@ -69,7 +69,14 @@ func securityError(w http.ResponseWriter, r *http.Request, err error) {
 		})
 		return
 	}
-	status, code, message := http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Service unavailable."
+	status, code, message := applicationErrorStatus(err)
+	writeJSON(w, r, status, response{Code: code, Message: message})
+}
+
+// applicationErrorStatus 把普通应用错误映射为 HTTP 状态码、稳定 code 与消息；
+// 也用于批量接口里逐项返回的错误。
+func applicationErrorStatus(err error) (status int, code, message string) {
+	status, code, message = http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Service unavailable."
 	switch {
 	case errors.Is(err, appsec.ErrCurrentPassword):
 		status, code, message = http.StatusForbidden, "CURRENT_PASSWORD_INCORRECT", "Current password is incorrect."
@@ -99,5 +106,5 @@ func securityError(w http.ResponseWriter, r *http.Request, err error) {
 			}
 		}
 	}
-	writeJSON(w, r, status, response{Code: code, Message: message})
+	return status, code, message
 }

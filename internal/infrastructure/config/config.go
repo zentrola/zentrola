@@ -50,6 +50,11 @@ type Knowledge struct {
 	StorageDriver string
 	// FileDir 是本地存储根目录；相对路径按工作目录解析，多实例部署时必须共享。
 	FileDir string
+	// UploadMaxBytes 与 UploadMaxFiles 是单个文件的大小上限与每次上传的文件数上限。
+	UploadMaxBytes int64
+	UploadMaxFiles int
+	// UploadReadTimeout 是读取一次上传请求体的时限。
+	UploadReadTimeout time.Duration
 }
 
 type Usage struct {
@@ -341,6 +346,10 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		Knowledge: Knowledge{
 			StorageDriver: strings.ToLower(strings.TrimSpace(get("KNOWLEDGE_STORAGE_DRIVER", "local"))),
 			FileDir:       strings.TrimSpace(get("KNOWLEDGE_FILE_DIR", "data/knowledge")),
+			// 单个文件最大 100 MiB，避免请求体上限（单个上限 × 文件数）溢出或占用过多内存。
+			UploadMaxBytes:    int64(integer("KNOWLEDGE_UPLOAD_MAX_BYTES", "10485760", 100<<20)),
+			UploadMaxFiles:    integer("KNOWLEDGE_UPLOAD_MAX_FILES", "20", 100),
+			UploadReadTimeout: duration("KNOWLEDGE_UPLOAD_READ_TIMEOUT", "5m"),
 		},
 		Security: Security{
 			MasterKey:        get("MASTER_KEY", ""),

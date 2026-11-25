@@ -99,6 +99,30 @@ DELETE FROM knowledge_article WHERE knowledge_base_id=$1;
 -- 返回需要在事务提交后从文件存储删除的原件路径。
 DELETE FROM knowledge_file WHERE knowledge_base_id=$1 RETURNING storage_key;
 
+-- 文件 -------------------------------------------------------------------------
+
+-- name: KnowledgeFile :one
+-- 不读取正文；预览正文使用单独的查询。
+SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.file_type,f.file_size,f.file_hash,
+       f.page_count,f.content_size,f.sort_order,f.chunk_count,f.token_count,f.attempt_count,f.last_error,
+       f.parsed_at,f.processed_at,f.created_at,f.updated_at
+FROM knowledge_file f WHERE f.id=$1;
+
+-- name: KnowledgeDuplicateFiles :many
+SELECT id,title,file_name,created_at FROM knowledge_file
+WHERE knowledge_base_id=sqlc.arg(knowledge_base_id) AND file_hash=sqlc.arg(file_hash)
+ORDER BY id
+LIMIT sqlc.arg(row_limit);
+
+-- name: CreateKnowledgeFile :exec
+INSERT INTO knowledge_file(id,status,knowledge_base_id,category_id,title,file_name,file_type,file_size,file_hash,
+    storage_driver,storage_key,content,content_hash,content_size,parser_version,parsed_at,
+    next_attempt_at,created_by,updated_by,created_at,updated_at)
+VALUES(sqlc.arg(id),'PENDING',sqlc.arg(knowledge_base_id),sqlc.narg(category_id),sqlc.arg(title),sqlc.arg(file_name),
+       sqlc.arg(file_type),sqlc.arg(file_size),sqlc.arg(file_hash),sqlc.narg(storage_driver),sqlc.narg(storage_key),
+       sqlc.narg(content),sqlc.narg(content_hash),sqlc.narg(content_size),sqlc.narg(parser_version),sqlc.narg(parsed_at),
+       sqlc.arg(created_at),sqlc.arg(created_by),sqlc.arg(created_by),sqlc.arg(created_at),sqlc.arg(created_at));
+
 -- name: KnowledgeStorageKeyReferenced :one
 -- 原件按文件哈希命名，可能被同一知识库内的多条记录共用；只有不再被引用时才能删除。
 SELECT EXISTS(SELECT 1 FROM knowledge_file WHERE storage_key=sqlc.arg(storage_key)::text)::boolean;

@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	dirMode  os.FileMode = 0o750
-	fileMode os.FileMode = 0o640
+	dirMode  os.FileMode = 0750
+	fileMode os.FileMode = 0640
 	// putAttempts 覆盖 Delete 清理空目录与 Put 创建同一目录并发交错的情况。
 	putAttempts = 3
 )

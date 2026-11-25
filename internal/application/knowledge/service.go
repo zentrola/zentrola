@@ -23,6 +23,9 @@ type Service struct {
 	files   FileStore
 	logger  *slog.Logger
 	now     func() time.Time
+
+	uploadMaxBytes int64
+	uploadMaxFiles int
 }
 
 type Option func(*Service)
@@ -37,7 +40,10 @@ func WithLogger(logger *slog.Logger) Option { return func(s *Service) { s.logger
 func WithFileStore(files FileStore) Option { return func(s *Service) { s.files = files } }
 
 func New(store Store, ids shared.IDGenerator, indexes VectorIndexes, options ...Option) *Service {
-	service := &Service{store: store, ids: ids, indexes: indexes, logger: slog.Default(), now: time.Now}
+	service := &Service{
+		store: store, ids: ids, indexes: indexes, logger: slog.Default(), now: time.Now,
+		uploadMaxBytes: DefaultUploadMaxBytes, uploadMaxFiles: DefaultUploadMaxFiles,
+	}
 	for _, option := range options {
 		if option != nil {
 			option(service)

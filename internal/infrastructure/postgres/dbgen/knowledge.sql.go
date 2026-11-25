@@ -158,6 +158,59 @@ func (q *Queries) CreateKnowledgeCategory(ctx context.Context, arg CreateKnowled
 	return err
 }
 
+const createKnowledgeFile = `-- name: CreateKnowledgeFile :exec
+INSERT INTO knowledge_file(id,status,knowledge_base_id,category_id,title,file_name,file_type,file_size,file_hash,
+    storage_driver,storage_key,content,content_hash,content_size,parser_version,parsed_at,
+    next_attempt_at,created_by,updated_by,created_at,updated_at)
+VALUES($1,'PENDING',$2,$3,$4,$5,
+       $6,$7,$8,$9,$10,
+       $11,$12,$13,$14,$15,
+       $16,$17,$17,$16,$16)
+`
+
+type CreateKnowledgeFileParams struct {
+	ID              int64
+	KnowledgeBaseID int64
+	CategoryID      *int64
+	Title           string
+	FileName        string
+	FileType        string
+	FileSize        int64
+	FileHash        string
+	StorageDriver   *string
+	StorageKey      *string
+	Content         *string
+	ContentHash     *string
+	ContentSize     *int32
+	ParserVersion   *int32
+	ParsedAt        pgtype.Timestamptz
+	CreatedAt       pgtype.Timestamptz
+	CreatedBy       string
+}
+
+func (q *Queries) CreateKnowledgeFile(ctx context.Context, arg CreateKnowledgeFileParams) error {
+	_, err := q.db.Exec(ctx, createKnowledgeFile,
+		arg.ID,
+		arg.KnowledgeBaseID,
+		arg.CategoryID,
+		arg.Title,
+		arg.FileName,
+		arg.FileType,
+		arg.FileSize,
+		arg.FileHash,
+		arg.StorageDriver,
+		arg.StorageKey,
+		arg.Content,
+		arg.ContentHash,
+		arg.ContentSize,
+		arg.ParserVersion,
+		arg.ParsedAt,
+		arg.CreatedAt,
+		arg.CreatedBy,
+	)
+	return err
+}
+
 const deleteKnowledgeArticle = `-- name: DeleteKnowledgeArticle :exec
 DELETE FROM knowledge_article WHERE id=$1
 `
@@ -757,6 +810,51 @@ func (q *Queries) KnowledgeCategoryUsage(ctx context.Context, parentID *int64) (
 	return i, err
 }
 
+const knowledgeDuplicateFiles = `-- name: KnowledgeDuplicateFiles :many
+SELECT id,title,file_name,created_at FROM knowledge_file
+WHERE knowledge_base_id=$1 AND file_hash=$2
+ORDER BY id
+LIMIT $3
+`
+
+type KnowledgeDuplicateFilesParams struct {
+	KnowledgeBaseID int64
+	FileHash        string
+	RowLimit        int32
+}
+
+type KnowledgeDuplicateFilesRow struct {
+	ID        int64
+	Title     string
+	FileName  string
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) KnowledgeDuplicateFiles(ctx context.Context, arg KnowledgeDuplicateFilesParams) ([]KnowledgeDuplicateFilesRow, error) {
+	rows, err := q.db.Query(ctx, knowledgeDuplicateFiles, arg.KnowledgeBaseID, arg.FileHash, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KnowledgeDuplicateFilesRow{}
+	for rows.Next() {
+		var i KnowledgeDuplicateFilesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.FileName,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const knowledgeEmbeddingModel = `-- name: KnowledgeEmbeddingModel :one
 SELECT m.id,m.status,m.model_type,m.display_name,m.embedding_dimensions,m.supports_custom_dimensions,m.max_input_tokens,
        (SELECT count(*) FROM provider_model pm WHERE pm.model_id=m.id AND NOT pm.is_deleted)::bigint AS mapping_count
@@ -786,6 +884,67 @@ func (q *Queries) KnowledgeEmbeddingModel(ctx context.Context, id int64) (Knowle
 		&i.SupportsCustomDimensions,
 		&i.MaxInputTokens,
 		&i.MappingCount,
+	)
+	return i, err
+}
+
+const knowledgeFile = `-- name: KnowledgeFile :one
+
+SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.file_type,f.file_size,f.file_hash,
+       f.page_count,f.content_size,f.sort_order,f.chunk_count,f.token_count,f.attempt_count,f.last_error,
+       f.parsed_at,f.processed_at,f.created_at,f.updated_at
+FROM knowledge_file f WHERE f.id=$1
+`
+
+type KnowledgeFileRow struct {
+	ID              int64
+	KnowledgeBaseID int64
+	CategoryID      *int64
+	Status          string
+	Title           string
+	FileName        string
+	FileType        string
+	FileSize        int64
+	FileHash        string
+	PageCount       *int32
+	ContentSize     *int32
+	SortOrder       int32
+	ChunkCount      int32
+	TokenCount      int32
+	AttemptCount    int32
+	LastError       *string
+	ParsedAt        pgtype.Timestamptz
+	ProcessedAt     pgtype.Timestamptz
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+}
+
+// 文件 -------------------------------------------------------------------------
+// 不读取正文；预览正文使用单独的查询。
+func (q *Queries) KnowledgeFile(ctx context.Context, id int64) (KnowledgeFileRow, error) {
+	row := q.db.QueryRow(ctx, knowledgeFile, id)
+	var i KnowledgeFileRow
+	err := row.Scan(
+		&i.ID,
+		&i.KnowledgeBaseID,
+		&i.CategoryID,
+		&i.Status,
+		&i.Title,
+		&i.FileName,
+		&i.FileType,
+		&i.FileSize,
+		&i.FileHash,
+		&i.PageCount,
+		&i.ContentSize,
+		&i.SortOrder,
+		&i.ChunkCount,
+		&i.TokenCount,
+		&i.AttemptCount,
+		&i.LastError,
+		&i.ParsedAt,
+		&i.ProcessedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }

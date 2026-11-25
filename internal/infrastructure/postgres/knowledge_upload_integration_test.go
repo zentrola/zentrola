@@ -1,0 +1,229 @@
+package postgres
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"log/slog"
+	"mime/multipart"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/zentrola/zentrola/internal/application/health"
+	kb "github.com/zentrola/zentrola/internal/application/knowledge"
+	appsec "github.com/zentrola/zentrola/internal/application/security"
+	"github.com/zentrola/zentrola/internal/domain/admin"
+	localfiles "github.com/zentrola/zentrola/internal/infrastructure/filestore/local"
+	"github.com/zentrola/zentrola/internal/infrastructure/idgen"
+	"github.com/zentrola/zentrola/internal/infrastructure/logging"
+	cryptosec "github.com/zentrola/zentrola/internal/infrastructure/security"
+	httptransport "github.com/zentrola/zentrola/internal/transport/http"
+	"golang.org/x/text/encoding/simplifiedchinese"
+)
+
+type uploadPart struct {
+	field, name string
+	content     []byte
+}
+
+func TestKnowledgeFileUploadAPI(t *testing.T) {
+	ctx, pool, _ := integrationDatabase(t)
+	ids := idgen.New(pool)
+	passwords, err := cryptosec.NewPasswords(4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entropy := make([]byte, 32)
+	_, _ = rand.Read(entropy)
+	tokens, err := cryptosec.NewJWT(base64.StdEncoding.EncodeToString(entropy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	admins := appsec.NewAdmin(NewSecurityStore(pool, ids), passwords, tokens, admin.LoginPolicy{MaxFailures: 5, LockDuration: 15 * time.Minute})
+	if err := admins.Bootstrap(ctx, "admin", "knowledge-test-password"); err != nil {
+		t.Fatal(err)
+	}
+	files, err := localfiles.New(filepath.Join(t.TempDir(), "knowledge"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	service := kb.New(NewKnowledgeStore(pool, ids), ids, NewKnowledgeVectorIndexes(pool), kb.WithFileStore(files), kb.WithUploadLimits(1<<20, 3))
+	var logs synchronizedLogs
+	router := httptransport.NewRouter(logging.New(&logs, "json", slog.LevelInfo), health.New(), httptransport.CORSOptions{}, time.Second, "prod",
+		&httptransport.SecurityHandlers{Admin: admins, Knowledge: service, KnowledgeUploadReadTimeout: time.Minute})
+	token := ""
+	type envelope struct {
+		Code string          `json:"code"`
+		Data json.RawMessage `json:"data"`
+	}
+	send := func(method, path, contentType string, body []byte, want int) envelope {
+		t.Helper()
+		req := httptest.NewRequest(method, path, bytes.NewReader(body))
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s: got %d, want %d; body=%s", method, path, rec.Code, want, rec.Body.String())
+		}
+		var result envelope
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	request := func(method, path string, body any, want int) envelope {
+		t.Helper()
+		var data []byte
+		if body != nil {
+			data, _ = json.Marshal(body)
+		}
+		return send(method, path, "application/json", data, want)
+	}
+	decode := func(e envelope, target any) {
+		t.Helper()
+		if err := json.Unmarshal(e.Data, target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var login appsec.LoginResult
+	decode(request("POST", "/api/v1/auth/login", map[string]string{"username": "admin", "password": "knowledge-test-password"}, 200), &login)
+	token = login.Token
+	for _, statement := range []string{
+		`INSERT INTO model (id,model_code,display_name,model_type,embedding_dimensions,supports_custom_dimensions,max_input_tokens,status,created_by,updated_by,created_at,updated_at)
+         VALUES (721,'kb-upload-embedding','KB Embedding','EMBEDDING',1024,true,8192,'ACTIVE','system','system',now(),now())`,
+		`INSERT INTO provider (id,provider_code,provider_name,provider_type,status,created_by,updated_by,created_at,updated_at)
+         VALUES (821,'kb-upload-provider','Provider','CUSTOM','ACTIVE','system','system',now(),now())`,
+		`INSERT INTO provider_model (id,provider_id,model_id,upstream_model_code,priority,created_by,updated_by,created_at,updated_at)
+         VALUES (921,821,721,'',100,'system','system',now(),now())`,
+	} {
+		if _, err := pool.Exec(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var base kb.KnowledgeBase
+	decode(request("POST", "/api/v1/knowledge-bases", map[string]any{"name": "上传库", "embeddingModelId": "721", "embeddingDimensions": 1024}, 201), &base)
+	basePath := "/api/v1/knowledge-bases/" + strconv.FormatInt(base.ID, 10)
+	var category kb.Category
+	decode(request("POST", basePath+"/categories", map[string]any{"name": "手册"}, 201), &category)
+
+	type uploadResponse struct {
+		Items []httptransport.KnowledgeUploadItem `json:"items"`
+	}
+	upload := func(query string, parts []uploadPart, want int) (uploadResponse, envelope) {
+		t.Helper()
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		for _, part := range parts {
+			var w interface{ Write([]byte) (int, error) }
+			var err error
+			if part.name == "" {
+				w, err = writer.CreateFormField(part.field)
+			} else {
+				w, err = writer.CreateFormFile(part.field, part.name)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = w.Write(part.content)
+		}
+		_ = writer.Close()
+		e := send("POST", basePath+"/files"+query, writer.FormDataContentType(), body.Bytes(), want)
+		var result uploadResponse
+		if want == 200 {
+			decode(e, &result)
+		}
+		return result, e
+	}
+	gbk, _ := simplifiedchinese.GBK.NewEncoder().Bytes([]byte("考勤制度\r\n每天打卡"))
+	pdf := []byte("%PDF-1.7\n测试原件")
+	sum := sha256.Sum256(pdf)
+	pdfKey := "kb/" + strconv.FormatInt(base.ID, 10) + "/" + hex.EncodeToString(sum[:]) + ".pdf"
+	pdfPath := filepath.Join(files.Root(), filepath.FromSlash(pdfKey))
+
+	result, _ := upload("?categoryId="+strconv.FormatInt(category.ID, 10), []uploadPart{
+		{"files", "员工手册.md", []byte("---\ntitle: 员工手册\n---\n# 第一章\n请假需提前申请")},
+		{"files", "考勤.txt", gbk},
+		{"files", "制度.pdf", pdf},
+	}, 200)
+	if len(result.Items) != 3 {
+		t.Fatalf("items = %+v", result.Items)
+	}
+	for _, item := range result.Items {
+		if item.Outcome != kb.UploadCreated || item.File == nil || item.File.Status != "PENDING" || item.File.CategoryID == nil || *item.File.CategoryID != category.ID {
+			t.Fatalf("item = %+v", item)
+		}
+	}
+	if result.Items[0].File.Title != "员工手册" || result.Items[1].File.Title != "考勤" || result.Items[2].File.Title != "制度" ||
+		result.Items[2].File.FileType != "PDF" || result.Items[2].File.ContentSize != nil {
+		t.Fatalf("titles/types = %+v", result.Items)
+	}
+	var content, storageKey *string
+	if err := pool.QueryRow(ctx, `SELECT content FROM knowledge_file WHERE id=$1`, result.Items[1].File.ID).Scan(&content); err != nil || content == nil || *content != "考勤制度\n每天打卡" {
+		t.Fatalf("gbk content = %v err=%v", content, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT storage_key FROM knowledge_file WHERE id=$1`, result.Items[2].File.ID).Scan(&storageKey); err != nil || storageKey == nil || *storageKey != pdfKey {
+		t.Fatalf("pdf storage key = %v err=%v", storageKey, err)
+	}
+	if data, err := os.ReadFile(pdfPath); err != nil || !bytes.Equal(data, pdf) {
+		t.Fatalf("stored original = %q err=%v", data, err)
+	}
+
+	pdfID := result.Items[2].File.ID
+	// 重复内容：未确认时不保存；确认后保存并共用同一原件。
+	result, _ = upload("", []uploadPart{{"files", "副本.pdf", pdf}, {"files", "a.docx", []byte("x")}, {"files", "坏.pdf", []byte("nope")}}, 200)
+	if result.Items[0].Outcome != kb.UploadDuplicate || len(result.Items[0].Duplicates) != 1 || result.Items[0].Duplicates[0].ID != pdfID {
+		t.Fatalf("duplicate = %+v", result.Items[0])
+	}
+	if result.Items[1].Outcome != kb.UploadRejected || result.Items[1].Error == nil || result.Items[1].Error.Code != "KNOWLEDGE_FILE_TYPE_UNSUPPORTED" ||
+		result.Items[2].Error == nil || result.Items[2].Error.Code != "KNOWLEDGE_FILE_INVALID_PDF" {
+		t.Fatalf("rejections = %+v", result.Items[1:])
+	}
+	result, _ = upload("?allowDuplicate=true", []uploadPart{{"files", "副本.pdf", pdf}}, 200)
+	if result.Items[0].Outcome != kb.UploadCreated || len(result.Items[0].Duplicates) != 1 {
+		t.Fatalf("allowed duplicate = %+v", result.Items[0])
+	}
+	var shared int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM knowledge_file WHERE storage_key=$1`, pdfKey).Scan(&shared); err != nil || shared != 2 {
+		t.Fatalf("records sharing original = %d err=%v", shared, err)
+	}
+
+	// 超过文件数上限的文件不处理。
+	result, _ = upload("", []uploadPart{{"files", "1.md", []byte("一")}, {"files", "2.md", []byte("二")}, {"files", "3.md", []byte("三")}, {"files", "4.md", []byte("四")}}, 200)
+	if len(result.Items) != 4 || result.Items[3].Error == nil || result.Items[3].Error.Code != "KNOWLEDGE_UPLOAD_TOO_MANY_FILES" {
+		t.Fatalf("too many files = %+v", result.Items)
+	}
+	// 整个请求失败的情况。
+	if _, e := upload("?categoryId=404404", []uploadPart{{"files", "x.md", []byte("x")}}, 404); e.Code != "KNOWLEDGE_CATEGORY_NOT_FOUND" {
+		t.Fatalf("missing category code = %s", e.Code)
+	}
+	upload("", []uploadPart{{"note", "", []byte("x")}}, 400)
+	upload("", nil, 400)
+	upload("?unknown=1", []uploadPart{{"files", "x.md", []byte("x")}}, 400)
+	send("POST", basePath+"/files", "application/json", []byte(`{}`), 400)
+	send("POST", "/api/v1/knowledge-bases/404404/files", "multipart/form-data; boundary=x", []byte("--x\r\nContent-Disposition: form-data; name=\"files\"; filename=\"a.md\"\r\n\r\na\r\n--x--\r\n"), 404)
+
+	var audits int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM operation_log WHERE operation_type='KNOWLEDGE_FILE_UPLOAD'`).Scan(&audits); err != nil || audits != 7 {
+		t.Fatalf("upload audit rows = %d err=%v", audits, err)
+	}
+	// 删除知识库后清理原件。
+	request("DELETE", basePath, nil, 200)
+	if _, err := os.Stat(pdfPath); !os.IsNotExist(err) {
+		t.Fatalf("original remains after knowledge base deletion: %v", err)
+	}
+}

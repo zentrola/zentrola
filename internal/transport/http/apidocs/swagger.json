@@ -5094,6 +5094,98 @@
                 }
             }
         },
+        "/api/v1/knowledge-bases/{id}/files": {
+            "post": {
+                "security": [
+                    {
+                        "AdminBearer": []
+                    }
+                ],
+                "description": "以 multipart/form-data 上传一个或多个 .md、.markdown、.txt、.pdf 文件，表单只接受重复出现的 files 字段；单个文件默认不超过 10 MiB，每次默认最多 20 个（KNOWLEDGE_UPLOAD_MAX_BYTES、KNOWLEDGE_UPLOAD_MAX_FILES）。逐个文件处理并返回结果：md/txt 按 UTF-8 或 GBK 解码后正文入库，不保存原件，Markdown 标题依次取 front matter 的 title、第一个一级标题、文件名；PDF 校验 %PDF- 文件头后按文件哈希保存原件，文字由后台任务解析。同一知识库已有相同内容的文件时返回 DUPLICATE 而不保存，确认后带 allowDuplicate=true 重新上传。知识库或分类不存在时整个请求失败。",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "知识库"
+                ],
+                "summary": "上传文件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "知识库 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "目标分类 ID；不传表示未分类",
+                        "name": "categoryId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "已有相同内容的文件时仍然保存",
+                        "name": "allowDuplicate",
+                        "in": "query"
+                    },
+                    {
+                        "type": "file",
+                        "description": "上传的文件，可重复多次",
+                        "name": "files",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/http.KnowledgeUploadResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/knowledge-bases/{id}/reconfigure": {
             "post": {
                 "security": [
@@ -12634,6 +12726,45 @@
                 }
             }
         },
+        "http.KnowledgeUploadItem": {
+            "type": "object",
+            "properties": {
+                "duplicates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/knowledge.DuplicateFile"
+                    }
+                },
+                "error": {
+                    "$ref": "#/definitions/http.UploadErrorResponse"
+                },
+                "file": {
+                    "$ref": "#/definitions/knowledge.File"
+                },
+                "fileName": {
+                    "type": "string"
+                },
+                "outcome": {
+                    "type": "string",
+                    "enum": [
+                        "CREATED",
+                        "DUPLICATE",
+                        "REJECTED"
+                    ]
+                }
+            }
+        },
+        "http.KnowledgeUploadResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/http.KnowledgeUploadItem"
+                    }
+                }
+            }
+        },
         "http.KnowledgeVectorConfigRequest": {
             "type": "object",
             "required": [
@@ -13448,6 +13579,17 @@
                 }
             }
         },
+        "http.UploadErrorResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
         "http.VersionResponse": {
             "type": "object",
             "properties": {
@@ -13634,6 +13776,97 @@
                 },
                 "seq": {
                     "type": "integer"
+                },
+                "tokenCount": {
+                    "type": "integer"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "knowledge.DuplicateFile": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "fileName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "knowledge.File": {
+            "type": "object",
+            "properties": {
+                "attemptCount": {
+                    "type": "integer"
+                },
+                "categoryId": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "chunkCount": {
+                    "type": "integer"
+                },
+                "contentSize": {
+                    "type": "integer"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "fileHash": {
+                    "type": "string"
+                },
+                "fileName": {
+                    "type": "string"
+                },
+                "fileSize": {
+                    "type": "integer"
+                },
+                "fileType": {
+                    "type": "string",
+                    "enum": [
+                        "MARKDOWN",
+                        "TEXT",
+                        "PDF"
+                    ]
+                },
+                "id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "knowledgeBaseId": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "lastError": {
+                    "type": "string"
+                },
+                "pageCount": {
+                    "type": "integer"
+                },
+                "parsedAt": {
+                    "type": "string"
+                },
+                "processedAt": {
+                    "type": "string"
+                },
+                "sortOrder": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
                 },
                 "tokenCount": {
                     "type": "integer"

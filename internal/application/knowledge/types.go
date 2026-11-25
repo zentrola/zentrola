@@ -52,6 +52,8 @@ var (
 var publicErrors = []error{
 	ErrConflict, ErrNameExists, ErrEmbeddingModelUnavailable, ErrStateConflict,
 	ErrCategoryNotFound, ErrCategoryNameExists, ErrCategoryNotEmpty, ErrCategoryTooDeep, ErrCategoryCycle, ErrNotRetryable, ErrStoredFileMissing,
+	ErrFileNameInvalid, ErrFileTypeUnsupported, ErrFileTooLarge, ErrFileEmpty, ErrFileInvalidPDF, ErrFileEncodingUnsupported,
+	ErrTooManyFiles,
 }
 
 // PublicErrors 返回允许跨 adapter / transport 边界传播的稳定业务错误。
@@ -185,6 +187,7 @@ type Reader interface {
 	CountArticles(context.Context, ArticleQuery) (int64, error)
 	Article(context.Context, int64) (ArticleDetail, error)
 	ArticleChunks(context.Context, int64) ([]ChunkView, error)
+	File(context.Context, int64) (File, error)
 }
 
 type Writer interface {
@@ -213,6 +216,9 @@ type Writer interface {
 	UpdateArticle(ctx context.Context, before, after ArticleRecord, content *string, at time.Time) error
 	RetryArticle(context.Context, int64, time.Time) error
 	DeleteArticle(context.Context, int64) error
+	// DuplicateFiles 返回同一知识库内 file_hash 相同的已有文件，最多 limit 条，按 ID 升序。
+	DuplicateFiles(ctx context.Context, knowledgeBaseID int64, fileHash string, limit int) ([]DuplicateFile, error)
+	CreateFile(context.Context, FileRecord, time.Time) error
 	Audit(context.Context, Audit, appsec.RequestMeta) error
 }
 

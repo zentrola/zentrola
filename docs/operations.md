@@ -102,10 +102,14 @@ Uploaded knowledge base PDFs are stored in a local directory, and the extracted 
 | --- | --- | --- | --- |
 | `KNOWLEDGE_STORAGE_DRIVER` | `local` | Only `local` is supported | How original files are stored. |
 | `KNOWLEDGE_FILE_DIR` | `data/knowledge` | Non-empty path | Root directory for local storage; relative paths are resolved against the Backend working directory. |
+| `KNOWLEDGE_UPLOAD_MAX_BYTES` | `10485760` | Integer from `1` to `104857600` | Maximum size of one uploaded file in bytes (10 MiB by default). |
+| `KNOWLEDGE_UPLOAD_MAX_FILES` | `20` | Integer from `1` to `100` | Maximum number of files per upload; extra files are not processed. |
+| `KNOWLEDGE_UPLOAD_READ_TIMEOUT` | `5m` | Positive duration | Time allowed to read one upload request body; replaces `HTTP_BODY_READ_TIMEOUT` for uploads. |
 
 - The image working directory is `/app`, so the default is `/app/data/knowledge`, which is inside the `zentrola_data` volume. Compose deployments need no extra mount.
 - At startup the Backend creates the directory and writes, reads back, and removes a probe file. If the directory is not writable, the Backend stops; check the mount and permissions. The container runs as the `zentrola` user (uid 10001), which must be able to write to a mounted host directory.
 - In multi-instance or multi-replica Kubernetes deployments, every Backend instance must share this directory (for example NFS or a `ReadWriteMany` PVC). `hostPath` and `ReadWriteOnce` volumes are only suitable for a single replica; otherwise other instances cannot find the original files.
+- An upload request body may be up to `KNOWLEDGE_UPLOAD_MAX_BYTES × KNOWLEDGE_UPLOAD_MAX_FILES` plus 1 MiB. Behind Nginx, raise `client_max_body_size` and the timeouts for the upload path as shown in [`nginx-multi-instance.conf`](nginx-multi-instance.conf), and update Nginx whenever you change these two settings.
 - Files are named by the SHA-256 of their content and stored as `kb/<knowledge base ID>/<file hash>.pdf`; the uploaded file name is never used in the path. Confirmed duplicate uploads in the same knowledge base share one original. Each write goes to a temporary file that is synced to disk and then renamed.
 - When a file or knowledge base is deleted, the original is cleaned up only after the database transaction commits, and only when no other file record still uses it; a removal failure is logged as `KNOWLEDGE_FILE_DELETE_FAILED` and does not fail the operation.
 

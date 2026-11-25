@@ -180,6 +180,7 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 	// @Router /api/v1/knowledge-bases/{id} [delete]
 	r.Delete("/knowledge-bases/{id}", deleteEndpoint(k.DeleteKnowledgeBase))
 	s.mountKnowledgeContentRoutes(r)
+	s.mountKnowledgeFileRoutes(r)
 }
 
 // KnowledgeBaseRequest 是创建知识库的 HTTP 契约；切块参数不传时使用默认值。
@@ -263,7 +264,7 @@ var knowledgeErrorMappings = []applicationErrorMapping{
 
 // knowledgeMappings 是管理与知识库业务错误的完整映射表，启动时拼好，避免每次出错都重新分配。
 var knowledgeMappings = append(append(append([]applicationErrorMapping(nil), managementErrorMappings...),
-	knowledgeErrorMappings...), knowledgeContentErrorMappings...)
+	knowledgeErrorMappings...), append(knowledgeContentErrorMappings, knowledgeFileErrorMappings...)...)
 
 var _ requestPayload = (*KnowledgeBaseRequest)(nil)
 var _ requestPayload = (*KnowledgeBaseInfoRequest)(nil)

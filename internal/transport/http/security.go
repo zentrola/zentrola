@@ -42,8 +42,10 @@ type SecurityHandlers struct {
 	BillingCosts       *billingapp.UsageCostQueryService
 	UsageWriter        *usageapp.Writer
 	BodyReadTimeout    time.Duration
-	Version            string
-	logger             *slog.Logger
+	// KnowledgeUploadReadTimeout 是知识库文件上传读取整个请求体的时限，替代普通接口的 BodyReadTimeout。
+	KnowledgeUploadReadTimeout time.Duration
+	Version                    string
+	logger                     *slog.Logger
 }
 type adminIdentityKey struct{}
 type principalIdentityKey struct{}
