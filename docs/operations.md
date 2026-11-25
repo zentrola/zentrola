@@ -82,6 +82,7 @@ Provider credentials in PostgreSQL cannot be decrypted without the original mast
 - PostgreSQL data
 - the exact master key used to encrypt provider credentials
 - the original deployment configuration containing `MASTER_KEY`
+- the knowledge base file directory `KNOWLEDGE_FILE_DIR` (see below), backed up at the same point in time as PostgreSQL
 
 Test restoration in an isolated environment. Protect backups with access controls and encryption. If only PostgreSQL is restored without the key, affected provider credentials must be entered again.
 
@@ -92,6 +93,32 @@ docker compose stop
 ```
 
 `docker compose down -v` permanently removes the named data volume and must not be used as a routine stop command.
+
+## Knowledge base file storage
+
+Uploaded knowledge base PDFs are stored in a local directory, and the extracted text is stored in PostgreSQL. Markdown and plain text uploads keep only their text in the database; the original file is not stored.
+
+| Setting | Default | Constraint | Purpose |
+| --- | --- | --- | --- |
+| `KNOWLEDGE_STORAGE_DRIVER` | `local` | Only `local` is supported | How original files are stored. |
+| `KNOWLEDGE_FILE_DIR` | `data/knowledge` | Non-empty path | Root directory for local storage; relative paths are resolved against the Backend working directory. |
+| `KNOWLEDGE_UPLOAD_MAX_BYTES` | `10485760` | Integer from `1` to `104857600` | Maximum size of one uploaded file in bytes (10 MiB by default). |
+| `KNOWLEDGE_UPLOAD_MAX_FILES` | `20` | Integer from `1` to `100` | Maximum number of files per upload; extra files are not processed. |
+| `KNOWLEDGE_UPLOAD_READ_TIMEOUT` | `5m` | Positive duration | Time allowed to read one upload request body; replaces `HTTP_BODY_READ_TIMEOUT` for uploads. |
+| `KNOWLEDGE_WORKER_INTERVAL` | `5s` | Positive duration | Polling interval of the processing worker. |
+| `KNOWLEDGE_WORKER_BATCH` | `4` | Integer from `1` to `64` | Articles and files claimed per round, which is also the maximum concurrency per instance. |
+| `KNOWLEDGE_WORKER_LOCK_TTL` | `10m` | Greater than `KNOWLEDGE_EMBED_TIMEOUT` | Lifetime of a processing lock; items left by a stopped instance are picked up by others after it expires. |
+| `KNOWLEDGE_EMBED_TIMEOUT` | `60s` | Positive duration | Timeout of one embedding call. |
+| `KNOWLEDGE_PDF_MAX_PAGES` | `500` | Integer from `1` to `5000` | Maximum pages per PDF; larger files are marked failed. |
+| `KNOWLEDGE_PDF_PARSE_TIMEOUT` | `2m` | Positive duration less than `KNOWLEDGE_WORKER_LOCK_TTL` | Time allowed to parse one PDF. |
+
+- The image working directory is `/app`, so the default is `/app/data/knowledge`, which is inside the `zentrola_data` volume. Compose deployments need no extra mount.
+- At startup the Backend creates the directory and writes, reads back, and removes a probe file. If the directory is not writable, the Backend stops; check the mount and permissions. The container runs as the `zentrola` user (uid 10001), which must be able to write to a mounted host directory.
+- In multi-instance or multi-replica Kubernetes deployments, every Backend instance must share this directory (for example NFS or a `ReadWriteMany` PVC). `hostPath` and `ReadWriteOnce` volumes are only suitable for a single replica; otherwise other instances cannot find the original files.
+- Every Backend instance runs the processing worker: it claims pending articles and files, chunks them, and calls the knowledge base's embedding model, recording usage under the built-in knowledge base principal. Instances divide the work with database row locks and need no extra configuration. Failed embeddings back off for 1, 5, 15, and 60 minutes and are marked failed after 5 attempts; they can be retried from the admin console. PDFs are parsed in the background by the bundled pdfium engine (WebAssembly, no system libraries required), which loads on first use and takes a few seconds; scanned PDFs without a text layer, encrypted, damaged, or over-limit PDFs are marked failed without retries.
+- An upload request body may be up to `KNOWLEDGE_UPLOAD_MAX_BYTES × KNOWLEDGE_UPLOAD_MAX_FILES` plus 1 MiB. Behind Nginx, raise `client_max_body_size` and the timeouts for the upload path as shown in [`nginx-multi-instance.conf`](nginx-multi-instance.conf), and update Nginx whenever you change these two settings.
+- Files are named by the SHA-256 of their content and stored as `kb/<knowledge base ID>/<file hash>.pdf`; the uploaded file name is never used in the path. Confirmed duplicate uploads in the same knowledge base share one original. Each write goes to a temporary file that is synced to disk and then renamed.
+- When a file or knowledge base is deleted, the original is cleaned up only after the database transaction commits, and only when no other file record still uses it; a removal failure is logged as `KNOWLEDGE_FILE_DELETE_FAILED` and does not fail the operation.
 
 ## Cost settlement and usage rating
 

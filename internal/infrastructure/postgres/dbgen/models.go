@@ -282,7 +282,7 @@ type KnowledgeFile struct {
 	FileHash string
 	// 原件存储方式：LOCAL=本地目录；仅 PDF 有值；读取原件时按此选择实现，便于以后切换存储
 	StorageDriver *string
-	// 原件存储路径，如 kb/<知识库ID>/<文件ID>.pdf，由系统生成，不含用户文件名；仅 PDF 有值
+	// 原件存储路径 kb/<知识库ID>/<文件哈希>.pdf，由系统按 file_hash 生成，不含用户文件名；同一知识库内重复上传的文件共用同一路径；仅 PDF 有值
 	StorageKey *string
 	// PDF 页数，解析后写入；非 PDF 为空
 	PageCount *int32

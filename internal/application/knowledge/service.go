@@ -1,0 +1,421 @@
+package knowledge
+
+import (
+	"context"
+	"log/slog"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	appsec "github.com/zentrola/zentrola/internal/application/security"
+	"github.com/zentrola/zentrola/internal/domain/admin"
+	"github.com/zentrola/zentrola/internal/domain/catalog"
+	domain "github.com/zentrola/zentrola/internal/domain/knowledge"
+	"github.com/zentrola/zentrola/internal/domain/operation"
+	"github.com/zentrola/zentrola/internal/domain/shared"
+)
+
+type Service struct {
+	store   Store
+	ids     shared.IDGenerator
+	indexes VectorIndexes
+	files   FileStore
+	logger  *slog.Logger
+	now     func() time.Time
+
+	uploadMaxBytes int64
+	uploadMaxFiles int
+
+	search   SearchStore
+	embedder Embedder
+}
+
+type Option func(*Service)
+
+// WithClock 替换业务时间来源，供测试使用。
+func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
+
+func WithLogger(logger *slog.Logger) Option { return func(s *Service) { s.logger = logger } }
+
+// WithFileStore 注入原件存储：上传 PDF 时写入原件，下载时读取，删除知识库或文件后清理原件。
+// 未注入时删除操作不清理原件，需要读写原件的用例返回 appsec.ErrUnavailable。
+func WithFileStore(files FileStore) Option { return func(s *Service) { s.files = files } }
+
+func New(store Store, ids shared.IDGenerator, indexes VectorIndexes, options ...Option) *Service {
+	service := &Service{
+		store: store, ids: ids, indexes: indexes, logger: slog.Default(), now: time.Now,
+		uploadMaxBytes: DefaultUploadMaxBytes, uploadMaxFiles: DefaultUploadMaxFiles,
+	}
+	for _, option := range options {
+		if option != nil {
+			option(service)
+		}
+	}
+	return service
+}
+
+func (s *Service) businessTime() time.Time {
+	return s.now().UTC().Truncate(time.Microsecond)
+}
+
+func (s *Service) nextID(ctx context.Context) (int64, error) {
+	if s.ids == nil {
+		return 0, appsec.ErrUnavailable
+	}
+	id, err := s.ids.NextID(ctx)
+	if err != nil {
+		return 0, appsec.ErrUnavailable
+	}
+	return id, nil
+}
+
+func validText(s string, max int) bool {
+	return utf8.ValidString(s) && s == strings.TrimSpace(s) && s != "" && len(s) <= max && !strings.ContainsRune(s, 0)
+}
+
+func validDescription(s string) bool { return s == "" || validText(s, 2000) }
+
+func validStatusFilter(status string) bool {
+	return status == "" || status == StatusReady || status == StatusReindexing || status == StatusDisabled
+}
+
+// validVectorConfig 校验不依赖数据库的参数范围；与模型相关的约束由 checkEmbeddingModel 校验。
+func validVectorConfig(c VectorConfig) bool {
+	chunk := domain.ChunkConfig{TargetTokens: c.ChunkTargetTokens, MaxTokens: c.ChunkMaxTokens, OverlapTokens: c.ChunkOverlapTokens}
+	return c.EmbeddingModelID > 0 &&
+		c.EmbeddingDimensions >= 1 && c.EmbeddingDimensions <= MaxVectorDimensions &&
+		c.ChunkTargetTokens >= MinChunkTokens && c.ChunkMaxTokens <= MaxChunkTokens && chunk.Valid()
+}
+
+// checkEmbeddingModel 校验模型是已启用、只由一个服务商提供的向量模型，维度与切块上限符合模型规格。
+func checkEmbeddingModel(model EmbeddingModel, c VectorConfig) error {
+	if model.Type != catalog.ModelTypeEmbedding || model.Status != "ACTIVE" || model.MappingCount != 1 || model.EmbeddingDimensions == nil {
+		return ErrEmbeddingModelUnavailable
+	}
+	defaultDimensions := int(*model.EmbeddingDimensions)
+	if c.EmbeddingDimensions > defaultDimensions || (!model.SupportsCustomDimensions && c.EmbeddingDimensions != defaultDimensions) {
+		return appsec.ErrInvalidArgument
+	}
+	if model.MaxInputTokens != nil && c.ChunkMaxTokens > int(*model.MaxInputTokens) {
+		return appsec.ErrInvalidArgument
+	}
+	return nil
+}
+
+func (s *Service) KnowledgeBases(ctx context.Context, actor admin.Identity, page Page, status string) (PageData[KnowledgeBase], error) {
+	if page.After < 0 || page.Limit < 1 || !validStatusFilter(status) {
+		return PageData[KnowledgeBase]{}, appsec.ErrInvalidArgument
+	}
+	var result PageData[KnowledgeBase]
+	err := s.store.Read(ctx, actor, func(r Reader) error {
+		var err error
+		if result.Items, err = r.KnowledgeBases(ctx, page, status); err != nil {
+			return err
+		}
+		result.Total, err = r.CountKnowledgeBases(ctx, status)
+		return err
+	})
+	return result, err
+}
+
+func (s *Service) KnowledgeBase(ctx context.Context, actor admin.Identity, id int64) (KnowledgeBase, error) {
+	if id <= 0 {
+		return KnowledgeBase{}, appsec.ErrInvalidArgument
+	}
+	var result KnowledgeBase
+	err := s.store.Read(ctx, actor, func(r Reader) error {
+		var err error
+		result, err = r.KnowledgeBase(ctx, id)
+		return err
+	})
+	return result, err
+}
+
+func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity, input KnowledgeBaseInput, meta appsec.RequestMeta) (KnowledgeBase, error) {
+	if !validText(input.Name, 128) || !validDescription(input.Description) || !validVectorConfig(input.VectorConfig) {
+		return KnowledgeBase{}, appsec.ErrInvalidArgument
+	}
+	id, err := s.nextID(ctx)
+	if err != nil {
+		return KnowledgeBase{}, err
+	}
+	record := KnowledgeBaseRecord{
+		ID: id, Status: StatusReady, Name: input.Name, Description: input.Description,
+		EmbeddingModelID: input.EmbeddingModelID, EmbeddingDimensions: input.EmbeddingDimensions, EmbeddingVersion: 1,
+		ChunkTargetTokens: input.ChunkTargetTokens, ChunkMaxTokens: input.ChunkMaxTokens,
+		ChunkOverlapTokens: input.ChunkOverlapTokens, ChunkConfigVersion: 1,
+	}
+	var created KnowledgeBase
+	err = s.store.Write(ctx, actor, func(w Writer) error {
+		model, err := w.EmbeddingModel(ctx, input.EmbeddingModelID)
+		if err != nil {
+			return err
+		}
+		if err := checkEmbeddingModel(model, input.VectorConfig); err != nil {
+			return err
+		}
+		if err := w.CreateKnowledgeBase(ctx, record, s.businessTime()); err != nil {
+			return err
+		}
+		if created, err = w.KnowledgeBase(ctx, id); err != nil {
+			return err
+		}
+		return w.Audit(ctx, Audit{Event: operation.KnowledgeBaseCreate, Target: TargetKnowledgeBase, ID: id, Name: input.Name, After: created}, meta)
+	})
+	if err != nil {
+		return KnowledgeBase{}, err
+	}
+	s.ensureIndex(ctx, id, 1, input.EmbeddingDimensions)
+	return created, nil
+}
+
+// ensureIndex 在事务提交后创建向量索引。失败只记录日志：没有索引时向量检索仍然正确，只是更慢；
+// 后台任务处理该知识库时会再次补建。
+func (s *Service) ensureIndex(ctx context.Context, id int64, version, dimensions int) {
+	if s.indexes == nil {
+		return
+	}
+	indexCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer cancel()
+	if err := s.indexes.Ensure(indexCtx, id, int32(version), dimensions); err != nil {
+		s.logger.WarnContext(ctx, "knowledge vector index creation failed; it will be retried by the worker",
+			"knowledge_base_id", id, "embedding_version", version, "error_code", "KNOWLEDGE_VECTOR_INDEX_FAILED")
+	}
+}
+
+func (s *Service) dropIndexes(ctx context.Context, id int64, keepVersion int) {
+	if s.indexes == nil {
+		return
+	}
+	indexCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer cancel()
+	if err := s.indexes.DropExcept(indexCtx, id, int32(keepVersion)); err != nil {
+		s.logger.WarnContext(ctx, "knowledge vector index cleanup failed",
+			"knowledge_base_id", id, "keep_version", keepVersion, "error_code", "KNOWLEDGE_VECTOR_INDEX_CLEANUP_FAILED")
+	}
+}
+
+// UpdateKnowledgeBase 只修改名称与说明，不触发重新处理。
+func (s *Service) UpdateKnowledgeBase(ctx context.Context, actor admin.Identity, id int64, name, description string, meta appsec.RequestMeta) (KnowledgeBase, error) {
+	if id <= 0 || !validText(name, 128) || !validDescription(description) {
+		return KnowledgeBase{}, appsec.ErrInvalidArgument
+	}
+	var result KnowledgeBase
+	err := s.store.Write(ctx, actor, func(w Writer) error {
+		current, err := w.LockKnowledgeBase(ctx, id)
+		if err != nil {
+			return err
+		}
+		if current.Name == name && current.Description == description {
+			result, err = w.KnowledgeBase(ctx, id)
+			return err
+		}
+		if err := w.UpdateKnowledgeBaseInfo(ctx, id, name, description, s.businessTime()); err != nil {
+			return err
+		}
+		if result, err = w.KnowledgeBase(ctx, id); err != nil {
+			return err
+		}
+		return w.Audit(ctx, Audit{
+			Event: operation.KnowledgeBaseUpdate, Target: TargetKnowledgeBase, ID: id, Name: name,
+			Before: map[string]string{"name": current.Name, "description": current.Description},
+			After:  map[string]string{"name": name, "description": description},
+		}, meta)
+	})
+	return result, err
+}
+
+// changes 判断新配置会让哪些代次递增：换模型或维度只需重新向量化；改切块参数还要重新切块。
+func changes(current KnowledgeBaseRecord, next VectorConfig) (embedding, chunking bool) {
+	chunking = current.ChunkTargetTokens != next.ChunkTargetTokens || current.ChunkMaxTokens != next.ChunkMaxTokens ||
+		current.ChunkOverlapTokens != next.ChunkOverlapTokens
+	embedding = chunking || current.EmbeddingModelID != next.EmbeddingModelID || current.EmbeddingDimensions != next.EmbeddingDimensions
+	return embedding, chunking
+}
+
+// EstimateReindex 按新配置预估重新处理的影响，不做任何修改。
+func (s *Service) EstimateReindex(ctx context.Context, actor admin.Identity, id int64, config VectorConfig) (ReindexEstimate, error) {
+	if id <= 0 || !validVectorConfig(config) {
+		return ReindexEstimate{}, appsec.ErrInvalidArgument
+	}
+	var result ReindexEstimate
+	err := s.store.Read(ctx, actor, func(r Reader) error {
+		current, err := r.KnowledgeBase(ctx, id)
+		if err != nil {
+			return err
+		}
+		model, err := r.EmbeddingModel(ctx, config.EmbeddingModelID)
+		if err != nil {
+			return err
+		}
+		if err := checkEmbeddingModel(model, config); err != nil {
+			return err
+		}
+		if result, err = r.ReindexEstimate(ctx, id); err != nil {
+			return err
+		}
+		result.EmbeddingChanged, result.ChunkingChanged = changes(current.record(), config)
+		return nil
+	})
+	return result, err
+}
+
+// Reconfigure 修改向量模型、维度或切块参数并开始重新处理（D4）：同一事务删除全部切块，
+// 文章和文件全部重新排队，库里任何时刻只有一代切块。配置没有变化时不做任何事。
+// 事务提交后删除旧代次索引并创建新索引。
+func (s *Service) Reconfigure(ctx context.Context, actor admin.Identity, id int64, config VectorConfig, meta appsec.RequestMeta) (KnowledgeBase, error) {
+	if id <= 0 || !validVectorConfig(config) {
+		return KnowledgeBase{}, appsec.ErrInvalidArgument
+	}
+	var result KnowledgeBase
+	var next KnowledgeBaseRecord
+	changed := false
+	err := s.store.Write(ctx, actor, func(w Writer) error {
+		current, err := w.LockKnowledgeBase(ctx, id)
+		if err != nil {
+			return err
+		}
+		if current.Status == StatusDisabled {
+			return ErrStateConflict
+		}
+		embedding, chunking := changes(current, config)
+		if !embedding {
+			result, err = w.KnowledgeBase(ctx, id)
+			return err
+		}
+		model, err := w.EmbeddingModel(ctx, config.EmbeddingModelID)
+		if err != nil {
+			return err
+		}
+		if err := checkEmbeddingModel(model, config); err != nil {
+			return err
+		}
+		next = current
+		next.Status = StatusReindexing
+		next.EmbeddingModelID, next.EmbeddingDimensions = config.EmbeddingModelID, config.EmbeddingDimensions
+		next.ChunkTargetTokens, next.ChunkMaxTokens, next.ChunkOverlapTokens = config.ChunkTargetTokens, config.ChunkMaxTokens, config.ChunkOverlapTokens
+		next.EmbeddingVersion++
+		if chunking {
+			next.ChunkConfigVersion++
+		}
+		if err := w.ReconfigureKnowledgeBase(ctx, next, s.businessTime()); err != nil {
+			return err
+		}
+		if result, err = w.KnowledgeBase(ctx, id); err != nil {
+			return err
+		}
+		changed = true
+		return w.Audit(ctx, Audit{
+			Event: operation.KnowledgeBaseReconfigure, Target: TargetKnowledgeBase, ID: id, Name: current.Name,
+			Before: auditVectorConfig(current), After: auditVectorConfig(next),
+		}, meta)
+	})
+	if err != nil || !changed {
+		return result, err
+	}
+	s.dropIndexes(ctx, id, next.EmbeddingVersion)
+	s.ensureIndex(ctx, id, next.EmbeddingVersion, next.EmbeddingDimensions)
+	return result, nil
+}
+
+func auditVectorConfig(r KnowledgeBaseRecord) map[string]any {
+	return map[string]any{
+		"embeddingModelId": idString(r.EmbeddingModelID), "embeddingDimensions": r.EmbeddingDimensions,
+		"embeddingVersion": r.EmbeddingVersion, "chunkTargetTokens": r.ChunkTargetTokens,
+		"chunkMaxTokens": r.ChunkMaxTokens, "chunkOverlapTokens": r.ChunkOverlapTokens,
+		"chunkConfigVersion": r.ChunkConfigVersion,
+	}
+}
+
+// SetKnowledgeBaseStatus 启用或停用知识库。重新处理中不能停用；停用期间 worker 跳过该库、不可检索。
+func (s *Service) SetKnowledgeBaseStatus(ctx context.Context, actor admin.Identity, id int64, enabled bool, meta appsec.RequestMeta) (KnowledgeBase, error) {
+	if id <= 0 {
+		return KnowledgeBase{}, appsec.ErrInvalidArgument
+	}
+	target := StatusDisabled
+	if enabled {
+		target = StatusReady
+	}
+	var result KnowledgeBase
+	err := s.store.Write(ctx, actor, func(w Writer) error {
+		current, err := w.LockKnowledgeBase(ctx, id)
+		if err != nil {
+			return err
+		}
+		if current.Status == target || (enabled && current.Status == StatusReindexing) {
+			result, err = w.KnowledgeBase(ctx, id)
+			return err
+		}
+		if current.Status == StatusReindexing {
+			return ErrStateConflict
+		}
+		if err := w.SetKnowledgeBaseStatus(ctx, id, target, s.businessTime()); err != nil {
+			return err
+		}
+		if result, err = w.KnowledgeBase(ctx, id); err != nil {
+			return err
+		}
+		return w.Audit(ctx, Audit{
+			Event: operation.KnowledgeBaseStatusChange, Target: TargetKnowledgeBase, ID: id, Name: current.Name,
+			Before: map[string]string{"status": current.Status}, After: map[string]string{"status": target},
+		}, meta)
+	})
+	return result, err
+}
+
+// DeleteKnowledgeBase 删除知识库：同一事务逻辑删除知识库与分类、物理删除文章、文件与切块；
+// 提交后删除向量索引与原件。原件删除失败只记录日志，不影响结果。
+func (s *Service) DeleteKnowledgeBase(ctx context.Context, actor admin.Identity, id int64, meta appsec.RequestMeta) error {
+	if id <= 0 {
+		return appsec.ErrInvalidArgument
+	}
+	var storageKeys []string
+	err := s.store.Write(ctx, actor, func(w Writer) error {
+		current, err := w.LockKnowledgeBase(ctx, id)
+		if err != nil {
+			return err
+		}
+		if storageKeys, err = w.DeleteKnowledgeBase(ctx, id, s.businessTime()); err != nil {
+			return err
+		}
+		return w.Audit(ctx, Audit{
+			Event: operation.KnowledgeBaseDelete, Target: TargetKnowledgeBase, ID: id, Name: current.Name,
+			Before: map[string]string{"name": current.Name}, After: map[string]bool{"deleted": true},
+		}, meta)
+	})
+	if err != nil {
+		return err
+	}
+	s.dropIndexes(ctx, id, 0)
+	s.removeFiles(ctx, storageKeys)
+	return nil
+}
+
+// removeFiles 在事务提交后清理原件：同一路径只处理一次，在路径锁内复核没有记录再引用时才删除，
+// 失败只记录日志，留下的孤儿文件由后续清理命令处理。
+func (s *Service) removeFiles(ctx context.Context, keys []string) {
+	if s.files == nil {
+		return
+	}
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		err := s.store.LockStorageKey(removeCtx, key, func(referenced bool) error {
+			if referenced {
+				return nil
+			}
+			return s.files.Delete(removeCtx, key)
+		})
+		cancel()
+		if err != nil {
+			s.logger.WarnContext(ctx, "knowledge file removal failed", "storage_key", key, "error_code", "KNOWLEDGE_FILE_DELETE_FAILED")
+		}
+	}
+}
+
+func idString(id int64) string { return strconv.FormatInt(id, 10) }
