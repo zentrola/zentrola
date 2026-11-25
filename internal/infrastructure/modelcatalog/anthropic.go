@@ -102,10 +102,9 @@ func (anthropicAdapter) Decode(_ mgmt.ModelDiscoverySource, data []byte, _ int) 
 			inputModalities = append(inputModalities, "IMAGE")
 		}
 		models = append(models, mgmt.DiscoveredModel{
-			Code:             item.ID,
-			Name:             anthropicDisplayName(item.ID, item.DisplayName),
-			InputModalities:  inputModalities,
-			OutputModalities: []string{"TEXT"},
+			Code:            item.ID,
+			Name:            anthropicDisplayName(item.ID, item.DisplayName),
+			InputModalities: inputModalities,
 		})
 	}
 	sort.Slice(models, func(i, j int) bool { return models[i].Code < models[j].Code })

@@ -19,8 +19,8 @@ func TestSubscriptionBillingSettlementCorrectionAndStatistics(t *testing.T) {
 		`INSERT INTO principal (id,principal_type,name,status,created_by,updated_by,created_at,updated_at)
          VALUES (1001,'MEMBER','Alpha','ACTIVE','system','system',$1,$1),
                 (1002,'MEMBER','Beta','ACTIVE','system','system',$1,$1)`,
-		`INSERT INTO model (id,model_code,display_name,input_modalities,output_modalities,status,created_by,updated_by,created_at,updated_at)
-         VALUES (2001,'billing-model','Billing Model','["TEXT"]','["TEXT"]','ACTIVE','system','system',$1,$1)`,
+		`INSERT INTO model (id,model_code,display_name,input_modalities,status,created_by,updated_by,created_at,updated_at)
+         VALUES (2001,'billing-model','Billing Model','["TEXT"]','ACTIVE','system','system',$1,$1)`,
 		`INSERT INTO provider (id,provider_code,provider_name,provider_type,status,created_by,updated_by,created_at,updated_at)
          VALUES (3001,'billing-provider','Billing Provider','OFFICIAL','ACTIVE','system','system',$1,$1)`,
 		`INSERT INTO provider_model (id,provider_id,model_id,upstream_model_code,priority,created_by,updated_by,created_at,updated_at)
@@ -217,8 +217,8 @@ func TestAPIKeyUsageRatingSettlementCorrectionAndLateUsage(t *testing.T) {
 		`INSERT INTO principal (id,principal_type,name,status,created_by,updated_by,created_at,updated_at)
          VALUES (1101,'MEMBER','API Alpha','ACTIVE','system','system',$1,$1),
                 (1102,'APPLICATION','API App','ACTIVE','system','system',$1,$1)`,
-		`INSERT INTO model (id,model_code,display_name,input_modalities,output_modalities,status,created_by,updated_by,created_at,updated_at)
-         VALUES (2101,'api-billing-model','API Billing Model','["TEXT"]','["TEXT"]','ACTIVE','system','system',$1,$1)`,
+		`INSERT INTO model (id,model_code,display_name,input_modalities,status,created_by,updated_by,created_at,updated_at)
+         VALUES (2101,'api-billing-model','API Billing Model','["TEXT"]','ACTIVE','system','system',$1,$1)`,
 		`INSERT INTO provider (id,provider_code,provider_name,provider_type,status,created_by,updated_by,created_at,updated_at)
          VALUES (3101,'api-billing-provider','API Billing Provider','OFFICIAL','ACTIVE','system','system',$1,$1)`,
 		`INSERT INTO provider_model (id,provider_id,model_id,upstream_model_code,priority,created_by,updated_by,created_at,updated_at)

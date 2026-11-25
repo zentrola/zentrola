@@ -57,8 +57,7 @@ func (qwenAdapter) Decode(_ mgmt.ModelDiscoverySource, data []byte, requestedPag
 				Model             string `json:"model"`
 				Name              string `json:"name"`
 				InferenceMetadata struct {
-					RequestModality  []string `json:"request_modality"`
-					ResponseModality []string `json:"response_modality"`
+					RequestModality []string `json:"request_modality"`
 				} `json:"inference_metadata"`
 			} `json:"models"`
 		} `json:"output"`
@@ -83,10 +82,9 @@ func (qwenAdapter) Decode(_ mgmt.ModelDiscoverySource, data []byte, requestedPag
 		}
 		seen[item.Model] = struct{}{}
 		models = append(models, mgmt.DiscoveredModel{
-			Code:             item.Model,
-			Name:             qwenDisplayName(item.Model, item.Name),
-			InputModalities:  qwenModalities(item.InferenceMetadata.RequestModality),
-			OutputModalities: qwenModalities(item.InferenceMetadata.ResponseModality),
+			Code:            item.Model,
+			Name:            qwenDisplayName(item.Model, item.Name),
+			InputModalities: qwenModalities(item.InferenceMetadata.RequestModality),
 		})
 	}
 	sort.Slice(models, func(i, j int) bool { return models[i].Code < models[j].Code })

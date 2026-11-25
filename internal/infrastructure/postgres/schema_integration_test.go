@@ -267,7 +267,7 @@ ORDER BY c.relname,a.attnum`, schema)
 	defer rows.Close()
 	nullable := map[string]string{
 		"provider":   "official_website,proxy_url_display,proxy_url_ciphertext,proxy_url_nonce,proxy_url_key_version,proxy_headers_ciphertext,proxy_headers_nonce,proxy_headers_key_version",
-		"model":      "publisher_provider_id",
+		"model":      "publisher_provider_id,embedding_dimensions,max_input_tokens",
 		"admin_user": "locked_until,last_login_at", "principal": "remark,monthly_token_limit", "principal_access_key": "expires_at,last_used_at,revoked_at",
 		"principal_group": "remark,monthly_token_limit", "provider_credential": "blocked_reason,blocked_at,last_error_at,last_http_status,last_error_code,subscription_type,plan_code,external_account_ref,effective_at,expires_at,quota_checked_at,quota_resets_at,credential_refreshed_at,credential_expires_at",
 		"provider_credential_quota":       "quota_name,quota_unit,limit_value,used_value,remaining_value,used_percent,window_duration_seconds,resets_at,reached_type",
@@ -416,7 +416,7 @@ func withFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool, run func
 	defer tx.Rollback(context.Background())
 	mustExec(t, ctx, tx, `INSERT INTO principal (id,principal_type,name,status,created_by,updated_by,created_at,updated_at) VALUES (10,'MEMBER','Member','ACTIVE','system','system',now(),now());
 INSERT INTO principal_group (id,group_code,group_name,status,created_by,updated_by,created_at,updated_at) VALUES (20,'first','First','ACTIVE','system','system',now(),now()),(21,'second','Second','ACTIVE','system','system',now(),now());
-INSERT INTO model (id,model_code,display_name,input_modalities,output_modalities,status,created_by,updated_by,created_at,updated_at) VALUES (30,'sonnet','Sonnet','["TEXT","IMAGE"]','["TEXT"]','ACTIVE','system','system',now(),now()),(31,'opus','Opus','["TEXT","IMAGE"]','["TEXT"]','ACTIVE','system','system',now(),now());
+INSERT INTO model (id,model_code,display_name,input_modalities,status,created_by,updated_by,created_at,updated_at) VALUES (30,'sonnet','Sonnet','["TEXT","IMAGE"]','ACTIVE','system','system',now(),now()),(31,'opus','Opus','["TEXT","IMAGE"]','ACTIVE','system','system',now(),now());
 INSERT INTO provider (id,provider_code,provider_name,provider_type,status,created_by,updated_by,created_at,updated_at) VALUES (40,'anthropic','Anthropic','OFFICIAL','ACTIVE','system','system',now(),now());
 INSERT INTO provider_endpoint(provider_id,protocol_type,base_url,created_by,updated_by,created_at,updated_at) VALUES(40,'ANTHROPIC','https://api.anthropic.com','system','system',now(),now());
 INSERT INTO provider_model (id,provider_id,model_id,upstream_model_code,priority,created_by,updated_by,created_at,updated_at) VALUES (50,40,30,'sonnet-upstream',100,'system','system',now(),now()),(51,40,31,'opus-upstream',100,'system','system',now(),now());`)

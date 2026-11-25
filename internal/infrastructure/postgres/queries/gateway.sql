@@ -6,7 +6,7 @@ AND NOT k.is_deleted AND k.status='ACTIVE' AND k.revoked_at IS NULL AND (k.expir
 AND NOT p.is_deleted AND p.status='ACTIVE' AND p.principal_type IN ('MEMBER','APPLICATION'));
 
 -- name: GatewayModel :one
-SELECT id,model_code,display_name,status FROM model WHERE model_code=$1 AND NOT is_deleted;
+SELECT id,model_code,display_name,status,model_type FROM model WHERE model_code=$1 AND NOT is_deleted;
 
 -- name: GatewayTokenQuotaConfiguration :one
 SELECT p.monthly_token_limit,
@@ -130,7 +130,7 @@ SELECT DISTINCT ON (m.model_code) m.model_code,m.created_at,p.provider_code FROM
 JOIN provider_model pm ON pm.model_id=m.id AND NOT pm.is_deleted
 JOIN provider p ON p.id=pm.provider_id AND NOT p.is_deleted AND p.status='ACTIVE'
 JOIN provider_endpoint pe ON pe.provider_id=p.id AND pe.protocol_type IN ('OPENAI','ANTHROPIC')
-WHERE NOT m.is_deleted AND m.status='ACTIVE'
+WHERE NOT m.is_deleted AND m.status='ACTIVE' AND m.model_type='CHAT'
 AND EXISTS(SELECT 1 FROM provider_credential r WHERE r.provider_id=p.id AND NOT r.is_deleted AND r.is_enabled AND r.runtime_status='HEALTHY'
     AND (r.effective_at IS NULL OR r.effective_at<=now()) AND (r.expires_at IS NULL OR r.expires_at>now())
     AND (r.auth_type='API_KEY' OR r.quota_status IN ('AVAILABLE','NEAR_LIMIT')
@@ -143,7 +143,7 @@ ORDER BY m.model_code,pm.priority,p.id,CASE pe.protocol_type WHEN 'OPENAI' THEN 
 
 -- name: AnthropicModels :many
 SELECT m.model_code,m.display_name,m.created_at FROM model m
-WHERE NOT m.is_deleted AND m.status='ACTIVE'
+WHERE NOT m.is_deleted AND m.status='ACTIVE' AND m.model_type='CHAT'
 AND EXISTS(
     SELECT 1 FROM provider_model pm
     JOIN provider p ON p.id=pm.provider_id AND NOT p.is_deleted AND p.status='ACTIVE'

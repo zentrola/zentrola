@@ -250,7 +250,7 @@ func TestDiscoverQwenModelsAcrossWorkspaceCatalogPages(t *testing.T) {
 	if !result.OK || result.Code != "OK" || requestCount != 2 || len(models) != 3 ||
 		models[0].Code != "qwen-audio-turbo" || !slices.Equal(models[0].InputModalities, []string{"AUDIO", "TEXT"}) ||
 		models[1].Code != "qwen-image-max" || !slices.Equal(models[1].InputModalities, []string{"TEXT", "IMAGE"}) ||
-		!slices.Equal(models[1].OutputModalities, []string{"IMAGE"}) || models[2].Code != "qwen3-max" {
+		models[2].Code != "qwen3-max" {
 		t.Fatalf("unexpected discovery: %+v %+v", models, result)
 	}
 	output := logs.String()

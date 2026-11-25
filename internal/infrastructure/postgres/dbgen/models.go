@@ -116,10 +116,8 @@ type Model struct {
 	DisplayName string
 	// 模型发布厂商对应的服务商 ID；手工创建且尚未由官方目录同步时为空
 	PublisherProviderID *int64
-	// 输入类型 JSON 数组：TEXT、IMAGE、AUDIO、VIDEO，非空且无重复
+	// 输入类型 JSON 数组：TEXT、IMAGE、AUDIO、VIDEO，非空且无重复；默认 ["TEXT"]；用于筛选多模态模型
 	InputModalities []byte
-	// 输出类型 JSON 数组：TEXT、IMAGE、AUDIO、VIDEO，非空且无重复
-	OutputModalities []byte
 	// 模型用途、限制等备注，空字符串表示未填写
 	Remark string
 	// 创建者引用：system、admin:<id> 或 principal:<id>
@@ -130,6 +128,14 @@ type Model struct {
 	CreatedAt pgtype.Timestamptz
 	// 更新时间，UTC
 	UpdatedAt pgtype.Timestamptz
+	// 模型用途：CHAT=对话；EMBEDDING=向量化；RERANK=重排序；存量模型回填为 CHAT
+	ModelType string
+	// 向量模型默认输出维度；非向量模型为空
+	EmbeddingDimensions *int32
+	// 向量模型是否支持通过 dimensions 参数指定输出维度；非向量模型固定为 FALSE
+	SupportsCustomDimensions bool
+	// 单次输入最大 token 数；为空表示未知；知识库切块上限不得超过该值
+	MaxInputTokens *int32
 }
 
 // 与 Usage 写入事务同步维护的主体及 Group 每月 Token 累计量

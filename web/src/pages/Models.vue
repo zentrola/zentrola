@@ -3,7 +3,13 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { all, api, errorText } from '../api'
 import { useCollection, useAction, useListSearch } from '../composables'
 import { t } from '../i18n'
-import { fillModelForm, modelFormError, type ModelForm } from '../modelForm'
+import {
+  fillModelForm,
+  modelFormError,
+  modelPayload,
+  modelSpecTags,
+  type ModelForm,
+} from '../modelForm'
 import { showErrorToast } from '../toast'
 import type { Model, Provider } from '../types'
 import Icon from '../components/Icon.vue'
@@ -40,8 +46,11 @@ const form = reactive<ModelForm>({
   name: '',
   code: '',
   publisherProviderId: '',
+  modelType: 'CHAT',
   inputModalities: [],
-  outputModalities: [],
+  embeddingDimensions: '',
+  supportsCustomDimensions: false,
+  maxInputTokens: '',
   remark: '',
 })
 function openEdit(model: Model | null = null) {
@@ -60,7 +69,7 @@ function save() {
     await api(
       editTarget.value ? `/models/${editTarget.value.id}` : '/models',
       editTarget.value ? 'PUT' : 'POST',
-      { ...form, publisherProviderId: form.publisherProviderId || null },
+      modelPayload(form),
     )
     editing.value = false
     await load()
@@ -80,7 +89,7 @@ const {
 } = useListSearch(
   items,
   (model) =>
-    `${model.name} ${model.code} ${model.id} ${model.publisherProviderName ?? ''} ${model.remark ?? ''} ${[...(model.inputModalities ?? []), ...(model.outputModalities ?? [])].map((value) => t(`models.${value}`)).join(' ')}`,
+    `${model.name} ${model.code} ${model.id} ${model.publisherProviderName ?? ''} ${model.remark ?? ''} ${t(`models.${model.modelType}`)} ${modelSpecTags(model).join(' ')}`,
   () => '/models',
   loading,
 )

@@ -44,25 +44,28 @@ func TestModelProviderPrioritiesValidateSnapshotAndAudit(t *testing.T) {
 }
 
 func TestModelInputValidation(t *testing.T) {
-	valid := ModelInput{Code: "official-model-v1", Name: "官方模型", InputModalities: []string{"TEXT", "IMAGE"}, OutputModalities: []string{"TEXT"}}
+	valid := ModelInput{Code: "official-model-v1", Name: "官方模型", Type: "CHAT", InputModalities: []string{"TEXT", "IMAGE"}}
 	if !validModelInput(valid) {
 		t.Fatal("valid model rejected")
 	}
 	for _, values := range [][]string{nil, {}, {"TEXT", "TEXT"}, {"text"}, {"UNKNOWN"}, {"TEXT", ""}} {
-		for _, input := range []bool{true, false} {
-			model := valid
-			if input {
-				model.InputModalities = values
-			} else {
-				model.OutputModalities = values
-			}
-			if validModelInput(model) {
-				t.Errorf("invalid modalities accepted: %v", values)
-			}
+		model := valid
+		model.InputModalities = values
+		if validModelInput(model) {
+			t.Errorf("invalid modalities accepted: %v", values)
 		}
 	}
 	for _, mutate := range []func(*ModelInput){
 		func(m *ModelInput) { m.Code = " " },
+		func(m *ModelInput) { m.Type = "" },
+		func(m *ModelInput) { m.Type = "IMAGE" },
+		func(m *ModelInput) { m.Type = "EMBEDDING" },
+		func(m *ModelInput) { m.EmbeddingDimensions = int32Ref(1024) },
+		func(m *ModelInput) { m.SupportsCustomDimensions = true },
+		func(m *ModelInput) { m.MaxInputTokens = int32Ref(0) },
+		func(m *ModelInput) {
+			m.Type, m.MaxInputTokens = "EMBEDDING", int32Ref(8192)
+		},
 		func(m *ModelInput) { m.Name = strings.Repeat("中", 43) },
 		func(m *ModelInput) { m.Remark = strings.Repeat("中", 667) },
 		func(m *ModelInput) { m.Remark = "\x00" },
@@ -146,7 +149,7 @@ func TestModelCRUDUsesNarrowStoreAndInjectedClock(t *testing.T) {
 	}
 	input := ModelInput{
 		Code: " model-v2 ", Name: " 新模型 ", PublisherProviderID: &publisherID,
-		InputModalities: []string{" TEXT "}, OutputModalities: []string{" TEXT "},
+		InputModalities: []string{" TEXT "},
 	}
 	created, err := service.CreateModel(context.Background(), admin.Identity{ID: 1}, input, appsec.RequestMeta{})
 	if err != nil {
@@ -171,15 +174,34 @@ func TestModelCRUDUsesNarrowStoreAndInjectedClock(t *testing.T) {
 
 func TestModelInputNormalization(t *testing.T) {
 	input := ModelInput{
-		Code:             "  official-model-v1  ",
-		Name:             "  官方模型  ",
-		InputModalities:  []string{" TEXT ", " IMAGE "},
-		OutputModalities: []string{" TEXT "},
-		Remark:           "  备注  ",
+		Code:            "  official-model-v1  ",
+		Name:            "  官方模型  ",
+		Type:            " EMBEDDING ",
+		InputModalities: []string{" TEXT ", " IMAGE "},
+		Remark:          "  备注  ",
+		// 向量规格不做裁剪，原样校验。
+		EmbeddingDimensions: int32Ref(1024), MaxInputTokens: int32Ref(8192),
 	}
 	input.Normalize()
 	if !input.Valid() || input.Code != "official-model-v1" || input.Name != "官方模型" || input.Remark != "备注" ||
-		input.InputModalities[0] != "TEXT" || input.InputModalities[1] != "IMAGE" {
+		input.Type != "EMBEDDING" || input.InputModalities[0] != "TEXT" || input.InputModalities[1] != "IMAGE" {
 		t.Fatalf("unexpected normalized model input: %+v", input)
 	}
+	defaults := ModelInput{Code: "default-model", Name: "默认模型"}
+	defaults.Normalize()
+	if !defaults.Valid() || defaults.Type != "CHAT" || len(defaults.InputModalities) != 1 || defaults.InputModalities[0] != "TEXT" {
+		t.Fatalf("unexpected model input defaults: %+v", defaults)
+	}
 }
+
+func TestApplyModelInputCopiesSpec(t *testing.T) {
+	input := ModelInput{Code: "embed", Name: "向量", Type: "EMBEDDING", InputModalities: []string{"TEXT"},
+		EmbeddingDimensions: int32Ref(1024), SupportsCustomDimensions: true, MaxInputTokens: int32Ref(8192)}
+	model := applyModelInput(Model{}, input)
+	*input.EmbeddingDimensions, *input.MaxInputTokens = 1, 1
+	if model.Type != "EMBEDDING" || *model.EmbeddingDimensions != 1024 || !model.SupportsCustomDimensions || *model.MaxInputTokens != 8192 {
+		t.Fatalf("model spec was not copied: %+v", model)
+	}
+}
+
+func int32Ref(value int32) *int32 { return &value }

@@ -263,7 +263,7 @@ func TestSyncResourceModelsCreatesMissingEntriesAndKeepsExistingNames(t *testing
 		provider: Provider{ID: 20, Code: catalog.DeepSeekOfficialCode, Name: "Official", Endpoints: []ProviderEndpoint{{ProtocolType: "OPENAI", BaseURL: "https://api.example.com/v1"}}},
 		models: []Model{{
 			ID: 30, Code: "existing", Name: "管理员名称", Status: "ACTIVE",
-			InputModalities: []string{"TEXT", "IMAGE"}, OutputModalities: []string{"TEXT"}, Remark: "保留说明",
+			Type: "CHAT", InputModalities: []string{"TEXT", "IMAGE"}, Remark: "保留说明",
 		}},
 		mappings: []ProviderMapping{{ID: 40, ProviderID: 20, ModelID: 30, UpstreamModelCode: "custom-existing", Priority: 7}},
 	}
@@ -290,7 +290,7 @@ func TestSyncResourceModelsCreatesMissingEntriesAndKeepsExistingNames(t *testing
 		discoverer.source.Endpoints[0] != state.provider.Endpoints[0] {
 		t.Fatalf("discovery source = %+v, want provider code and endpoints from %+v", discoverer.source, state.provider)
 	}
-	if len(state.models) != 3 || state.models[0].Name != "管理员名称" || state.models[0].Status != "ACTIVE" || state.models[0].Remark != "保留说明" || len(state.models[0].InputModalities) != 2 || len(state.models[0].OutputModalities) != 1 || state.models[1].Name != "New Model" || state.models[1].Status != "ACTIVE" || state.models[2].Name != "Deepseek v4 flash vision exp" || state.models[2].Status != "ACTIVE" {
+	if len(state.models) != 3 || state.models[0].Name != "管理员名称" || state.models[0].Status != "ACTIVE" || state.models[0].Remark != "保留说明" || len(state.models[0].InputModalities) != 2 || state.models[1].Type != "CHAT" || state.models[1].Name != "New Model" || state.models[1].Status != "ACTIVE" || state.models[2].Name != "Deepseek v4 flash vision exp" || state.models[2].Status != "ACTIVE" {
 		t.Fatalf("existing model metadata was not selectively updated or synchronized models were not enabled: %+v", state.models)
 	}
 	for _, model := range state.models {
@@ -413,12 +413,51 @@ func TestSyncProviderModelsRejectsProviderWithoutCatalogAdapter(t *testing.T) {
 	}
 }
 
+func TestSyncProviderModelsGuessesModelTypes(t *testing.T) {
+	state := &syncState{
+		resource: ResourceRecord{Resource: Resource{ID: 10, ProviderID: 20, Name: "Official key", IsEnabled: true, AuthType: AuthTypeAPIKey, UpdatedAt: time.Now().UTC()}},
+		provider: Provider{ID: 20, Code: catalog.DeepSeekOfficialCode, Name: "Official", Endpoints: []ProviderEndpoint{{ProtocolType: "OPENAI", BaseURL: "https://api.example.com/v1"}}},
+	}
+	discoverer := &syncDiscoverer{
+		models: []DiscoveredModel{
+			{Code: "text-embedding-3-small", InputModalities: []string{"TEXT", "IMAGE"}},
+			{Code: "gte-rerank-v2"},
+			{Code: "unknown-embedding-model"},
+			{Code: "chat-model", InputModalities: []string{"TEXT", "IMAGE"}},
+		},
+		result: ConnectionResult{OK: true, Code: "OK", HTTPStatus: 200},
+	}
+	service := New(syncStore{state}, &syncIDs{next: 100}, syncCipher{}, nil, WithModelDiscoverer(discoverer))
+	result, err := service.SyncProviderModels(context.Background(), admin.Identity{ID: 1}, 20, appsec.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Discovered != 4 || result.Created != 3 || result.Mapped != 3 || len(state.models) != 3 {
+		t.Fatalf("unknown embedding model must be skipped: result=%+v models=%+v", result, state.models)
+	}
+	byCode := map[string]Model{}
+	for _, model := range state.models {
+		byCode[model.Code] = model
+	}
+	embedding := byCode["text-embedding-3-small"]
+	if embedding.Type != "EMBEDDING" || embedding.EmbeddingDimensions == nil || *embedding.EmbeddingDimensions != 1536 ||
+		!embedding.SupportsCustomDimensions || embedding.MaxInputTokens == nil || len(embedding.InputModalities) != 1 {
+		t.Fatalf("embedding spec was not guessed: %+v", embedding)
+	}
+	if rerank := byCode["gte-rerank-v2"]; rerank.Type != "RERANK" || rerank.EmbeddingDimensions != nil {
+		t.Fatalf("rerank type was not guessed: %+v", rerank)
+	}
+	if chat := byCode["chat-model"]; chat.Type != "CHAT" || len(chat.InputModalities) != 2 {
+		t.Fatalf("chat model metadata incorrect: %+v", chat)
+	}
+}
+
 func TestSyncResourceModelsBackfillsPublisherWhenOfficialNameIsUnchanged(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	state := &syncState{
 		resource: ResourceRecord{Resource: Resource{ID: 10, ProviderID: 20, Name: "Official key", UpdatedAt: now}},
 		provider: Provider{ID: 20, Code: catalog.DeepSeekOfficialCode, Name: "DeepSeek"},
-		models:   []Model{{ID: 30, Code: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", Status: "DISABLED", InputModalities: []string{"TEXT"}, OutputModalities: []string{"TEXT"}}},
+		models:   []Model{{ID: 30, Code: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", Status: "DISABLED", Type: "CHAT", InputModalities: []string{"TEXT"}}},
 		mappings: []ProviderMapping{{ID: 40, ProviderID: 20, ModelID: 30, UpstreamModelCode: "deepseek-v4-pro", Priority: 100}},
 	}
 	discoverer := &syncDiscoverer{

@@ -18,12 +18,39 @@ import (
 func TestModelModalitiesDatabaseConstraints(t *testing.T) {
 	ctx, pool, _ := integrationDatabase(t)
 	withFixture(t, ctx, pool, func(tx pgx.Tx) {
-		for _, column := range []string{"input_modalities", "output_modalities"} {
-			for _, invalid := range []string{`[]`, `null`, `{}`, `"TEXT"`, `["TEXT","TEXT"]`, `["UNKNOWN"]`, `[null]`, `["TEXT",null]`, `[1]`, `[["TEXT"]]`, `["TEXT",["IMAGE"]]`} {
-				mustReject(t, ctx, tx, "23514", "UPDATE model SET "+column+"=$1::jsonb WHERE id=30", invalid)
-			}
-			mustReject(t, ctx, tx, "23502", "UPDATE model SET "+column+"=NULL WHERE id=30")
-			mustExec(t, ctx, tx, "UPDATE model SET "+column+"='[\"TEXT\",\"IMAGE\",\"AUDIO\",\"VIDEO\"]'::jsonb WHERE id=30")
+		for _, invalid := range []string{`[]`, `null`, `{}`, `"TEXT"`, `["TEXT","TEXT"]`, `["UNKNOWN"]`, `[null]`, `["TEXT",null]`, `[1]`, `[["TEXT"]]`, `["TEXT",["IMAGE"]]`} {
+			mustReject(t, ctx, tx, "23514", "UPDATE model SET input_modalities=$1::jsonb WHERE id=30", invalid)
+		}
+		mustReject(t, ctx, tx, "23502", "UPDATE model SET input_modalities=NULL WHERE id=30")
+		mustExec(t, ctx, tx, "UPDATE model SET input_modalities='[\"TEXT\",\"IMAGE\",\"AUDIO\",\"VIDEO\"]'::jsonb WHERE id=30")
+	})
+}
+
+func TestModelTypeDatabaseConstraints(t *testing.T) {
+	ctx, pool, _ := integrationDatabase(t)
+	withFixture(t, ctx, pool, func(tx pgx.Tx) {
+		var modelType string
+		var defaultInput bool
+		if err := tx.QueryRow(ctx, `SELECT model_type, input_modalities='["TEXT"]'::jsonb FROM model WHERE id=30`).Scan(&modelType, &defaultInput); err != nil || modelType != "CHAT" {
+			t.Fatal("existing model was not backfilled as CHAT", modelType, err)
+		}
+		for _, invalid := range []string{
+			"UPDATE model SET model_type='IMAGE' WHERE id=30",
+			"UPDATE model SET model_type='EMBEDDING' WHERE id=30",
+			"UPDATE model SET embedding_dimensions=1024 WHERE id=30",
+			"UPDATE model SET supports_custom_dimensions=true WHERE id=30",
+			"UPDATE model SET model_type='EMBEDDING',embedding_dimensions=0 WHERE id=30",
+			"UPDATE model SET model_type='EMBEDDING',embedding_dimensions=4001 WHERE id=30",
+			"UPDATE model SET max_input_tokens=0 WHERE id=30",
+		} {
+			mustReject(t, ctx, tx, "23514", invalid)
+		}
+		mustExec(t, ctx, tx, "UPDATE model SET model_type='EMBEDDING',embedding_dimensions=1024,supports_custom_dimensions=true,max_input_tokens=8192 WHERE id=30")
+		mustExec(t, ctx, tx, "UPDATE model SET model_type='RERANK',embedding_dimensions=NULL,supports_custom_dimensions=false,max_input_tokens=NULL WHERE id=30")
+		mustExec(t, ctx, tx, `INSERT INTO model (id,model_code,display_name,status,created_by,updated_by,created_at,updated_at)
+VALUES (39,'default-model','Default Model','ACTIVE','system','system',now(),now())`)
+		if err := tx.QueryRow(ctx, `SELECT model_type='CHAT' AND input_modalities='["TEXT"]'::jsonb FROM model WHERE id=39`).Scan(&defaultInput); err != nil || !defaultInput {
+			t.Fatal("model type or input modality default incorrect", err)
 		}
 	})
 }
@@ -61,7 +88,7 @@ VALUES(1,'claude-sonnet','自定义显示名','CHAT','DISABLED','system','system
 		t.Fatal(err)
 	}
 	var preserved bool
-	if err := pool.QueryRow(ctx, `SELECT model_code='claude-sonnet' AND display_name='自定义显示名' AND status='DISABLED' AND input_modalities='["TEXT","IMAGE"]'::jsonb AND output_modalities='["TEXT"]'::jsonb AND remark='' FROM model WHERE id=1`).Scan(&preserved); err != nil || !preserved {
+	if err := pool.QueryRow(ctx, `SELECT model_code='claude-sonnet' AND display_name='自定义显示名' AND status='DISABLED' AND input_modalities='["TEXT","IMAGE"]'::jsonb AND model_type='CHAT' AND remark='' FROM model WHERE id=1`).Scan(&preserved); err != nil || !preserved {
 		t.Fatal("legacy identity/status or backfill incorrect", err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT input_modalities='["TEXT"]'::jsonb FROM model WHERE id=2`).Scan(&preserved); err != nil || !preserved {
@@ -156,5 +183,50 @@ VALUES ($1,$2,$3,'Upgrade Resource',$4,$5,1,'ACTIVE','system','system',now(),now
 	}
 	if _, err := provider.DownTo(ctx, 27); err == nil || !strings.Contains(err.Error(), "Cannot roll back after v2 provider credentials") {
 		t.Fatal("unsafe credential downgrade was allowed", err)
+	}
+}
+
+func TestModelTypeMigrationRoundTrip(t *testing.T) {
+	ctx, pool, _ := isolatedDatabase(t)
+	db := stdlib.OpenDBFromPool(pool)
+	defer db.Close()
+	source, _ := fs.Sub(migrations, "migrations")
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, source, goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 65); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO model (id,model_code,display_name,input_modalities,output_modalities,status,created_by,updated_by,created_at,updated_at)
+VALUES (1,'legacy-chat','Legacy Chat','["TEXT","IMAGE"]','["TEXT"]','ACTIVE','system','system',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 66); err != nil {
+		t.Fatal(err)
+	}
+	var backfilled bool
+	if err := pool.QueryRow(ctx, `SELECT model_type='CHAT' AND embedding_dimensions IS NULL AND NOT supports_custom_dimensions AND max_input_tokens IS NULL AND input_modalities='["TEXT","IMAGE"]'::jsonb FROM model WHERE id=1`).Scan(&backfilled); err != nil || !backfilled {
+		t.Fatal("existing model was not backfilled as CHAT", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO model (id,model_code,display_name,model_type,embedding_dimensions,max_input_tokens,status,created_by,updated_by,created_at,updated_at)
+VALUES (2,'embedding','Embedding','EMBEDDING',1024,8192,'ACTIVE','system','system',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 65); err == nil || !strings.Contains(err.Error(), "Cannot remove model type") {
+		t.Fatal("down migration dropped embedding models", err)
+	}
+	if _, err := pool.Exec(ctx, "DELETE FROM model WHERE id=2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 65); err != nil {
+		t.Fatal(err)
+	}
+	var restored bool
+	if err := pool.QueryRow(ctx, `SELECT output_modalities='["TEXT"]'::jsonb FROM model WHERE id=1`).Scan(&restored); err != nil || !restored {
+		t.Fatal("down migration did not restore output modalities", err)
+	}
+	if _, err := provider.UpTo(ctx, 66); err != nil {
+		t.Fatal("repeated migration failed", err)
 	}
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { modalities, type ModelForm } from '../../modelForm'
+import { maxEmbeddingDimensions, modalities, modelTypes, type ModelForm } from '../../modelForm'
 import type { Model, Provider } from '../../types'
 import Modal from '../Modal.vue'
 
@@ -69,41 +69,80 @@ const emit = defineEmits<{ close: []; submit: [] }>()
         </div>
       </div>
       <div class="model-form-row">
+        <label class="model-form-label required-label" for="model-type-input">{{
+          t('models.type')
+        }}</label>
+        <div class="model-form-control">
+          <select id="model-type-input" v-model="form.modelType" :disabled="busy">
+            <option v-for="value in modelTypes" :key="value" :value="value">
+              {{ t(`models.${value}`) }}
+            </option>
+          </select>
+          <small class="model-field-hint">{{ t('models.typeHint') }}</small>
+        </div>
+      </div>
+      <div v-if="form.modelType === 'CHAT'" class="model-form-row">
         <div id="model-input-title" class="model-form-label required-label">
           {{ t('models.input') }}
         </div>
-        <div
-          class="model-form-control modality-options"
-          role="group"
-          aria-labelledby="model-input-title"
-        >
-          <label v-for="value in modalities" :key="value"
-            ><input
-              v-model="form.inputModalities"
-              type="checkbox"
-              :value="value"
-              :disabled="busy"
-            />{{ t(`models.${value}`) }}</label
-          >
+        <div class="model-form-control">
+          <div class="modality-options" role="group" aria-labelledby="model-input-title">
+            <label v-for="value in modalities" :key="value"
+              ><input
+                v-model="form.inputModalities"
+                type="checkbox"
+                :value="value"
+                :disabled="busy"
+              />{{ t(`models.${value}`) }}</label
+            >
+          </div>
+          <small class="model-field-hint">{{ t('models.inputHint') }}</small>
         </div>
       </div>
-      <div class="model-form-row">
-        <div id="model-output-title" class="model-form-label required-label">
-          {{ t('models.output') }}
-        </div>
-        <div
-          class="model-form-control modality-options"
-          role="group"
-          aria-labelledby="model-output-title"
-        >
-          <label v-for="value in modalities" :key="value"
-            ><input
-              v-model="form.outputModalities"
-              type="checkbox"
-              :value="value"
+      <template v-if="form.modelType === 'EMBEDDING'">
+        <div class="model-form-row">
+          <label class="model-form-label required-label" for="model-dimensions-input">{{
+            t('models.dimensions')
+          }}</label>
+          <div class="model-form-control">
+            <input
+              id="model-dimensions-input"
+              v-model="form.embeddingDimensions"
+              inputmode="numeric"
+              :placeholder="`1-${maxEmbeddingDimensions}`"
+              required
               :disabled="busy"
-            />{{ t(`models.${value}`) }}</label
-          >
+            />
+            <small class="model-field-hint">{{ t('models.dimensionsHint') }}</small>
+          </div>
+        </div>
+        <div class="model-form-row">
+          <div class="model-form-label">{{ t('models.customDimensions') }}</div>
+          <div class="model-form-control modality-options">
+            <label
+              ><input v-model="form.supportsCustomDimensions" type="checkbox" :disabled="busy" />{{
+                t('models.customDimensionsHint')
+              }}</label
+            >
+          </div>
+        </div>
+      </template>
+      <div class="model-form-row">
+        <label
+          class="model-form-label"
+          :class="{ 'required-label': form.modelType === 'EMBEDDING' }"
+          for="model-max-input-input"
+          >{{ t('models.maxInputTokens') }}</label
+        >
+        <div class="model-form-control">
+          <input
+            id="model-max-input-input"
+            v-model="form.maxInputTokens"
+            inputmode="numeric"
+            :required="form.modelType === 'EMBEDDING'"
+            :disabled="busy"
+          />
+          <small class="model-field-hint">{{ t('models.maxInputTokensHint') }}</small>
         </div>
       </div>
       <div class="model-form-row">

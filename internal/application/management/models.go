@@ -72,11 +72,22 @@ func (input *ModelInput) Normalize() {
 	input.Code = strings.TrimSpace(input.Code)
 	input.Name = strings.TrimSpace(input.Name)
 	input.Remark = strings.TrimSpace(input.Remark)
+	input.Type = strings.TrimSpace(input.Type)
+	if input.Type == "" {
+		input.Type = catalog.ModelTypeChat
+	}
 	for index := range input.InputModalities {
 		input.InputModalities[index] = strings.TrimSpace(input.InputModalities[index])
 	}
-	for index := range input.OutputModalities {
-		input.OutputModalities[index] = strings.TrimSpace(input.OutputModalities[index])
+	if len(input.InputModalities) == 0 {
+		input.InputModalities = []string{"TEXT"}
+	}
+}
+
+func (input ModelInput) spec() catalog.ModelSpec {
+	return catalog.ModelSpec{
+		Type: input.Type, EmbeddingDimensions: input.EmbeddingDimensions,
+		SupportsCustomDimensions: input.SupportsCustomDimensions, MaxInputTokens: input.MaxInputTokens,
 	}
 }
 
@@ -86,18 +97,29 @@ func validModelInput(input ModelInput) bool {
 	return validText(input.Code, 128) && validText(input.Name, 128) &&
 		(input.PublisherProviderID == nil || *input.PublisherProviderID > 0) &&
 		validRemark(input.Remark) &&
-		catalog.ValidModalities(input.InputModalities) && catalog.ValidModalities(input.OutputModalities)
+		catalog.ValidModalities(input.InputModalities) && input.spec().Valid()
 }
 
 func applyModelInput(m Model, input ModelInput) Model {
 	m.Code, m.Name, m.Remark = input.Code, input.Name, input.Remark
-	m.InputModalities, m.OutputModalities = slices.Clone(input.InputModalities), slices.Clone(input.OutputModalities)
+	m.Type, m.InputModalities = input.Type, slices.Clone(input.InputModalities)
+	m.EmbeddingDimensions = cloneInt32(input.EmbeddingDimensions)
+	m.SupportsCustomDimensions = input.SupportsCustomDimensions
+	m.MaxInputTokens = cloneInt32(input.MaxInputTokens)
 	m.PublisherProviderID, m.PublisherProviderName = nil, nil
 	if input.PublisherProviderID != nil {
 		publisherID := *input.PublisherProviderID
 		m.PublisherProviderID = &publisherID
 	}
 	return m
+}
+
+func cloneInt32(value *int32) *int32 {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	return &copied
 }
 
 func hydrateModelPublisher(ctx context.Context, w ProviderLookup, model *Model) error {

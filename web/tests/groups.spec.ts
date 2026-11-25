@@ -66,7 +66,7 @@ test.describe('用户分组', () => {
     const createModelRow = createDialog
       .locator('.group-model-catalog-row')
       .filter({ hasText: 'DeepSeek V4 Flash' })
-    await expect(createModelRow.locator('.modality-tag')).toHaveText(['输入：文本', '输出：文本'])
+    await expect(createModelRow.locator('.modality-tag')).toHaveText(['输入：文本'])
     await createDialog.getByLabel('名称', { exact: true }).fill('必填校验分组')
     await createDialog.getByRole('button', { name: '创建', exact: true }).click()
     await expect(page.locator('.toast')).toContainText('必须选择至少一个访问模型')
@@ -77,10 +77,7 @@ test.describe('用户分组', () => {
     const multimodalRow = modal(page)
       .locator('.group-model-catalog-row')
       .filter({ hasText: 'Claude Sonnet' })
-    await expect(multimodalRow.locator('.modality-tag')).toHaveText([
-      '输入：文本 / 图片',
-      '输出：文本',
-    ])
+    await expect(multimodalRow.locator('.modality-tag')).toHaveText(['输入：文本 / 图片'])
     await modal(page).getByRole('button', { name: '关闭', exact: true }).click()
     state.models[1].status = 'DISABLED'
     await page.getByRole('button', { name: '编辑', exact: true }).click()
