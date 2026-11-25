@@ -35,8 +35,12 @@ export interface Model {
   code: string
   name: string
   status: string
+  modelType: ModelType
   inputModalities: Modality[]
-  outputModalities: Modality[]
+  // 向量规格仅向量模型有值。
+  embeddingDimensions: number | null
+  supportsCustomDimensions: boolean
+  maxInputTokens: number | null
   remark: string
   publisherProviderId: string | null
   publisherProviderName: string | null
@@ -44,6 +48,7 @@ export interface Model {
   updatedAt: string
 }
 export type Modality = 'TEXT' | 'IMAGE' | 'AUDIO' | 'VIDEO'
+export type ModelType = 'CHAT' | 'EMBEDDING' | 'RERANK'
 export interface Provider {
   id: string
   code: string

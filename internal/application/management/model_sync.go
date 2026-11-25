@@ -208,14 +208,25 @@ func (s *ProviderService) persistDiscoveredModels(ctx context.Context, actor adm
 				name = modelDisplayName(candidate.Code)
 			}
 			if !exists {
+				// 类型按编码推测；推测为向量模型但规格未知时跳过，避免凭空填写维度，
+				// 也避免把它当成对话模型出现在 /v1/models 中。由管理员手工创建。
+				spec, known := catalog.GuessModelSpec(candidate.Code)
+				if !known {
+					continue
+				}
 				modelID, err := s.next(ctx)
 				if err != nil {
 					return err
 				}
-				inputModalities, outputModalities := discoveredModalities(candidate)
+				inputModalities := discoveredModalities(candidate)
+				if spec.Type != catalog.ModelTypeChat {
+					inputModalities = []string{"TEXT"}
+				}
 				model = Model{
 					ID: modelID, Code: candidate.Code, Name: name, Status: "ACTIVE",
-					InputModalities: inputModalities, OutputModalities: outputModalities,
+					Type: spec.Type, InputModalities: inputModalities,
+					EmbeddingDimensions: spec.EmbeddingDimensions, SupportsCustomDimensions: spec.SupportsCustomDimensions,
+					MaxInputTokens:      spec.MaxInputTokens,
 					PublisherProviderID: &publisherProviderID, PublisherProviderName: &publisherProviderName,
 					CreatedAt: now, UpdatedAt: now,
 				}
@@ -240,6 +251,12 @@ func (s *ProviderService) persistDiscoveredModels(ctx context.Context, actor adm
 				continue
 			}
 			if _, exists := mappedModels[model.ID]; exists {
+				continue
+			}
+			// 向量模型已由其他服务商提供时不自动追加映射，保持单一服务商。
+			if elsewhere, err := embeddingMappedElsewhere(ctx, writer, model, provider.ID); err != nil {
+				return err
+			} else if elsewhere {
 				continue
 			}
 			mappingID, err := s.next(ctx)
@@ -268,11 +285,11 @@ func (s *ProviderService) persistDiscoveredModels(ctx context.Context, actor adm
 	return result, err
 }
 
-func discoveredModalities(model DiscoveredModel) ([]string, []string) {
-	if catalog.ValidModalities(model.InputModalities) && catalog.ValidModalities(model.OutputModalities) {
-		return slices.Clone(model.InputModalities), slices.Clone(model.OutputModalities)
+func discoveredModalities(model DiscoveredModel) []string {
+	if catalog.ValidModalities(model.InputModalities) {
+		return slices.Clone(model.InputModalities)
 	}
-	return []string{"TEXT"}, []string{"TEXT"}
+	return []string{"TEXT"}
 }
 
 func modelDisplayName(code string) string {

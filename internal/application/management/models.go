@@ -72,11 +72,22 @@ func (input *ModelInput) Normalize() {
 	input.Code = strings.TrimSpace(input.Code)
 	input.Name = strings.TrimSpace(input.Name)
 	input.Remark = strings.TrimSpace(input.Remark)
+	input.Type = strings.TrimSpace(input.Type)
+	if input.Type == "" {
+		input.Type = catalog.ModelTypeChat
+	}
 	for index := range input.InputModalities {
 		input.InputModalities[index] = strings.TrimSpace(input.InputModalities[index])
 	}
-	for index := range input.OutputModalities {
-		input.OutputModalities[index] = strings.TrimSpace(input.OutputModalities[index])
+	if len(input.InputModalities) == 0 {
+		input.InputModalities = []string{"TEXT"}
+	}
+}
+
+func (input ModelInput) spec() catalog.ModelSpec {
+	return catalog.ModelSpec{
+		Type: input.Type, EmbeddingDimensions: input.EmbeddingDimensions,
+		SupportsCustomDimensions: input.SupportsCustomDimensions, MaxInputTokens: input.MaxInputTokens,
 	}
 }
 
@@ -86,18 +97,51 @@ func validModelInput(input ModelInput) bool {
 	return validText(input.Code, 128) && validText(input.Name, 128) &&
 		(input.PublisherProviderID == nil || *input.PublisherProviderID > 0) &&
 		validRemark(input.Remark) &&
-		catalog.ValidModalities(input.InputModalities) && catalog.ValidModalities(input.OutputModalities)
+		catalog.ValidModalities(input.InputModalities) && input.spec().Valid()
 }
 
 func applyModelInput(m Model, input ModelInput) Model {
 	m.Code, m.Name, m.Remark = input.Code, input.Name, input.Remark
-	m.InputModalities, m.OutputModalities = slices.Clone(input.InputModalities), slices.Clone(input.OutputModalities)
+	m.Type, m.InputModalities = input.Type, slices.Clone(input.InputModalities)
+	m.EmbeddingDimensions = cloneInt32(input.EmbeddingDimensions)
+	m.SupportsCustomDimensions = input.SupportsCustomDimensions
+	m.MaxInputTokens = cloneInt32(input.MaxInputTokens)
 	m.PublisherProviderID, m.PublisherProviderName = nil, nil
 	if input.PublisherProviderID != nil {
 		publisherID := *input.PublisherProviderID
 		m.PublisherProviderID = &publisherID
 	}
 	return m
+}
+
+type modelMappingLister interface {
+	ModelProviderMappings(context.Context, int64) ([]ModelProviderMapping, error)
+}
+
+// embeddingMappedElsewhere 判断向量模型是否已由 providerID 以外的服务商提供。
+// 管理写入在同一把事务锁下串行执行，这里的先查后写不会与并发写入交错。
+func embeddingMappedElsewhere(ctx context.Context, r modelMappingLister, model Model, providerID int64) (bool, error) {
+	if model.Type != catalog.ModelTypeEmbedding {
+		return false, nil
+	}
+	mappings, err := r.ModelProviderMappings(ctx, model.ID)
+	if err != nil {
+		return false, err
+	}
+	for _, mapping := range mappings {
+		if mapping.ProviderID != providerID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func cloneInt32(value *int32) *int32 {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	return &copied
 }
 
 func hydrateModelPublisher(ctx context.Context, w ProviderLookup, model *Model) error {
@@ -149,6 +193,15 @@ func (s *ModelService) UpdateModel(ctx context.Context, actor admin.Identity, id
 		}
 		model = applyModelInput(before, input)
 		model.UpdatedAt = businessTime(s.now)
+		if model.Type == catalog.ModelTypeEmbedding {
+			mappings, err := w.ModelProviderMappings(ctx, id)
+			if err != nil {
+				return err
+			}
+			if len(mappings) > 1 {
+				return ErrEmbeddingModelSingleProvider
+			}
+		}
 		if err := hydrateModelPublisher(ctx, w, &model); err != nil {
 			return err
 		}

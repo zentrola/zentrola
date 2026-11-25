@@ -10,27 +10,35 @@ import (
 // ModelRequest 是模型管理的 HTTP 契约；application.ModelInput 不携带协议、
 // 校验框架或文档标签，避免 API 字段变化向应用层扩散。
 type ModelRequest struct {
-	Code                string   `json:"code" binding:"required"`
-	Name                string   `json:"name" binding:"required"`
-	PublisherProviderID *int64   `json:"publisherProviderId,string"`
-	InputModalities     []string `json:"inputModalities" binding:"required" enums:"TEXT,IMAGE,AUDIO,VIDEO"`
-	OutputModalities    []string `json:"outputModalities" binding:"required" enums:"TEXT,IMAGE,AUDIO,VIDEO"`
-	Remark              string   `json:"remark"`
+	Code                string `json:"code" binding:"required"`
+	Name                string `json:"name" binding:"required"`
+	PublisherProviderID *int64 `json:"publisherProviderId,string"`
+	// ModelType 不传时按对话模型处理。
+	ModelType string `json:"modelType" enums:"CHAT,EMBEDDING,RERANK"`
+	// InputModalities 不传或为空数组时默认为 ["TEXT"]。
+	InputModalities []string `json:"inputModalities" enums:"TEXT,IMAGE,AUDIO,VIDEO"`
+	// 向量模型必须填写维度（1～4000）和单次输入上限；其他类型维度留空、不支持自定义维度。
+	EmbeddingDimensions      *int32 `json:"embeddingDimensions" minimum:"1" maximum:"4000"`
+	SupportsCustomDimensions bool   `json:"supportsCustomDimensions"`
+	MaxInputTokens           *int32 `json:"maxInputTokens" minimum:"1"`
+	Remark                   string `json:"remark"`
 }
 
 func (request ModelRequest) modelInput() mgmt.ModelInput {
 	return mgmt.ModelInput{
 		Code: request.Code, Name: request.Name, PublisherProviderID: request.PublisherProviderID,
-		InputModalities: request.InputModalities, OutputModalities: request.OutputModalities,
-		Remark: request.Remark,
+		Type: request.ModelType, InputModalities: request.InputModalities,
+		EmbeddingDimensions: request.EmbeddingDimensions, SupportsCustomDimensions: request.SupportsCustomDimensions,
+		MaxInputTokens: request.MaxInputTokens, Remark: request.Remark,
 	}
 }
 
 func NewModelRequest(input mgmt.ModelInput) ModelRequest {
 	return ModelRequest{
 		Code: input.Code, Name: input.Name, PublisherProviderID: input.PublisherProviderID,
-		InputModalities: input.InputModalities, OutputModalities: input.OutputModalities,
-		Remark: input.Remark,
+		ModelType: input.Type, InputModalities: input.InputModalities,
+		EmbeddingDimensions: input.EmbeddingDimensions, SupportsCustomDimensions: input.SupportsCustomDimensions,
+		MaxInputTokens: input.MaxInputTokens, Remark: input.Remark,
 	}
 }
 

@@ -15,8 +15,8 @@ test.describe('模型', () => {
       '模型名称',
       '模型厂商',
       '启用状态',
-      '输入类型',
-      '输出类型',
+      '模型类型',
+      '规格',
       '备注',
       '操作',
     ])
@@ -43,21 +43,30 @@ test.describe('模型', () => {
     await page.getByRole('button', { name: '添加模型' }).click()
     const dialog = modal(page)
     const modelFormRows = dialog.locator('.model-form-row')
-    await expect(modelFormRows).toHaveCount(6)
+    await expect(modelFormRows).toHaveCount(7)
     await expect(modelFormRows.locator('.model-form-label')).toHaveText([
       '模型编码',
       '模型名称',
       '模型厂商',
+      '模型类型',
       '输入类型',
-      '输出类型',
+      '最大输入长度',
       '备注',
     ])
+    await expect(dialog.getByLabel('模型类型', { exact: true })).toHaveValue('CHAT')
+    await expect(
+      dialog.getByRole('group', { name: '输入类型' }).getByLabel('文本', { exact: true }),
+    ).toBeChecked()
     await expect(modelFormRows.first()).toHaveCSS('grid-template-columns', /\S+ \S+/)
     await dialog.getByLabel('模型名称', { exact: true }).fill('测试官方模型')
     await dialog.getByLabel('模型编码', { exact: true }).fill('official-test-v1')
     await dialog.getByLabel('模型厂商', { exact: true }).selectOption('81')
+    await dialog
+      .getByRole('group', { name: '输入类型' })
+      .getByLabel('文本', { exact: true })
+      .uncheck()
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    await expect(page.locator('.toast')).toContainText('至少选择一项')
+    await expect(page.locator('.toast')).toContainText('至少选择一种输入类型')
     await expect(dialog.locator('.alert.error')).toHaveCount(0)
     await dialog
       .getByRole('group', { name: '输入类型' })
@@ -66,10 +75,6 @@ test.describe('模型', () => {
     await dialog
       .getByRole('group', { name: '输入类型' })
       .getByLabel('图片', { exact: true })
-      .check()
-    await dialog
-      .getByRole('group', { name: '输出类型' })
-      .getByLabel('文本', { exact: true })
       .check()
     await dialog.getByLabel('备注', { exact: true }).fill('图文理解用途')
     state.conflict(true)
@@ -82,11 +87,13 @@ test.describe('模型', () => {
     const row = page.getByRole('row').filter({ hasText: 'official-test-v1' })
     await expect(row).not.toContainText('多模态')
     await expect(row.getByText('图片', { exact: true })).toBeVisible()
-    await expect(row.getByText('文本', { exact: true })).toHaveCount(2)
+    await expect(row.getByText('文本', { exact: true })).toHaveCount(1)
+    await expect(row.getByText('对话', { exact: true })).toBeVisible()
     await expect(row).toContainText('图文理解用途')
     const created = state.models.find((model) => model.code === 'official-test-v1')
     expect(created.inputModalities).toEqual(['TEXT', 'IMAGE'])
-    expect(created.outputModalities).toEqual(['TEXT'])
+    expect(created.modelType).toBe('CHAT')
+    expect(created.embeddingDimensions).toBeNull()
     expect(created.status).toBe('DISABLED')
     expect(created.publisherProviderId).toBe('81')
     expect(created.publisherProviderName).toBe('DeepSeek')
@@ -102,7 +109,7 @@ test.describe('模型', () => {
     await dialog.getByLabel('模型编码', { exact: true }).fill('official-test-v2')
     await expect(dialog.getByRole('status')).toContainText('客户端需要使用新编码')
     await dialog
-      .getByRole('group', { name: '输出类型' })
+      .getByRole('group', { name: '输入类型' })
       .getByLabel('音频', { exact: true })
       .check()
     await page.setViewportSize({ width: 390, height: 480 })
@@ -120,7 +127,7 @@ test.describe('模型', () => {
     await expect(page.locator('dialog')).toHaveCount(0)
     expect(created.code).toBe('official-test-v2')
     expect(created.status).toBe('DISABLED')
-    expect(created.outputModalities).toEqual(['TEXT', 'AUDIO'])
+    expect(created.inputModalities).toEqual(['TEXT', 'IMAGE', 'AUDIO'])
     expect(created.publisherProviderId).toBeNull()
     expect(created.publisherProviderName).toBeNull()
     await page.setViewportSize({ width: 1440, height: 1000 })
@@ -261,5 +268,57 @@ test.describe('模型', () => {
     await page.waitForTimeout(500)
     await expect(dialog.getByText('当前模型暂无服务商提供服务。')).toBeVisible()
     await expect(dialog.getByRole('textbox')).toHaveCount(0)
+  })
+
+  test('向量模型填写维度与输入上限，列表显示规格', async ({ page }) => {
+    const state = await fixture(page)
+    await signIn(page)
+    await page.getByRole('link', { name: '模型', exact: true }).click()
+    await page.getByRole('button', { name: '添加模型' }).click()
+    const dialog = modal(page)
+    await dialog.getByLabel('模型编码', { exact: true }).fill('text-embedding-v4')
+    await dialog.getByLabel('模型名称', { exact: true }).fill('通用向量模型')
+    await dialog.getByLabel('模型类型', { exact: true }).selectOption('EMBEDDING')
+    await expect(dialog.getByRole('group', { name: '输入类型' })).toHaveCount(0)
+    // 空值由浏览器必填校验拦截，这里验证填写了但不合法的值。
+    await dialog.getByLabel('向量维度', { exact: true }).fill('4001')
+    await dialog.getByLabel('最大输入长度', { exact: true }).fill('0')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.toast').last()).toContainText('向量维度必须是 1 到 4000 的整数')
+    await dialog.getByLabel('向量维度', { exact: true }).fill('1024')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.toast').last()).toContainText('最大输入长度必须是正整数')
+    await dialog.getByLabel('最大输入长度', { exact: true }).fill('8192')
+    await dialog.getByLabel('模型支持通过 dimensions 参数指定输出维度时勾选。').check()
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+    const created = state.models.find((model) => model.code === 'text-embedding-v4')
+    expect(created).toMatchObject({
+      modelType: 'EMBEDDING',
+      inputModalities: ['TEXT'],
+      embeddingDimensions: 1024,
+      supportsCustomDimensions: true,
+      maxInputTokens: 8192,
+    })
+    const row = page.getByRole('row').filter({ hasText: 'text-embedding-v4' })
+    await expect(row.getByText('向量', { exact: true })).toBeVisible()
+    await expect(row.locator('.modality-tag')).toHaveText(['1024 维', '可自定义维度'])
+    await row.getByRole('button', { name: '编辑', exact: true }).click()
+    await expect(dialog.getByLabel('向量维度', { exact: true })).toHaveValue('1024')
+    await dialog.getByLabel('模型类型', { exact: true }).selectOption('RERANK')
+    await expect(dialog.getByLabel('向量维度', { exact: true })).toHaveCount(0)
+    // 最大输入长度对所有类型可见，切换类型后保留已填写的值，可以清空。
+    await expect(dialog.getByLabel('最大输入长度', { exact: true })).toHaveValue('8192')
+    await dialog.getByLabel('最大输入长度', { exact: true }).fill('')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+    expect(created).toMatchObject({
+      modelType: 'RERANK',
+      embeddingDimensions: null,
+      supportsCustomDimensions: false,
+      maxInputTokens: null,
+    })
+    await expect(row.getByText('重排序', { exact: true })).toBeVisible()
+    await expect(row.getByRole('cell').nth(5)).toHaveText('-')
   })
 })

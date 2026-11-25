@@ -253,7 +253,7 @@ func (q *Queries) ListGroupsForPrincipal(ctx context.Context, principalID int64)
 }
 
 const listModels = `-- name: ListModels :many
-SELECT id, is_deleted, status, model_code, display_name, publisher_provider_id, input_modalities, output_modalities, remark, created_by, updated_by, created_at, updated_at FROM model WHERE is_deleted = false ORDER BY id
+SELECT id, is_deleted, status, model_code, display_name, publisher_provider_id, input_modalities, remark, created_by, updated_by, created_at, updated_at, model_type, embedding_dimensions, supports_custom_dimensions, max_input_tokens FROM model WHERE is_deleted = false ORDER BY id
 `
 
 func (q *Queries) ListModels(ctx context.Context) ([]Model, error) {
@@ -273,12 +273,15 @@ func (q *Queries) ListModels(ctx context.Context) ([]Model, error) {
 			&i.DisplayName,
 			&i.PublisherProviderID,
 			&i.InputModalities,
-			&i.OutputModalities,
 			&i.Remark,
 			&i.CreatedBy,
 			&i.UpdatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ModelType,
+			&i.EmbeddingDimensions,
+			&i.SupportsCustomDimensions,
+			&i.MaxInputTokens,
 		); err != nil {
 			return nil, err
 		}

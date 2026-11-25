@@ -85,8 +85,7 @@ func TestDiscoverOpenAIModelsWithCodexSubscription(t *testing.T) {
 		models[1].Code != "gpt-6-luna" || models[1].Name != "GPT-6-luna" ||
 		!slices.Equal(models[1].InputModalities, []string{"TEXT"}) ||
 		models[2].Code != "gpt-6.1-sol" || models[2].Name != "GPT-6.1-sol" ||
-		!slices.Equal(models[2].InputModalities, []string{"TEXT", "IMAGE"}) ||
-		!slices.Equal(models[2].OutputModalities, []string{"TEXT"}) {
+		!slices.Equal(models[2].InputModalities, []string{"TEXT", "IMAGE"}) {
 		t.Fatalf("unexpected Codex subscription discovery: %+v %+v", models, result)
 	}
 	output := logs.String()
@@ -154,7 +153,7 @@ func TestDecodeCodexCatalog(t *testing.T) {
 			}
 			for i, model := range models {
 				if model.Code != tt.codes[i] || !slices.Equal(model.InputModalities, tt.inputs[i]) ||
-					(tt.inputs[i] == nil) != (model.OutputModalities == nil) {
+					(tt.inputs[i] == nil) != (model.InputModalities == nil) {
 					t.Fatalf("model %d = %+v, want code %s input %v", i, model, tt.codes[i], tt.inputs[i])
 				}
 			}

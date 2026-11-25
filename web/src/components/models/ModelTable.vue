@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
+import { modelSpecTags } from '../../modelForm'
 import type { Model } from '../../types'
 import RowActionMenu from '../RowActionMenu.vue'
 import StatusSwitch from '../StatusSwitch.vue'
@@ -29,8 +30,8 @@ const emit = defineEmits<{
         <col class="model-name-column" />
         <col class="model-publisher-column" />
         <col class="model-status-column" />
-        <col class="model-input-column" />
-        <col class="model-output-column" />
+        <col class="model-type-column" />
+        <col class="model-spec-column" />
         <col class="model-remark-column" />
         <col class="model-action-column" />
       </colgroup>
@@ -40,8 +41,8 @@ const emit = defineEmits<{
           <th>{{ t('models.name') }}</th>
           <th>{{ t('models.publisher') }}</th>
           <th>{{ t('common.enableStatus') }}</th>
-          <th>{{ t('models.input') }}</th>
-          <th>{{ t('models.output') }}</th>
+          <th>{{ t('models.type') }}</th>
+          <th>{{ t('models.spec') }}</th>
           <th>{{ t('common.remark') }}</th>
           <th class="align-right">{{ t('common.actions') }}</th>
         </tr>
@@ -79,19 +80,14 @@ const emit = defineEmits<{
               @change="emit('changeStatus', model)"
             />
           </td>
+          <td>{{ t(`models.${model.modelType}`) }}</td>
           <td>
-            <div class="modality-tags">
-              <span v-for="value in model.inputModalities" :key="value" class="modality-tag">{{
-                t(`models.${value}`)
+            <div v-if="modelSpecTags(model).length" class="modality-tags">
+              <span v-for="tag in modelSpecTags(model)" :key="tag" class="modality-tag">{{
+                tag
               }}</span>
             </div>
-          </td>
-          <td>
-            <div class="modality-tags">
-              <span v-for="value in model.outputModalities" :key="value" class="modality-tag">{{
-                t(`models.${value}`)
-              }}</span>
-            </div>
+            <template v-else>{{ t('common.none') }}</template>
           </td>
           <td>
             <div class="model-remark">{{ model.remark || t('common.none') }}</div>
@@ -131,9 +127,11 @@ const emit = defineEmits<{
 .model-status-column {
   width: 100px;
 }
-.model-input-column,
-.model-output-column {
-  width: 120px;
+.model-type-column {
+  width: 100px;
+}
+.model-spec-column {
+  width: 140px;
 }
 .model-remark-column {
   width: calc(74% - 730px);

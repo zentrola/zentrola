@@ -18,8 +18,8 @@ func TestBillingScansReturnOnlyPendingWork(t *testing.T) {
 	for _, statement := range []string{
 		`INSERT INTO principal (id,principal_type,name,status,created_by,updated_by,created_at,updated_at)
          VALUES (1201,'MEMBER','Scan Alpha','ACTIVE','system','system',$1,$1)`,
-		`INSERT INTO model (id,model_code,display_name,input_modalities,output_modalities,status,created_by,updated_by,created_at,updated_at)
-         VALUES (2201,'scan-model','Scan Model','["TEXT"]','["TEXT"]','ACTIVE','system','system',$1,$1)`,
+		`INSERT INTO model (id,model_code,display_name,input_modalities,status,created_by,updated_by,created_at,updated_at)
+         VALUES (2201,'scan-model','Scan Model','["TEXT"]','ACTIVE','system','system',$1,$1)`,
 		`INSERT INTO provider (id,provider_code,provider_name,provider_type,status,created_by,updated_by,created_at,updated_at)
          VALUES (3201,'scan-provider','Scan Provider','OFFICIAL','ACTIVE','system','system',$1,$1)`,
 		`INSERT INTO provider_model (id,provider_id,model_id,upstream_model_code,priority,created_by,updated_by,created_at,updated_at)
@@ -223,8 +223,8 @@ func TestAPIKeyZeroDeltaRevisionIsConfirmedBySettlement(t *testing.T) {
 		`INSERT INTO principal (id,principal_type,name,status,created_by,updated_by,created_at,updated_at)
          VALUES (1401,'MEMBER','Zero Delta Alpha','ACTIVE','system','system',$1,$1),
                 (1402,'MEMBER','Zero Delta Beta','ACTIVE','system','system',$1,$1)`,
-		`INSERT INTO model (id,model_code,display_name,input_modalities,output_modalities,status,created_by,updated_by,created_at,updated_at)
-         VALUES (2401,'zero-delta-model','Zero Delta Model','["TEXT"]','["TEXT"]','ACTIVE','system','system',$1,$1)`,
+		`INSERT INTO model (id,model_code,display_name,input_modalities,status,created_by,updated_by,created_at,updated_at)
+         VALUES (2401,'zero-delta-model','Zero Delta Model','["TEXT"]','ACTIVE','system','system',$1,$1)`,
 		`INSERT INTO provider (id,provider_code,provider_name,provider_type,status,created_by,updated_by,created_at,updated_at)
          VALUES (3401,'zero-delta-provider','Zero Delta Provider','OFFICIAL','ACTIVE','system','system',$1,$1)`,
 		`INSERT INTO provider_model (id,provider_id,model_id,upstream_model_code,priority,created_by,updated_by,created_at,updated_at)

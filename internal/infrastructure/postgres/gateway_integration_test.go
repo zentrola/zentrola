@@ -270,6 +270,20 @@ func TestStage4Integration(t *testing.T) {
 		if err := management.SetModelStatus(ctx, actor, modelID, "ACTIVE", appsec.RequestMeta{}); err != nil {
 			t.Fatal(err)
 		}
+		// 非对话模型既不能调用对话接口，也不出现在模型列表里。
+		if _, err := pool.Exec(ctx, "UPDATE model SET model_type='RERANK' WHERE id=$1", modelID); err != nil {
+			t.Fatal(err)
+		}
+		checkFailure(400, "MODEL_TYPE_UNSUPPORTED")
+		if listed := read(request("GET", "/anthropic/v1/models", key.Key, "", 200)); strings.Contains(listed, `"claude-sonnet"`) {
+			t.Fatal("non-chat model was listed", listed)
+		}
+		if _, err := pool.Exec(ctx, "UPDATE model SET model_type='CHAT' WHERE id=$1", modelID); err != nil {
+			t.Fatal(err)
+		}
+		if listed := read(request("GET", "/anthropic/v1/models", key.Key, "", 200)); !strings.Contains(listed, `"claude-sonnet"`) {
+			t.Fatal("chat model was not listed", listed)
+		}
 		if _, err := pool.Exec(ctx, "DELETE FROM provider_endpoint WHERE provider_id=$1 AND protocol_type='ANTHROPIC'", provider.ID); err != nil {
 			t.Fatal(err)
 		}

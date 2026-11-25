@@ -140,7 +140,7 @@ func decodeCodexCatalog(data []byte) ([]mgmt.DiscoveredModel, string, error) {
 		seen[item.Slug] = struct{}{}
 		model := mgmt.DiscoveredModel{Code: item.Slug, Name: openAIDisplayName(item.Slug)}
 		if inputModalities := codexModalities(item.InputModalities); inputModalities != nil {
-			model.InputModalities, model.OutputModalities = inputModalities, []string{"TEXT"}
+			model.InputModalities = inputModalities
 		}
 		models = append(models, model)
 	}

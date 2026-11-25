@@ -27,6 +27,8 @@ var (
 	ErrCredentialExportUnsupported  = errors.New("credential export unsupported")
 	ErrResetCreditUnsupported       = errors.New("rate-limit reset credit unsupported")
 	ErrQuotaRefreshUnsupported      = errors.New("quota refresh unsupported")
+	// 向量模型生成的向量要长期入库，换服务商会混入不一致的向量，因此只允许一个服务商映射、不做故障转移。
+	ErrEmbeddingModelSingleProvider = errors.New("embedding model allows only one provider mapping")
 )
 
 var publicErrors = []error{
@@ -43,6 +45,7 @@ var publicErrors = []error{
 	ErrCredentialExportUnsupported,
 	ErrResetCreditUnsupported,
 	ErrQuotaRefreshUnsupported,
+	ErrEmbeddingModelSingleProvider,
 }
 
 // PublicErrors 返回允许跨 adapter/transport 边界传播的稳定业务错误。
@@ -99,26 +102,34 @@ type Group struct {
 	CreatedAt         time.Time `json:"createdAt"`
 }
 type Model struct {
-	ID                    int64     `json:"id,string"`
-	Code                  string    `json:"code"`
-	Name                  string    `json:"name"`
-	Status                string    `json:"status"`
-	InputModalities       []string  `json:"inputModalities"`
-	OutputModalities      []string  `json:"outputModalities"`
-	Remark                string    `json:"remark"`
-	PublisherProviderID   *int64    `json:"publisherProviderId,string"`
-	PublisherProviderName *string   `json:"publisherProviderName"`
-	CreatedAt             time.Time `json:"createdAt"`
-	UpdatedAt             time.Time `json:"updatedAt"`
+	ID              int64    `json:"id,string"`
+	Code            string   `json:"code"`
+	Name            string   `json:"name"`
+	Status          string   `json:"status"`
+	Type            string   `json:"modelType"`
+	InputModalities []string `json:"inputModalities"`
+	// 向量规格仅向量模型有值；单次输入上限对其他类型可选。
+	EmbeddingDimensions      *int32    `json:"embeddingDimensions"`
+	SupportsCustomDimensions bool      `json:"supportsCustomDimensions"`
+	MaxInputTokens           *int32    `json:"maxInputTokens"`
+	Remark                   string    `json:"remark"`
+	PublisherProviderID      *int64    `json:"publisherProviderId,string"`
+	PublisherProviderName    *string   `json:"publisherProviderName"`
+	CreatedAt                time.Time `json:"createdAt"`
+	UpdatedAt                time.Time `json:"updatedAt"`
 }
 
 type ModelInput struct {
 	Code                string
 	Name                string
 	PublisherProviderID *int64
-	InputModalities     []string
-	OutputModalities    []string
-	Remark              string
+	// Type 为空时按对话模型处理；InputModalities 为空时默认为 ["TEXT"]。
+	Type                     string
+	InputModalities          []string
+	EmbeddingDimensions      *int32
+	SupportsCustomDimensions bool
+	MaxInputTokens           *int32
+	Remark                   string
 }
 type Provider struct {
 	ID                 int64                    `json:"id,string"`
@@ -541,10 +552,9 @@ type ConnectionTester interface {
 }
 
 type DiscoveredModel struct {
-	Code             string
-	Name             string
-	InputModalities  []string
-	OutputModalities []string
+	Code            string
+	Name            string
+	InputModalities []string
 }
 
 type ModelDiscoverySource struct {

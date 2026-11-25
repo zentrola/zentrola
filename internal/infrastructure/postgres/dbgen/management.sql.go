@@ -679,21 +679,24 @@ func (q *Queries) ManageCreateMember(ctx context.Context, arg ManageCreateMember
 }
 
 const manageCreateModel = `-- name: ManageCreateModel :exec
-INSERT INTO model(id,model_code,display_name,input_modalities,output_modalities,remark,status,publisher_provider_id,created_by,updated_by,created_at,updated_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$10)
+INSERT INTO model(id,model_code,display_name,model_type,input_modalities,embedding_dimensions,supports_custom_dimensions,max_input_tokens,remark,status,publisher_provider_id,created_by,updated_by,created_at,updated_at)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13,$13)
 `
 
 type ManageCreateModelParams struct {
-	ID                  int64
-	ModelCode           string
-	DisplayName         string
-	InputModalities     []byte
-	OutputModalities    []byte
-	Remark              string
-	Status              string
-	PublisherProviderID *int64
-	CreatedBy           string
-	CreatedAt           pgtype.Timestamptz
+	ID                       int64
+	ModelCode                string
+	DisplayName              string
+	ModelType                string
+	InputModalities          []byte
+	EmbeddingDimensions      *int32
+	SupportsCustomDimensions bool
+	MaxInputTokens           *int32
+	Remark                   string
+	Status                   string
+	PublisherProviderID      *int64
+	CreatedBy                string
+	CreatedAt                pgtype.Timestamptz
 }
 
 func (q *Queries) ManageCreateModel(ctx context.Context, arg ManageCreateModelParams) error {
@@ -701,8 +704,11 @@ func (q *Queries) ManageCreateModel(ctx context.Context, arg ManageCreateModelPa
 		arg.ID,
 		arg.ModelCode,
 		arg.DisplayName,
+		arg.ModelType,
 		arg.InputModalities,
-		arg.OutputModalities,
+		arg.EmbeddingDimensions,
+		arg.SupportsCustomDimensions,
+		arg.MaxInputTokens,
 		arg.Remark,
 		arg.Status,
 		arg.PublisherProviderID,
@@ -1289,7 +1295,7 @@ func (q *Queries) ManageGroupMembers(ctx context.Context, arg ManageGroupMembers
 }
 
 const manageGroupModels = `-- name: ManageGroupModels :many
-SELECT m.id, m.is_deleted, m.status, m.model_code, m.display_name, m.publisher_provider_id, m.input_modalities, m.output_modalities, m.remark, m.created_by, m.updated_by, m.created_at, m.updated_at,p.provider_name AS publisher_provider_name
+SELECT m.id, m.is_deleted, m.status, m.model_code, m.display_name, m.publisher_provider_id, m.input_modalities, m.remark, m.created_by, m.updated_by, m.created_at, m.updated_at, m.model_type, m.embedding_dimensions, m.supports_custom_dimensions, m.max_input_tokens,p.provider_name AS publisher_provider_name
 FROM model m
 JOIN principal_group_model_permission g ON g.model_id=m.id
 LEFT JOIN provider p ON p.id=m.publisher_provider_id
@@ -1303,20 +1309,23 @@ type ManageGroupModelsParams struct {
 }
 
 type ManageGroupModelsRow struct {
-	ID                    int64
-	IsDeleted             bool
-	Status                string
-	ModelCode             string
-	DisplayName           string
-	PublisherProviderID   *int64
-	InputModalities       []byte
-	OutputModalities      []byte
-	Remark                string
-	CreatedBy             string
-	UpdatedBy             string
-	CreatedAt             pgtype.Timestamptz
-	UpdatedAt             pgtype.Timestamptz
-	PublisherProviderName *string
+	ID                       int64
+	IsDeleted                bool
+	Status                   string
+	ModelCode                string
+	DisplayName              string
+	PublisherProviderID      *int64
+	InputModalities          []byte
+	Remark                   string
+	CreatedBy                string
+	UpdatedBy                string
+	CreatedAt                pgtype.Timestamptz
+	UpdatedAt                pgtype.Timestamptz
+	ModelType                string
+	EmbeddingDimensions      *int32
+	SupportsCustomDimensions bool
+	MaxInputTokens           *int32
+	PublisherProviderName    *string
 }
 
 func (q *Queries) ManageGroupModels(ctx context.Context, arg ManageGroupModelsParams) ([]ManageGroupModelsRow, error) {
@@ -1336,12 +1345,15 @@ func (q *Queries) ManageGroupModels(ctx context.Context, arg ManageGroupModelsPa
 			&i.DisplayName,
 			&i.PublisherProviderID,
 			&i.InputModalities,
-			&i.OutputModalities,
 			&i.Remark,
 			&i.CreatedBy,
 			&i.UpdatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ModelType,
+			&i.EmbeddingDimensions,
+			&i.SupportsCustomDimensions,
+			&i.MaxInputTokens,
 			&i.PublisherProviderName,
 		); err != nil {
 			return nil, err
@@ -1696,27 +1708,30 @@ func (q *Queries) ManageMembershipExists(ctx context.Context, arg ManageMembersh
 }
 
 const manageModel = `-- name: ManageModel :one
-SELECT m.id, m.is_deleted, m.status, m.model_code, m.display_name, m.publisher_provider_id, m.input_modalities, m.output_modalities, m.remark, m.created_by, m.updated_by, m.created_at, m.updated_at,p.provider_name AS publisher_provider_name
+SELECT m.id, m.is_deleted, m.status, m.model_code, m.display_name, m.publisher_provider_id, m.input_modalities, m.remark, m.created_by, m.updated_by, m.created_at, m.updated_at, m.model_type, m.embedding_dimensions, m.supports_custom_dimensions, m.max_input_tokens,p.provider_name AS publisher_provider_name
 FROM model m
 LEFT JOIN provider p ON p.id=m.publisher_provider_id
 WHERE m.id=$1 AND m.is_deleted=false
 `
 
 type ManageModelRow struct {
-	ID                    int64
-	IsDeleted             bool
-	Status                string
-	ModelCode             string
-	DisplayName           string
-	PublisherProviderID   *int64
-	InputModalities       []byte
-	OutputModalities      []byte
-	Remark                string
-	CreatedBy             string
-	UpdatedBy             string
-	CreatedAt             pgtype.Timestamptz
-	UpdatedAt             pgtype.Timestamptz
-	PublisherProviderName *string
+	ID                       int64
+	IsDeleted                bool
+	Status                   string
+	ModelCode                string
+	DisplayName              string
+	PublisherProviderID      *int64
+	InputModalities          []byte
+	Remark                   string
+	CreatedBy                string
+	UpdatedBy                string
+	CreatedAt                pgtype.Timestamptz
+	UpdatedAt                pgtype.Timestamptz
+	ModelType                string
+	EmbeddingDimensions      *int32
+	SupportsCustomDimensions bool
+	MaxInputTokens           *int32
+	PublisherProviderName    *string
 }
 
 func (q *Queries) ManageModel(ctx context.Context, id int64) (ManageModelRow, error) {
@@ -1730,12 +1745,15 @@ func (q *Queries) ManageModel(ctx context.Context, id int64) (ManageModelRow, er
 		&i.DisplayName,
 		&i.PublisherProviderID,
 		&i.InputModalities,
-		&i.OutputModalities,
 		&i.Remark,
 		&i.CreatedBy,
 		&i.UpdatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ModelType,
+		&i.EmbeddingDimensions,
+		&i.SupportsCustomDimensions,
+		&i.MaxInputTokens,
 		&i.PublisherProviderName,
 	)
 	return i, err
@@ -1823,7 +1841,7 @@ func (q *Queries) ManageModelStatus(ctx context.Context, arg ManageModelStatusPa
 }
 
 const manageModels = `-- name: ManageModels :many
-SELECT m.id, m.is_deleted, m.status, m.model_code, m.display_name, m.publisher_provider_id, m.input_modalities, m.output_modalities, m.remark, m.created_by, m.updated_by, m.created_at, m.updated_at,p.provider_name AS publisher_provider_name
+SELECT m.id, m.is_deleted, m.status, m.model_code, m.display_name, m.publisher_provider_id, m.input_modalities, m.remark, m.created_by, m.updated_by, m.created_at, m.updated_at, m.model_type, m.embedding_dimensions, m.supports_custom_dimensions, m.max_input_tokens,p.provider_name AS publisher_provider_name
 FROM model m
 LEFT JOIN provider p ON p.id=m.publisher_provider_id
 WHERE m.is_deleted=false
@@ -1840,20 +1858,23 @@ type ManageModelsParams struct {
 }
 
 type ManageModelsRow struct {
-	ID                    int64
-	IsDeleted             bool
-	Status                string
-	ModelCode             string
-	DisplayName           string
-	PublisherProviderID   *int64
-	InputModalities       []byte
-	OutputModalities      []byte
-	Remark                string
-	CreatedBy             string
-	UpdatedBy             string
-	CreatedAt             pgtype.Timestamptz
-	UpdatedAt             pgtype.Timestamptz
-	PublisherProviderName *string
+	ID                       int64
+	IsDeleted                bool
+	Status                   string
+	ModelCode                string
+	DisplayName              string
+	PublisherProviderID      *int64
+	InputModalities          []byte
+	Remark                   string
+	CreatedBy                string
+	UpdatedBy                string
+	CreatedAt                pgtype.Timestamptz
+	UpdatedAt                pgtype.Timestamptz
+	ModelType                string
+	EmbeddingDimensions      *int32
+	SupportsCustomDimensions bool
+	MaxInputTokens           *int32
+	PublisherProviderName    *string
 }
 
 func (q *Queries) ManageModels(ctx context.Context, arg ManageModelsParams) ([]ManageModelsRow, error) {
@@ -1873,12 +1894,15 @@ func (q *Queries) ManageModels(ctx context.Context, arg ManageModelsParams) ([]M
 			&i.DisplayName,
 			&i.PublisherProviderID,
 			&i.InputModalities,
-			&i.OutputModalities,
 			&i.Remark,
 			&i.CreatedBy,
 			&i.UpdatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ModelType,
+			&i.EmbeddingDimensions,
+			&i.SupportsCustomDimensions,
+			&i.MaxInputTokens,
 			&i.PublisherProviderName,
 		); err != nil {
 			return nil, err
@@ -2719,20 +2743,23 @@ func (q *Queries) ManageUpdateMember(ctx context.Context, arg ManageUpdateMember
 }
 
 const manageUpdateModel = `-- name: ManageUpdateModel :exec
-UPDATE model SET model_code=$2,display_name=$3,input_modalities=$4,output_modalities=$5,remark=$6,publisher_provider_id=$7,updated_by=$8,updated_at=$9
+UPDATE model SET model_code=$2,display_name=$3,model_type=$4,input_modalities=$5,embedding_dimensions=$6,supports_custom_dimensions=$7,max_input_tokens=$8,remark=$9,publisher_provider_id=$10,updated_by=$11,updated_at=$12
 WHERE id=$1 AND is_deleted=false
 `
 
 type ManageUpdateModelParams struct {
-	ID                  int64
-	ModelCode           string
-	DisplayName         string
-	InputModalities     []byte
-	OutputModalities    []byte
-	Remark              string
-	PublisherProviderID *int64
-	UpdatedBy           string
-	UpdatedAt           pgtype.Timestamptz
+	ID                       int64
+	ModelCode                string
+	DisplayName              string
+	ModelType                string
+	InputModalities          []byte
+	EmbeddingDimensions      *int32
+	SupportsCustomDimensions bool
+	MaxInputTokens           *int32
+	Remark                   string
+	PublisherProviderID      *int64
+	UpdatedBy                string
+	UpdatedAt                pgtype.Timestamptz
 }
 
 func (q *Queries) ManageUpdateModel(ctx context.Context, arg ManageUpdateModelParams) error {
@@ -2740,8 +2767,11 @@ func (q *Queries) ManageUpdateModel(ctx context.Context, arg ManageUpdateModelPa
 		arg.ID,
 		arg.ModelCode,
 		arg.DisplayName,
+		arg.ModelType,
 		arg.InputModalities,
-		arg.OutputModalities,
+		arg.EmbeddingDimensions,
+		arg.SupportsCustomDimensions,
+		arg.MaxInputTokens,
 		arg.Remark,
 		arg.PublisherProviderID,
 		arg.UpdatedBy,

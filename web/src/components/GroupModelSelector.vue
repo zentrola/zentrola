@@ -145,14 +145,12 @@ function modalityLabel(values: string[]) {
               <span class="group-model-code">{{ model.code }}</span>
             </span>
             <span class="group-model-tags">
-              <span v-if="model.inputModalities.length" class="modality-tag">{{
+              <span v-if="model.modelType !== 'CHAT'" class="modality-tag">{{
+                t(`models.${model.modelType}`)
+              }}</span>
+              <span v-else-if="model.inputModalities.length" class="modality-tag">{{
                 t('groups.inputModalityTag', {
                   type: modalityLabel(model.inputModalities),
-                })
-              }}</span>
-              <span v-if="model.outputModalities.length" class="modality-tag">{{
-                t('groups.outputModalityTag', {
-                  type: modalityLabel(model.outputModalities),
                 })
               }}</span>
             </span>
@@ -184,14 +182,12 @@ function modalityLabel(values: string[]) {
               <span class="group-model-code">{{ model.code }}</span>
             </span>
             <span class="group-model-tags">
-              <span v-if="model.inputModalities.length" class="modality-tag">{{
+              <span v-if="model.modelType !== 'CHAT'" class="modality-tag">{{
+                t(`models.${model.modelType}`)
+              }}</span>
+              <span v-else-if="model.inputModalities.length" class="modality-tag">{{
                 t('groups.inputModalityTag', {
                   type: modalityLabel(model.inputModalities),
-                })
-              }}</span>
-              <span v-if="model.outputModalities.length" class="modality-tag">{{
-                t('groups.outputModalityTag', {
-                  type: modalityLabel(model.outputModalities),
                 })
               }}</span>
             </span>

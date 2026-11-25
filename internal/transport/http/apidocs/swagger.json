@@ -10896,15 +10896,20 @@
             "type": "object",
             "required": [
                 "code",
-                "inputModalities",
-                "name",
-                "outputModalities"
+                "name"
             ],
             "properties": {
                 "code": {
                     "type": "string"
                 },
+                "embeddingDimensions": {
+                    "description": "向量模型必须填写维度（1～4000）和单次输入上限；其他类型维度留空、不支持自定义维度。",
+                    "type": "integer",
+                    "maximum": 4000,
+                    "minimum": 1
+                },
                 "inputModalities": {
+                    "description": "InputModalities 不传或为空数组时默认为 [\"TEXT\"]。",
                     "type": "array",
                     "items": {
                         "type": "string",
@@ -10915,21 +10920,22 @@
                             "VIDEO"
                         ]
                     }
+                },
+                "maxInputTokens": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "modelType": {
+                    "description": "ModelType 不传时按对话模型处理。",
+                    "type": "string",
+                    "enum": [
+                        "CHAT",
+                        "EMBEDDING",
+                        "RERANK"
+                    ]
                 },
                 "name": {
                     "type": "string"
-                },
-                "outputModalities": {
-                    "type": "array",
-                    "items": {
-                        "type": "string",
-                        "enum": [
-                            "TEXT",
-                            "IMAGE",
-                            "AUDIO",
-                            "VIDEO"
-                        ]
-                    }
                 },
                 "publisherProviderId": {
                     "type": "string",
@@ -10937,6 +10943,9 @@
                 },
                 "remark": {
                     "type": "string"
+                },
+                "supportsCustomDimensions": {
+                    "type": "boolean"
                 }
             }
         },
@@ -11732,6 +11741,10 @@
                 "createdAt": {
                     "type": "string"
                 },
+                "embeddingDimensions": {
+                    "description": "向量规格仅向量模型有值；单次输入上限对其他类型可选。",
+                    "type": "integer"
+                },
                 "id": {
                     "type": "string",
                     "example": "0"
@@ -11742,14 +11755,14 @@
                         "type": "string"
                     }
                 },
-                "name": {
+                "maxInputTokens": {
+                    "type": "integer"
+                },
+                "modelType": {
                     "type": "string"
                 },
-                "outputModalities": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
+                "name": {
+                    "type": "string"
                 },
                 "publisherProviderId": {
                     "type": "string",
@@ -11763,6 +11776,9 @@
                 },
                 "status": {
                     "type": "string"
+                },
+                "supportsCustomDimensions": {
+                    "type": "boolean"
                 },
                 "updatedAt": {
                     "type": "string"

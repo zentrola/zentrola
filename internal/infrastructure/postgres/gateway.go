@@ -87,6 +87,11 @@ func (s *GatewayStore) ResolveCandidates(ctx context.Context, identity appsec.Pr
 	if !allowed {
 		return nil, gw.ErrPermission
 	}
+	// 授权检查之后再判断类型，避免未授权的 Key 探测模型类型。
+	// 目前网关的协议都是对话或图片接口，只接受对话模型；向量化接口在后续版本单独放行向量模型。
+	if m.ModelType != catalog.ModelTypeChat {
+		return nil, gw.ErrModelType
+	}
 	quotaConfiguration, err := q.GatewayTokenQuotaConfiguration(ctx, dbgen.GatewayTokenQuotaConfigurationParams{
 		PrincipalID: identity.ID, ModelID: m.ID,
 	})
