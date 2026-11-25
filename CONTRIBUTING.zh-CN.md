@@ -134,7 +134,7 @@ npm test
 
 CI 还会验证 `sqlc generate` 和许可证清单同步不会产生未提交差异。
 
-PostgreSQL 集成测试需要设置 `ZENTROLA_INTEGRATION=1`。默认 Playwright 测试使用模拟 API，不得访问真实 Provider。
+PostgreSQL 集成测试需要设置 `ZENTROLA_INTEGRATION=1`，并使用提供 pgvector 与 pg_bigm 的数据库（例如用 `docker/postgres` 构建的镜像启动），测试会把扩展安装到 `public`。默认 Playwright 测试使用模拟 API，不得访问真实 Provider。
 
 ## 文档
 

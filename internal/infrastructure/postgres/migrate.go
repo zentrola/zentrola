@@ -5,7 +5,10 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"slices"
+	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -18,8 +21,46 @@ var migrations embed.FS
 //go:embed baseline/*.sql
 var baselineMigrations embed.FS
 
+// requiredExtensions 是知识库依赖的 PostgreSQL 扩展：pgvector 存向量并建 HNSW 索引，
+// pg_bigm 做中文关键词检索，btree_gin 把知识库 ID 与 pg_bigm 合进同一个 GIN 索引。
+var requiredExtensions = []string{"vector", "pg_bigm", "btree_gin"}
+
+// MissingExtensionsError 表示数据库缺少必需的扩展。迁移前检查，避免执行到一半才失败。
+type MissingExtensionsError struct{ Names []string }
+
+func (e *MissingExtensionsError) Error() string {
+	return "PostgreSQL is missing required extensions: " + strings.Join(e.Names, ", ") +
+		". Upgrade the database image to longjianghu/postgres:17.11-alpine3.24, or install pgvector (0.8 or later) and pg_bigm on the external database; see docs/operations.md"
+}
+
+// checkRequiredExtensions 只检查扩展是否可安装（已安装的也在 pg_available_extensions 中），
+// 实际安装由迁移执行。
+func checkRequiredExtensions(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, `SELECT name FROM pg_available_extensions WHERE name = ANY($1)`, requiredExtensions)
+	if err != nil {
+		return fmt.Errorf("cannot inspect PostgreSQL extensions: %w", err)
+	}
+	available, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("cannot inspect PostgreSQL extensions: %w", err)
+	}
+	missing := make([]string, 0)
+	for _, name := range requiredExtensions {
+		if !slices.Contains(available, name) {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		return &MissingExtensionsError{Names: missing}
+	}
+	return nil
+}
+
 // Migrate 使用独立 Provider 避免全局注册状态，迁移随二进制交付。
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	if err := checkRequiredExtensions(ctx, pool); err != nil {
+		return err
+	}
 	db := stdlib.OpenDBFromPool(pool)
 	defer db.Close()
 	// 首发版本的新数据库直接使用当前结构基线，并把 Goose 版本记为 41；

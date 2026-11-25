@@ -78,7 +78,7 @@ Model-catalog synchronization currently has dedicated adapters for Anthropic, Op
 ### Requirements
 
 - A supported Windows, macOS, or Linux host
-- PostgreSQL 17
+- PostgreSQL 17 with the pgvector (0.8 or later) and pg_bigm extensions; the Compose image `longjianghu/postgres:17.11-alpine3.24` includes both
 - Redis for gateway caches and route cooldown state; gateway routing falls back to PostgreSQL when Redis is temporarily unavailable
 
 Use a published bundle for your operating system and architecture from [GitHub Releases](https://github.com/zentrola/zentrola/releases) when one is available. A bundle contains the Backend, Admin Web, static assets, `VERSION`, `.env.example`, project license files, and third-party license notices.
