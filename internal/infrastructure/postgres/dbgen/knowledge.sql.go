@@ -272,6 +272,18 @@ func (q *Queries) DeleteKnowledgeBaseChunks(ctx context.Context, knowledgeBaseID
 	return err
 }
 
+const deleteKnowledgeFile = `-- name: DeleteKnowledgeFile :one
+DELETE FROM knowledge_file WHERE id=$1 RETURNING storage_key
+`
+
+// 切块随之级联删除；返回原件路径，事务提交后在路径锁内复核引用再清理。
+func (q *Queries) DeleteKnowledgeFile(ctx context.Context, id int64) (*string, error) {
+	row := q.db.QueryRow(ctx, deleteKnowledgeFile, id)
+	var storage_key *string
+	err := row.Scan(&storage_key)
+	return storage_key, err
+}
+
 const deleteKnowledgeFiles = `-- name: DeleteKnowledgeFiles :many
 DELETE FROM knowledge_file WHERE knowledge_base_id=$1 RETURNING storage_key
 `
@@ -983,6 +995,70 @@ func (q *Queries) KnowledgeFile(ctx context.Context, id int64) (KnowledgeFileRow
 	return i, err
 }
 
+const knowledgeFileBaseID = `-- name: KnowledgeFileBaseID :one
+SELECT knowledge_base_id FROM knowledge_file WHERE id=$1
+`
+
+func (q *Queries) KnowledgeFileBaseID(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, knowledgeFileBaseID, id)
+	var knowledge_base_id int64
+	err := row.Scan(&knowledge_base_id)
+	return knowledge_base_id, err
+}
+
+const knowledgeFileChunks = `-- name: KnowledgeFileChunks :many
+SELECT id,seq,heading_path,page_start,page_end,content,token_count,embedding_version,
+       (embedding IS NOT NULL)::boolean AS embedded,created_at,updated_at
+FROM knowledge_chunk WHERE knowledge_file_id=$1
+ORDER BY seq
+`
+
+type KnowledgeFileChunksRow struct {
+	ID               int64
+	Seq              int32
+	HeadingPath      string
+	PageStart        *int32
+	PageEnd          *int32
+	Content          string
+	TokenCount       int32
+	EmbeddingVersion *int32
+	Embedded         bool
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) KnowledgeFileChunks(ctx context.Context, knowledgeFileID *int64) ([]KnowledgeFileChunksRow, error) {
+	rows, err := q.db.Query(ctx, knowledgeFileChunks, knowledgeFileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KnowledgeFileChunksRow{}
+	for rows.Next() {
+		var i KnowledgeFileChunksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.HeadingPath,
+			&i.PageStart,
+			&i.PageEnd,
+			&i.Content,
+			&i.TokenCount,
+			&i.EmbeddingVersion,
+			&i.Embedded,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const knowledgeFileDetail = `-- name: KnowledgeFileDetail :one
 SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.file_type,f.file_size,f.file_hash,
        f.page_count,f.content_size,f.sort_order,f.chunk_count,f.token_count,f.attempt_count,f.last_error,
@@ -1315,6 +1391,36 @@ func (q *Queries) LockKnowledgeCategory(ctx context.Context, id int64) (LockKnow
 	return i, err
 }
 
+const lockKnowledgeFile = `-- name: LockKnowledgeFile :one
+SELECT id,knowledge_base_id,category_id,status,title,file_name,sort_order
+FROM knowledge_file WHERE id=$1 FOR UPDATE
+`
+
+type LockKnowledgeFileRow struct {
+	ID              int64
+	KnowledgeBaseID int64
+	CategoryID      *int64
+	Status          string
+	Title           string
+	FileName        string
+	SortOrder       int32
+}
+
+func (q *Queries) LockKnowledgeFile(ctx context.Context, id int64) (LockKnowledgeFileRow, error) {
+	row := q.db.QueryRow(ctx, lockKnowledgeFile, id)
+	var i LockKnowledgeFileRow
+	err := row.Scan(
+		&i.ID,
+		&i.KnowledgeBaseID,
+		&i.CategoryID,
+		&i.Status,
+		&i.Title,
+		&i.FileName,
+		&i.SortOrder,
+	)
+	return i, err
+}
+
 const moveKnowledgeArticleChunks = `-- name: MoveKnowledgeArticleChunks :exec
 UPDATE knowledge_chunk SET category_id=$1,updated_at=$2
 WHERE knowledge_article_id=$3
@@ -1362,6 +1468,22 @@ func (q *Queries) MoveKnowledgeCategoryDescendants(ctx context.Context, arg Move
 		arg.KnowledgeBaseID,
 		arg.ID,
 	)
+	return err
+}
+
+const moveKnowledgeFileChunks = `-- name: MoveKnowledgeFileChunks :exec
+UPDATE knowledge_chunk SET category_id=$1,updated_at=$2
+WHERE knowledge_file_id=$3
+`
+
+type MoveKnowledgeFileChunksParams struct {
+	CategoryID      *int64
+	UpdatedAt       pgtype.Timestamptz
+	KnowledgeFileID *int64
+}
+
+func (q *Queries) MoveKnowledgeFileChunks(ctx context.Context, arg MoveKnowledgeFileChunksParams) error {
+	_, err := q.db.Exec(ctx, moveKnowledgeFileChunks, arg.CategoryID, arg.UpdatedAt, arg.KnowledgeFileID)
 	return err
 }
 
@@ -1447,6 +1569,24 @@ type RetryKnowledgeArticleParams struct {
 
 func (q *Queries) RetryKnowledgeArticle(ctx context.Context, arg RetryKnowledgeArticleParams) error {
 	_, err := q.db.Exec(ctx, retryKnowledgeArticle, arg.UpdatedAt, arg.UpdatedBy, arg.ID)
+	return err
+}
+
+const retryKnowledgeFile = `-- name: RetryKnowledgeFile :exec
+UPDATE knowledge_file SET status='PENDING',attempt_count=0,next_attempt_at=$1,last_error=NULL,
+    updated_by=$2,updated_at=$1
+WHERE id=$3 AND status='FAILED'
+`
+
+type RetryKnowledgeFileParams struct {
+	UpdatedAt pgtype.Timestamptz
+	UpdatedBy string
+	ID        int64
+}
+
+// PDF 还没有正文时，后台任务会先重新解析。
+func (q *Queries) RetryKnowledgeFile(ctx context.Context, arg RetryKnowledgeFileParams) error {
+	_, err := q.db.Exec(ctx, retryKnowledgeFile, arg.UpdatedAt, arg.UpdatedBy, arg.ID)
 	return err
 }
 
@@ -1627,6 +1767,34 @@ func (q *Queries) UpdateKnowledgeCategory(ctx context.Context, arg UpdateKnowled
 		arg.Path,
 		arg.Depth,
 		arg.Name,
+		arg.SortOrder,
+		arg.UpdatedBy,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	return err
+}
+
+const updateKnowledgeFileInfo = `-- name: UpdateKnowledgeFileInfo :exec
+UPDATE knowledge_file SET title=$1,category_id=$2,sort_order=$3,
+    updated_by=$4,updated_at=$5
+WHERE id=$6
+`
+
+type UpdateKnowledgeFileInfoParams struct {
+	Title      string
+	CategoryID *int64
+	SortOrder  int32
+	UpdatedBy  string
+	UpdatedAt  pgtype.Timestamptz
+	ID         int64
+}
+
+// 文件内容只读，只能修改标题、分类与排序，不重新处理。
+func (q *Queries) UpdateKnowledgeFileInfo(ctx context.Context, arg UpdateKnowledgeFileInfoParams) error {
+	_, err := q.db.Exec(ctx, updateKnowledgeFileInfo,
+		arg.Title,
+		arg.CategoryID,
 		arg.SortOrder,
 		arg.UpdatedBy,
 		arg.UpdatedAt,

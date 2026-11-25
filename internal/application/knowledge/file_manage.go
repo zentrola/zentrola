@@ -1,0 +1,153 @@
+package knowledge
+
+import (
+	"context"
+
+	appsec "github.com/zentrola/zentrola/internal/application/security"
+	"github.com/zentrola/zentrola/internal/domain/admin"
+	"github.com/zentrola/zentrola/internal/domain/operation"
+)
+
+// FileState 是修改、重试、删除文件时需要的当前状态（加锁读取）。
+type FileState struct {
+	ID              int64
+	KnowledgeBaseID int64
+	CategoryID      *int64
+	Status          string
+	Title           string
+	FileName        string
+	SortOrder       int32
+}
+
+// FileInput 是修改文件的完整字段；文件内容只读，CategoryID 为空表示未分类。
+type FileInput struct {
+	Title      string
+	CategoryID *int64
+	SortOrder  int32
+}
+
+// FileChunks 返回文件当前的全部切块，PDF 切块带页码，用于排查切块与向量化结果。
+func (s *Service) FileChunks(ctx context.Context, actor admin.Identity, id int64) ([]ChunkView, error) {
+	if id <= 0 {
+		return nil, appsec.ErrInvalidArgument
+	}
+	var result []ChunkView
+	err := s.store.Read(ctx, actor, func(r Reader) error {
+		var err error
+		if result, err = r.FileChunks(ctx, id); err != nil || len(result) > 0 {
+			return err
+		}
+		// 没有切块时确认文件存在，区分“尚未处理”与“不存在”。
+		_, err = r.File(ctx, id)
+		return err
+	})
+	return result, err
+}
+
+// UpdateFile 修改文件的标题、分类与排序；内容只读，修改后不重新处理。移动分类时同步更新切块的分类。
+// 没有变化时不写入、不记操作日志。
+func (s *Service) UpdateFile(ctx context.Context, actor admin.Identity, id int64, input FileInput, meta appsec.RequestMeta) (File, error) {
+	if id <= 0 || !validText(input.Title, MaxArticleTitleBytes) || !validOptionalID(input.CategoryID) {
+		return File{}, appsec.ErrInvalidArgument
+	}
+	var result File
+	err := s.store.Write(ctx, actor, func(w Writer) error {
+		current, err := w.LockFile(ctx, id)
+		if err != nil {
+			return err
+		}
+		next := current
+		next.Title, next.SortOrder = input.Title, input.SortOrder
+		if !sameID(current.CategoryID, input.CategoryID) {
+			if input.CategoryID != nil {
+				if _, err := categoryRef(ctx, w, current.KnowledgeBaseID, *input.CategoryID); err != nil {
+					return err
+				}
+			}
+			next.CategoryID = input.CategoryID
+		}
+		if next == current {
+			result, err = w.File(ctx, id)
+			return err
+		}
+		if err := w.UpdateFile(ctx, current, next, s.businessTime()); err != nil {
+			return err
+		}
+		if result, err = w.File(ctx, id); err != nil {
+			return err
+		}
+		return w.Audit(ctx, Audit{
+			Event: operation.KnowledgeFileUpdate, Target: TargetKnowledgeFile, ID: id, Name: next.Title,
+			Before: auditFileState(current), After: auditFileState(next),
+		}, meta)
+	})
+	return result, err
+}
+
+// RetryFile 让处理失败的文件重新排队，尝试次数清零；PDF 还没有正文时由后台任务重新解析。
+func (s *Service) RetryFile(ctx context.Context, actor admin.Identity, id int64, meta appsec.RequestMeta) (File, error) {
+	if id <= 0 {
+		return File{}, appsec.ErrInvalidArgument
+	}
+	var result File
+	err := s.store.Write(ctx, actor, func(w Writer) error {
+		current, err := w.LockFile(ctx, id)
+		if err != nil {
+			return err
+		}
+		if current.Status != ItemFailed {
+			return ErrNotRetryable
+		}
+		if err := w.RetryFile(ctx, id, s.businessTime()); err != nil {
+			return err
+		}
+		if result, err = w.File(ctx, id); err != nil {
+			return err
+		}
+		return w.Audit(ctx, Audit{
+			Event: operation.KnowledgeFileRetry, Target: TargetKnowledgeFile, ID: id, Name: current.Title,
+			Before: map[string]string{"status": current.Status}, After: map[string]string{"status": ItemPending},
+		}, meta)
+	})
+	return result, err
+}
+
+// DeleteFile 物理删除文件记录，切块随之删除；事务提交后，原件不再被任何记录引用时才清理。
+// 原件清理失败只记录日志，不影响结果。
+func (s *Service) DeleteFile(ctx context.Context, actor admin.Identity, id int64, meta appsec.RequestMeta) error {
+	if id <= 0 {
+		return appsec.ErrInvalidArgument
+	}
+	var storageKey *string
+	err := s.store.Write(ctx, actor, func(w Writer) error {
+		current, err := w.LockFile(ctx, id)
+		if err != nil {
+			return err
+		}
+		if storageKey, err = w.DeleteFile(ctx, id); err != nil {
+			return err
+		}
+		return w.Audit(ctx, Audit{
+			Event: operation.KnowledgeFileDelete, Target: TargetKnowledgeFile, ID: id, Name: current.Title,
+			Before: auditFileState(current), After: map[string]bool{"deleted": true},
+		}, meta)
+	})
+	if err != nil {
+		return err
+	}
+	if storageKey != nil {
+		s.removeFiles(ctx, []string{*storageKey})
+	}
+	return nil
+}
+
+func auditFileState(r FileState) map[string]any {
+	var category any
+	if r.CategoryID != nil {
+		category = idString(*r.CategoryID)
+	}
+	return map[string]any{
+		"knowledgeBaseId": idString(r.KnowledgeBaseID), "categoryId": category, "title": r.Title,
+		"fileName": r.FileName, "sortOrder": r.SortOrder,
+	}
+}

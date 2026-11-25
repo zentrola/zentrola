@@ -161,7 +161,75 @@ func (s *SecurityHandlers) mountKnowledgeFileRoutes(r chi.Router) {
 		defer download.Content.Close()
 		serveDownload(w, req, download)
 	}))
+	// @Summary 修改文件信息
+	// @Tags 知识库
+	// @Description 按完整字段修改标题、分类和排序：categoryId 为空表示未分类。文件内容只读，要改内容请删除后重新上传；修改后不重新处理，移动分类时同步更新切块的分类。
+	// @Accept json
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "文件 ID"
+	// @Param body body KnowledgeFileUpdateRequest true "文件字段"
+	// @Success 200 {object} response{data=kb.File}
+	// @Failure 400,401,404,409,503 {object} response
+	// @Router /api/v1/knowledge-files/{id} [patch]
+	r.Patch("/knowledge-files/{id}", idBodyHandler(func(w http.ResponseWriter, req *http.Request, id int64, input KnowledgeFileUpdateRequest) {
+		data, err := k.UpdateFile(req.Context(), adminFrom(req), id, input.input(), requestMeta(req))
+		adminResult(w, req, http.StatusOK, data, err)
+	}))
+	// @Summary 重试失败的文件
+	// @Tags 知识库
+	// @Description 只有 FAILED 的文件可以重试：重新排队，尝试次数清零；PDF 还没有解析出文字时会重新解析。扫描件、加密或损坏的 PDF 重试仍会失败，应删除后换文件重新上传。
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "文件 ID"
+	// @Success 200 {object} response{data=kb.File}
+	// @Failure 400,401,404,409,503 {object} response
+	// @Router /api/v1/knowledge-files/{id}/retry [post]
+	r.Post("/knowledge-files/{id}/retry", idHandler(func(w http.ResponseWriter, req *http.Request, id int64) {
+		data, err := k.RetryFile(req.Context(), adminFrom(req), id, requestMeta(req))
+		adminResult(w, req, http.StatusOK, data, err)
+	}))
+	// @Summary 删除文件
+	// @Tags 知识库
+	// @Description 物理删除文件记录及其切块，不可恢复；PDF 原件在没有其他文件记录共用时一并删除。
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "文件 ID"
+	// @Success 200 {object} response
+	// @Failure 400,401,404,503 {object} response
+	// @Router /api/v1/knowledge-files/{id} [delete]
+	r.Delete("/knowledge-files/{id}", deleteEndpoint(k.DeleteFile))
+	// @Summary 文件切块
+	// @Tags 知识库
+	// @Description 按顺序返回文件当前的全部切块，PDF 切块带起止页码，用于排查切块与向量化结果；不返回向量值。
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "文件 ID"
+	// @Success 200 {object} response{data=[]kb.ChunkView}
+	// @Failure 400,401,404,503 {object} response
+	// @Router /api/v1/knowledge-files/{id}/chunks [get]
+	r.Get("/knowledge-files/{id}/chunks", idHandler(func(w http.ResponseWriter, req *http.Request, id int64) {
+		data, err := k.FileChunks(req.Context(), adminFrom(req), id)
+		adminResult(w, req, http.StatusOK, data, err)
+	}))
 }
+
+// KnowledgeFileUpdateRequest 是修改文件信息的完整字段；categoryId 为空表示未分类。
+type KnowledgeFileUpdateRequest struct {
+	Title      string `json:"title" binding:"required"`
+	CategoryID *int64 `json:"categoryId,string"`
+	SortOrder  *int32 `json:"sortOrder" binding:"required"`
+}
+
+func (r *KnowledgeFileUpdateRequest) Normalize() { r.Title = strings.TrimSpace(r.Title) }
+
+func (r KnowledgeFileUpdateRequest) Valid() bool { return r.SortOrder != nil }
+
+func (r KnowledgeFileUpdateRequest) input() kb.FileInput {
+	return kb.FileInput{Title: r.Title, CategoryID: r.CategoryID, SortOrder: *r.SortOrder}
+}
+
+var _ requestPayload = (*KnowledgeFileUpdateRequest)(nil)
 
 // serveDownload 以附件形式发送文件。内容可 Seek 时交给 http.ServeContent 处理 Range、If-None-Match 等条件请求，
 // 并在 Linux 上走 sendfile；否则直接复制。

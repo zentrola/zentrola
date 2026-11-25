@@ -40,8 +40,10 @@ type fakeStore struct {
 	referenced map[string]bool
 	locked     []string
 	// 文件（file_test.go）。
-	files     map[int64]FileRecord
-	createErr error
+	files      map[int64]FileRecord
+	fileStatus map[int64]string
+	fileMoves  []int64
+	createErr  error
 }
 
 func (f *fakeStore) LockStorageKey(_ context.Context, key string, fn func(bool) error) error {

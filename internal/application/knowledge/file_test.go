@@ -19,9 +19,16 @@ func (f *fakeStore) File(_ context.Context, id int64) (File, error) {
 		return File{}, appsec.ErrNotFound
 	}
 	return File{
-		ID: r.ID, KnowledgeBaseID: r.KnowledgeBaseID, CategoryID: r.CategoryID, Status: ItemPending, Title: r.Title,
+		ID: r.ID, KnowledgeBaseID: r.KnowledgeBaseID, CategoryID: r.CategoryID, Status: f.statusOf(id), Title: r.Title,
 		FileName: r.FileName, FileType: r.FileType, FileSize: r.FileSize, FileHash: r.FileHash, ContentSize: r.ContentSize,
 	}, nil
+}
+
+func (f *fakeStore) statusOf(id int64) string {
+	if status, ok := f.fileStatus[id]; ok {
+		return status
+	}
+	return ItemPending
 }
 
 func (f *fakeStore) DuplicateFiles(_ context.Context, kbID int64, hash string, limit int) ([]DuplicateFile, error) {
@@ -357,5 +364,119 @@ func TestDownloadFile(t *testing.T) {
 		if _, err := service.DownloadFile(context.Background(), actor, id); !errors.Is(err, want) {
 			t.Errorf("id %d error = %v, want %v", id, err, want)
 		}
+	}
+}
+
+func (f *fakeStore) FileChunks(context.Context, int64) ([]ChunkView, error) {
+	return []ChunkView{}, nil
+}
+
+func (f *fakeStore) LockFile(_ context.Context, id int64) (FileState, error) {
+	r, ok := f.files[id]
+	if !ok {
+		return FileState{}, appsec.ErrNotFound
+	}
+	return FileState{ID: r.ID, KnowledgeBaseID: r.KnowledgeBaseID, CategoryID: r.CategoryID, Status: f.statusOf(id), Title: r.Title, FileName: r.FileName}, nil
+}
+
+func (f *fakeStore) UpdateFile(_ context.Context, before, after FileState, _ time.Time) error {
+	r := f.files[after.ID]
+	r.Title, r.CategoryID = after.Title, after.CategoryID
+	f.files[after.ID] = r
+	if !sameID(before.CategoryID, after.CategoryID) {
+		f.fileMoves = append(f.fileMoves, after.ID)
+	}
+	return nil
+}
+
+func (f *fakeStore) RetryFile(_ context.Context, id int64, _ time.Time) error {
+	if f.fileStatus == nil {
+		f.fileStatus = map[int64]string{}
+	}
+	f.fileStatus[id] = ItemPending
+	return nil
+}
+
+func (f *fakeStore) DeleteFile(_ context.Context, id int64) (*string, error) {
+	key := f.files[id].StorageKey
+	delete(f.files, id)
+	if key != nil {
+		f.referenced[*key] = false
+		for _, r := range f.files {
+			if r.StorageKey != nil && *r.StorageKey == *key {
+				f.referenced[*key] = true
+			}
+		}
+	}
+	return key, nil
+}
+
+func TestUpdateFileOnlyChangesInfo(t *testing.T) {
+	service, store, _, kbID := uploadService(t)
+	category := createCategory(t, service, kbID, "手册", nil)
+	created := upload(t, service, kbID, UploadOptions{}, "a.md", "# A\n正文")
+	audits := len(store.audits)
+	if _, err := service.UpdateFile(context.Background(), actor, created.File.ID, FileInput{Title: "A"}, appsec.RequestMeta{}); err != nil || len(store.audits) != audits {
+		t.Fatalf("no-op update err=%v audits=%d->%d", err, audits, len(store.audits))
+	}
+	result, err := service.UpdateFile(context.Background(), actor, created.File.ID, FileInput{Title: "新标题", CategoryID: &category.ID, SortOrder: 3}, appsec.RequestMeta{})
+	if err != nil || result.Title != "新标题" || len(store.fileMoves) != 1 || len(store.audits) != audits+1 ||
+		store.audits[len(store.audits)-1].Event != operation.KnowledgeFileUpdate {
+		t.Fatalf("update = %+v err=%v moves=%v", result, err, store.fileMoves)
+	}
+	if *store.files[created.File.ID].Content != "# A\n正文" {
+		t.Fatal("update changed file content")
+	}
+	for name, input := range map[string]FileInput{"blank title": {Title: " "}, "bad category": {Title: "x", CategoryID: ptr(0)}} {
+		if _, err := service.UpdateFile(context.Background(), actor, created.File.ID, input, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrInvalidArgument) {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
+	if _, err := service.UpdateFile(context.Background(), actor, created.File.ID, FileInput{Title: "x", CategoryID: ptr(999)}, appsec.RequestMeta{}); !errors.Is(err, ErrCategoryNotFound) {
+		t.Fatalf("missing category error = %v", err)
+	}
+}
+
+func TestRetryFileOnlyFromFailed(t *testing.T) {
+	service, store, _, kbID := uploadService(t)
+	created := upload(t, service, kbID, UploadOptions{}, "a.md", "# A\n正文")
+	if _, err := service.RetryFile(context.Background(), actor, created.File.ID, appsec.RequestMeta{}); !errors.Is(err, ErrNotRetryable) {
+		t.Fatalf("retry pending error = %v", err)
+	}
+	store.fileStatus = map[int64]string{created.File.ID: ItemFailed}
+	result, err := service.RetryFile(context.Background(), actor, created.File.ID, appsec.RequestMeta{})
+	if err != nil || result.Status != ItemPending || store.audits[len(store.audits)-1].Event != operation.KnowledgeFileRetry {
+		t.Fatalf("retry = %+v err=%v", result, err)
+	}
+}
+
+func TestDeleteFileKeepsSharedOriginal(t *testing.T) {
+	service, store, files, kbID := uploadService(t)
+	content := "%PDF-1 shared"
+	key := StorageKey(kbID, fileHash([]byte(content)), "pdf")
+	first := upload(t, service, kbID, UploadOptions{}, "a.pdf", content)
+	second := upload(t, service, kbID, UploadOptions{AllowDuplicate: true}, "b.pdf", content)
+	text := upload(t, service, kbID, UploadOptions{}, "c.md", "# C\n正文")
+	if err := service.DeleteFile(context.Background(), actor, first.File.ID, appsec.RequestMeta{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := files.objects[key]; !ok {
+		t.Fatal("shared original removed while another file uses it")
+	}
+	if err := service.DeleteFile(context.Background(), actor, second.File.ID, appsec.RequestMeta{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := files.objects[key]; ok {
+		t.Fatal("original kept after the last file was deleted")
+	}
+	locked := len(store.locked)
+	if err := service.DeleteFile(context.Background(), actor, text.File.ID, appsec.RequestMeta{}); err != nil || len(store.locked) != locked {
+		t.Fatalf("text delete err=%v locked=%v", err, store.locked)
+	}
+	if err := service.DeleteFile(context.Background(), actor, text.File.ID, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrNotFound) {
+		t.Fatalf("second delete error = %v", err)
+	}
+	if _, err := service.FileChunks(context.Background(), actor, text.File.ID); !errors.Is(err, appsec.ErrNotFound) {
+		t.Fatalf("chunks of deleted file error = %v", err)
 	}
 }

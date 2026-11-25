@@ -151,6 +151,39 @@ WHERE f.knowledge_base_id=sqlc.arg(knowledge_base_id)
         WHERE c.knowledge_base_id=sqlc.arg(knowledge_base_id) AND NOT c.is_deleted
           AND starts_with(c.path, sqlc.arg(category_path)::text)));
 
+-- name: KnowledgeFileBaseID :one
+SELECT knowledge_base_id FROM knowledge_file WHERE id=$1;
+
+-- name: LockKnowledgeFile :one
+SELECT id,knowledge_base_id,category_id,status,title,file_name,sort_order
+FROM knowledge_file WHERE id=$1 FOR UPDATE;
+
+-- name: UpdateKnowledgeFileInfo :exec
+-- 文件内容只读，只能修改标题、分类与排序，不重新处理。
+UPDATE knowledge_file SET title=sqlc.arg(title),category_id=sqlc.narg(category_id),sort_order=sqlc.arg(sort_order),
+    updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
+WHERE id=sqlc.arg(id);
+
+-- name: MoveKnowledgeFileChunks :exec
+UPDATE knowledge_chunk SET category_id=sqlc.narg(category_id),updated_at=sqlc.arg(updated_at)
+WHERE knowledge_file_id=sqlc.arg(knowledge_file_id);
+
+-- name: RetryKnowledgeFile :exec
+-- PDF 还没有正文时，后台任务会先重新解析。
+UPDATE knowledge_file SET status='PENDING',attempt_count=0,next_attempt_at=sqlc.arg(updated_at),last_error=NULL,
+    updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
+WHERE id=sqlc.arg(id) AND status='FAILED';
+
+-- name: DeleteKnowledgeFile :one
+-- 切块随之级联删除；返回原件路径，事务提交后在路径锁内复核引用再清理。
+DELETE FROM knowledge_file WHERE id=$1 RETURNING storage_key;
+
+-- name: KnowledgeFileChunks :many
+SELECT id,seq,heading_path,page_start,page_end,content,token_count,embedding_version,
+       (embedding IS NOT NULL)::boolean AS embedded,created_at,updated_at
+FROM knowledge_chunk WHERE knowledge_file_id=$1
+ORDER BY seq;
+
 -- name: KnowledgeDuplicateFiles :many
 SELECT id,title,file_name,created_at FROM knowledge_file
 WHERE knowledge_base_id=sqlc.arg(knowledge_base_id) AND file_hash=sqlc.arg(file_hash)

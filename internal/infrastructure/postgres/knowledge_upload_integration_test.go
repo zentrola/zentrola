@@ -272,6 +272,70 @@ func TestKnowledgeFileUploadAPI(t *testing.T) {
 	}
 	download(404404, nil, 404)
 
+	// 修改信息：内容不变，移动分类时切块的分类同步更新。
+	markdownID := page.Items[0].ID
+	markdownPath := "/api/v1/knowledge-files/" + strconv.FormatInt(markdownID, 10)
+	if _, err := pool.Exec(ctx, `INSERT INTO knowledge_chunk (id,knowledge_base_id,knowledge_file_id,category_id,seq,content,content_lower,content_hash,token_count,created_at,updated_at)
+VALUES (5101,$1,$2,$3,0,'请假需提前申请','请假需提前申请',repeat('c',64),10,now(),now())`, base.ID, markdownID, category.ID); err != nil {
+		t.Fatal(err)
+	}
+	var updatedFile kb.File
+	decode(request("PATCH", markdownPath, map[string]any{"title": "员工手册（新版）", "categoryId": nil, "sortOrder": 2}, 200), &updatedFile)
+	if updatedFile.Title != "员工手册（新版）" || updatedFile.CategoryID != nil || updatedFile.SortOrder != 2 || updatedFile.Status != "PENDING" {
+		t.Fatalf("updated file = %+v", updatedFile)
+	}
+	var chunkCategory *int64
+	if err := pool.QueryRow(ctx, `SELECT category_id FROM knowledge_chunk WHERE id=5101`).Scan(&chunkCategory); err != nil || chunkCategory != nil {
+		t.Fatalf("chunk category = %v err=%v", chunkCategory, err)
+	}
+	request("PATCH", markdownPath, map[string]any{"title": "x"}, 400)
+	if e := request("PATCH", markdownPath, map[string]any{"title": "x", "categoryId": "404404", "sortOrder": 0}, 404); e.Code != "KNOWLEDGE_CATEGORY_NOT_FOUND" {
+		t.Fatalf("missing category code = %s", e.Code)
+	}
+
+	// 切块：PDF 切块带页码。
+	pdfPath2 := "/api/v1/knowledge-files/" + strconv.FormatInt(pdfID, 10)
+	var pdfChunks []kb.ChunkView
+	decode(request("GET", pdfPath2+"/chunks", nil, 200), &pdfChunks)
+	if len(pdfChunks) != 0 {
+		t.Fatalf("unprocessed pdf chunks = %+v", pdfChunks)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO knowledge_chunk (id,knowledge_base_id,knowledge_file_id,seq,page_start,page_end,content,content_lower,content_hash,token_count,created_at,updated_at)
+VALUES (5102,$1,$2,0,3,4,'第三页','第三页',repeat('d',64),5,now(),now())`, base.ID, pdfID); err != nil {
+		t.Fatal(err)
+	}
+	decode(request("GET", pdfPath2+"/chunks", nil, 200), &pdfChunks)
+	if len(pdfChunks) != 1 || pdfChunks[0].PageStart == nil || *pdfChunks[0].PageStart != 3 || *pdfChunks[0].PageEnd != 4 {
+		t.Fatalf("pdf chunks = %+v", pdfChunks)
+	}
+	request("GET", "/api/v1/knowledge-files/404404/chunks", nil, 404)
+
+	// 重试：只有 FAILED 可以重试。
+	if e := request("POST", pdfPath2+"/retry", nil, 409); e.Code != "KNOWLEDGE_NOT_RETRYABLE" {
+		t.Fatalf("retry pending code = %s", e.Code)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE knowledge_file SET status='FAILED',attempt_count=5,last_error='未识别到文字' WHERE id=$1`, pdfID); err != nil {
+		t.Fatal(err)
+	}
+	var retried kb.File
+	decode(request("POST", pdfPath2+"/retry", nil, 200), &retried)
+	if retried.Status != "PENDING" || retried.AttemptCount != 0 || retried.LastError != nil {
+		t.Fatalf("retried = %+v", retried)
+	}
+
+	// 删除：共用的原件在仍被引用时保留；md 删除后切块级联删除。
+	request("DELETE", pdfPath2, nil, 200)
+	request("GET", pdfPath2, nil, 404)
+	if _, err := os.Stat(pdfPath); err != nil {
+		t.Fatalf("shared original removed while another file uses it: %v", err)
+	}
+	request("DELETE", markdownPath, nil, 200)
+	request("DELETE", markdownPath, nil, 404)
+	var remainingChunks int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM knowledge_chunk WHERE id IN (5101,5102)`).Scan(&remainingChunks); err != nil || remainingChunks != 0 {
+		t.Fatalf("chunks remain after file deletion: %d err=%v", remainingChunks, err)
+	}
+
 	// 超过文件数上限的文件不处理。
 	result, _ = upload("", []uploadPart{{"files", "1.md", []byte("一")}, {"files", "2.md", []byte("二")}, {"files", "3.md", []byte("三")}, {"files", "4.md", []byte("四")}}, 200)
 	if len(result.Items) != 4 || result.Items[3].Error == nil || result.Items[3].Error.Code != "KNOWLEDGE_UPLOAD_TOO_MANY_FILES" {

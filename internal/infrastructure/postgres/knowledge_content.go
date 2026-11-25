@@ -361,3 +361,62 @@ func (s *knowledgeSession) FileSource(ctx context.Context, id int64) (kb.FileSou
 		StorageKey: r.StorageKey, Content: r.Content, ContentHash: r.ContentHash, CreatedAt: r.CreatedAt.Time.UTC(),
 	}, nil
 }
+
+func (s *knowledgeSession) FileChunks(ctx context.Context, id int64) ([]kb.ChunkView, error) {
+	rows, err := s.q.KnowledgeFileChunks(ctx, &id)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]kb.ChunkView, 0, len(rows))
+	for _, r := range rows {
+		result = append(result, kb.ChunkView{
+			ID: r.ID, Seq: int(r.Seq), HeadingPath: r.HeadingPath, PageStart: optionalInt(r.PageStart), PageEnd: optionalInt(r.PageEnd),
+			Content: r.Content, TokenCount: int(r.TokenCount), Embedded: r.Embedded, EmbeddingVersion: optionalInt(r.EmbeddingVersion),
+			CreatedAt: r.CreatedAt.Time.UTC(), UpdatedAt: r.UpdatedAt.Time.UTC(),
+		})
+	}
+	return result, nil
+}
+
+// LockFile 先锁所属知识库再锁文件，与其他写入保持相同的加锁顺序。
+func (s *knowledgeSession) LockFile(ctx context.Context, id int64) (kb.FileState, error) {
+	knowledgeBaseID, err := s.q.KnowledgeFileBaseID(ctx, id)
+	if err != nil {
+		return kb.FileState{}, err
+	}
+	if _, err := s.q.LockKnowledgeBase(ctx, knowledgeBaseID); err != nil {
+		return kb.FileState{}, err
+	}
+	r, err := s.q.LockKnowledgeFile(ctx, id)
+	if err != nil {
+		return kb.FileState{}, err
+	}
+	return kb.FileState{
+		ID: r.ID, KnowledgeBaseID: r.KnowledgeBaseID, CategoryID: r.CategoryID, Status: r.Status, Title: r.Title,
+		FileName: r.FileName, SortOrder: r.SortOrder,
+	}, nil
+}
+
+func (s *knowledgeSession) UpdateFile(ctx context.Context, before, after kb.FileState, at time.Time) error {
+	updatedAt := pgTime(at)
+	if err := s.q.UpdateKnowledgeFileInfo(ctx, dbgen.UpdateKnowledgeFileInfoParams{
+		ID: after.ID, Title: after.Title, CategoryID: after.CategoryID, SortOrder: after.SortOrder,
+		UpdatedBy: actorRef(s.actor.ID), UpdatedAt: updatedAt,
+	}); err != nil {
+		return err
+	}
+	if sameCategory(before.CategoryID, after.CategoryID) {
+		return nil
+	}
+	return s.q.MoveKnowledgeFileChunks(ctx, dbgen.MoveKnowledgeFileChunksParams{
+		KnowledgeFileID: &after.ID, CategoryID: after.CategoryID, UpdatedAt: updatedAt,
+	})
+}
+
+func (s *knowledgeSession) RetryFile(ctx context.Context, id int64, at time.Time) error {
+	return s.q.RetryKnowledgeFile(ctx, dbgen.RetryKnowledgeFileParams{ID: id, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(at)})
+}
+
+func (s *knowledgeSession) DeleteFile(ctx context.Context, id int64) (*string, error) {
+	return s.q.DeleteKnowledgeFile(ctx, id)
+}

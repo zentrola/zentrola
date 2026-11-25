@@ -192,6 +192,7 @@ type Reader interface {
 	Files(context.Context, FileQuery, Page) ([]File, error)
 	CountFiles(context.Context, FileQuery) (int64, error)
 	FileSource(context.Context, int64) (FileSource, error)
+	FileChunks(context.Context, int64) ([]ChunkView, error)
 }
 
 type Writer interface {
@@ -223,6 +224,13 @@ type Writer interface {
 	// DuplicateFiles 返回同一知识库内 file_hash 相同的已有文件，最多 limit 条，按 ID 升序。
 	DuplicateFiles(ctx context.Context, knowledgeBaseID int64, fileHash string, limit int) ([]DuplicateFile, error)
 	CreateFile(context.Context, FileRecord, time.Time) error
+	// LockFile 先锁所属知识库再锁文件。
+	LockFile(context.Context, int64) (FileState, error)
+	// UpdateFile 写入标题、分类与排序；分类变化时同步切块的分类。
+	UpdateFile(ctx context.Context, before, after FileState, at time.Time) error
+	RetryFile(context.Context, int64, time.Time) error
+	// DeleteFile 物理删除文件记录（切块级联删除），返回原件路径；md/txt 没有原件时为空。
+	DeleteFile(context.Context, int64) (*string, error)
 	Audit(context.Context, Audit, appsec.RequestMeta) error
 }
 
