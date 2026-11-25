@@ -383,16 +383,29 @@ func (s *Service) DeleteKnowledgeBase(ctx context.Context, actor admin.Identity,
 	return nil
 }
 
+// removeFiles 在事务提交后清理原件：同一路径只处理一次，在路径锁内复核没有记录再引用时才删除，
+// 失败只记录日志，留下的孤儿文件由后续清理命令处理。
 func (s *Service) removeFiles(ctx context.Context, keys []string) {
 	if s.files == nil {
 		return
 	}
+	seen := make(map[string]struct{}, len(keys))
 	for _, key := range keys {
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
 		removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		if err := s.files.Delete(removeCtx, key); err != nil {
+		err := s.store.LockStorageKey(removeCtx, key, func(referenced bool) error {
+			if referenced {
+				return nil
+			}
+			return s.files.Delete(removeCtx, key)
+		})
+		cancel()
+		if err != nil {
 			s.logger.WarnContext(ctx, "knowledge file removal failed", "storage_key", key, "error_code", "KNOWLEDGE_FILE_DELETE_FAILED")
 		}
-		cancel()
 	}
 }
 

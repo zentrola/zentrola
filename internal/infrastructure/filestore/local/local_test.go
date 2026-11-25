@@ -14,6 +14,9 @@ import (
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 )
 
+// hash 返回由同一字符重复组成的 64 位小写 hex，作为测试用的文件哈希。
+func hash(digit string) string { return strings.Repeat(digit, 64) }
+
 func newStore(t *testing.T) *Store {
 	t.Helper()
 	store, err := New(filepath.Join(t.TempDir(), "knowledge"))
@@ -65,12 +68,12 @@ func TestCheckCreatesRootAndLeavesNoProbe(t *testing.T) {
 func TestPutOpenDeleteRoundTrip(t *testing.T) {
 	store := newStore(t)
 	ctx := context.Background()
-	key := kb.StorageKey(101, 205, "pdf")
+	key := kb.StorageKey(101, hash("a"), "pdf")
 	content := []byte("%PDF-1.7 content")
 	if err := store.Put(ctx, key, bytes.NewReader(content), int64(len(content))); err != nil {
 		t.Fatal(err)
 	}
-	if names := entries(t, store.Root()); len(names) != 1 || names[0] != "kb/101/205.pdf" {
+	if names := entries(t, store.Root()); len(names) != 1 || names[0] != "kb/101/"+hash("a")+".pdf" {
 		t.Fatalf("stored files = %v", names)
 	}
 	file, err := store.Open(ctx, key)
@@ -107,15 +110,15 @@ func TestPutOpenDeleteRoundTrip(t *testing.T) {
 func TestDeleteKeepsNonEmptyDirectories(t *testing.T) {
 	store := newStore(t)
 	ctx := context.Background()
-	for _, id := range []int64{1, 2} {
-		if err := store.Put(ctx, kb.StorageKey(7, id, "pdf"), strings.NewReader("x"), 1); err != nil {
+	for _, digit := range []string{"1", "2"} {
+		if err := store.Put(ctx, kb.StorageKey(7, hash(digit), "pdf"), strings.NewReader("x"), 1); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := store.Delete(ctx, kb.StorageKey(7, 1, "pdf")); err != nil {
+	if err := store.Delete(ctx, kb.StorageKey(7, hash("1"), "pdf")); err != nil {
 		t.Fatal(err)
 	}
-	if names := entries(t, store.Root()); len(names) != 1 || names[0] != "kb/7/2.pdf" {
+	if names := entries(t, store.Root()); len(names) != 1 || names[0] != "kb/7/"+hash("2")+".pdf" {
 		t.Fatalf("remaining files = %v", names)
 	}
 }

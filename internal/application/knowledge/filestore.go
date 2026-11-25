@@ -28,12 +28,20 @@ func ValidStorageKey(key string) bool {
 	return len(key) <= MaxStorageKeyBytes && storageKeyPattern.MatchString(key) && !strings.Contains(key, "..")
 }
 
-// StorageKey 生成原件路径 kb/<知识库 ID>/<文件 ID>.<扩展名>；不使用用户的文件名。
-func StorageKey(knowledgeBaseID, fileID int64, extension string) string {
-	return "kb/" + strconv.FormatInt(knowledgeBaseID, 10) + "/" + strconv.FormatInt(fileID, 10) + "." + extension
+// fileHashPattern 与 knowledge_file.file_hash 的数据库约束一致：原始字节的 SHA-256，小写 hex。
+var fileHashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// ValidFileHash 判断是否为小写 hex 的 SHA-256。
+func ValidFileHash(hash string) bool { return fileHashPattern.MatchString(hash) }
+
+// StorageKey 按文件哈希生成原件路径 kb/<知识库 ID>/<文件哈希>.<扩展名>，不使用用户的文件名。
+// 同一知识库内内容相同的文件得到同一路径并共用一份原件；fileHash 须满足 ValidFileHash。
+func StorageKey(knowledgeBaseID int64, fileHash, extension string) string {
+	return "kb/" + strconv.FormatInt(knowledgeBaseID, 10) + "/" + fileHash + "." + extension
 }
 
 // FileStore 保存上传文件的原件。key 由 StorageKey 生成；实现必须拒绝不满足 ValidStorageKey 的路径。
+// 原件可能被多条记录共用，删除前须在 Store.LockStorageKey 内确认已无记录引用。
 type FileStore interface {
 	// Put 原子写入原件：写完并落盘后才对 Open 可见；读到的字节数与 size 不一致时返回 appsec.ErrInvalidArgument 且不留下文件。
 	Put(ctx context.Context, key string, r io.Reader, size int64) error

@@ -818,6 +818,18 @@ func (q *Queries) KnowledgeReindexEstimate(ctx context.Context, knowledgeBaseID 
 	return i, err
 }
 
+const knowledgeStorageKeyReferenced = `-- name: KnowledgeStorageKeyReferenced :one
+SELECT EXISTS(SELECT 1 FROM knowledge_file WHERE storage_key=$1::text)::boolean
+`
+
+// 原件按文件哈希命名，可能被同一知识库内的多条记录共用；只有不再被引用时才能删除。
+func (q *Queries) KnowledgeStorageKeyReferenced(ctx context.Context, storageKey string) (bool, error) {
+	row := q.db.QueryRow(ctx, knowledgeStorageKeyReferenced, storageKey)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const lockKnowledgeArticle = `-- name: LockKnowledgeArticle :one
 SELECT id,knowledge_base_id,category_id,status,title,content_hash,byte_size,sort_order
 FROM knowledge_article WHERE id=$1 FOR UPDATE

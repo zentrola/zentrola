@@ -71,6 +71,30 @@ func (s *KnowledgeStore) run(ctx context.Context, actor admin.Identity, write bo
 	return s.knowledgeError(ctx, "commit_transaction", tx.Commit(ctx))
 }
 
+// knowledgeStorageLockClass 是原件路径锁的 advisory lock 类别；双参数形式与单个 bigint 的锁空间不重叠。
+const knowledgeStorageLockClass = 829314010
+
+// LockStorageKey 在短事务内按路径哈希加 advisory lock，复核是否仍有文件记录引用该路径后执行 fn；
+// 锁随事务结束释放。不复核管理员身份：它只在已授权的写事务提交后做清理。
+func (s *KnowledgeStore) LockStorageKey(ctx context.Context, key string, fn func(referenced bool) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return s.knowledgeError(ctx, "begin_transaction", err)
+	}
+	defer tx.Rollback(context.Background())
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1, hashtext($2))", knowledgeStorageLockClass, key); err != nil {
+		return s.knowledgeError(ctx, "acquire_storage_key_lock", err)
+	}
+	referenced, err := dbgen.New(tx).KnowledgeStorageKeyReferenced(ctx, key)
+	if err != nil {
+		return s.knowledgeError(ctx, "check_storage_key_reference", err)
+	}
+	if err := fn(referenced); err != nil {
+		return err
+	}
+	return s.knowledgeError(ctx, "commit_transaction", tx.Commit(ctx))
+}
+
 func (s *KnowledgeStore) knowledgeError(ctx context.Context, operation string, err error) error {
 	mapped := knowledgeError(err)
 	if err != nil && errors.Is(mapped, appsec.ErrUnavailable) && !errors.Is(err, appsec.ErrUnavailable) {

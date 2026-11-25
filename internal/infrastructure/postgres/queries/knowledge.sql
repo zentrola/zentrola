@@ -99,6 +99,10 @@ DELETE FROM knowledge_article WHERE knowledge_base_id=$1;
 -- 返回需要在事务提交后从文件存储删除的原件路径。
 DELETE FROM knowledge_file WHERE knowledge_base_id=$1 RETURNING storage_key;
 
+-- name: KnowledgeStorageKeyReferenced :one
+-- 原件按文件哈希命名，可能被同一知识库内的多条记录共用；只有不再被引用时才能删除。
+SELECT EXISTS(SELECT 1 FROM knowledge_file WHERE storage_key=sqlc.arg(storage_key)::text)::boolean;
+
 -- name: KnowledgeBaseExists :one
 SELECT EXISTS(SELECT 1 FROM knowledge_base WHERE id=$1 AND NOT is_deleted)::boolean;
 

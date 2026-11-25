@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,6 +36,14 @@ type fakeStore struct {
 	contents      map[int64]string
 	chunkMoves    []int64
 	contentWrites int
+	// referenced 是仍被其他文件记录引用的原件路径；locked 记录加锁清理过的路径。
+	referenced map[string]bool
+	locked     []string
+}
+
+func (f *fakeStore) LockStorageKey(_ context.Context, key string, fn func(bool) error) error {
+	f.locked = append(f.locked, key)
+	return fn(f.referenced[key])
 }
 
 func newFakeStore() *fakeStore {
@@ -392,15 +401,21 @@ func TestDeleteKnowledgeBaseDropsIndexesAndFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	indexes.calls = nil
-	store.deleteKeys = []string{"kb/101/5.pdf"}
+	shared, unique, kept := StorageKey(101, strings.Repeat("a", 64), "pdf"), StorageKey(101, strings.Repeat("b", 64), "pdf"), StorageKey(101, strings.Repeat("c", 64), "pdf")
+	// 两条记录共用同一原件时路径重复返回；仍被引用的路径不删除。
+	store.deleteKeys = []string{shared, unique, shared, kept}
+	store.referenced = map[string]bool{kept: true}
 	if err := service.DeleteKnowledgeBase(context.Background(), actor, created.ID, appsec.RequestMeta{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(store.deleted) != 1 || len(indexes.calls) != 1 || indexes.calls[0] != (indexCall{"drop", created.ID, 0, 0}) {
 		t.Fatalf("delete side effects: deleted=%v indexes=%+v", store.deleted, indexes.calls)
 	}
-	if len(files.removed) != 1 || files.removed[0] != "kb/101/5.pdf" {
+	if len(files.removed) != 2 || files.removed[0] != shared || files.removed[1] != unique {
 		t.Fatalf("files removed = %v", files.removed)
+	}
+	if len(store.locked) != 3 {
+		t.Fatalf("locked keys = %v", store.locked)
 	}
 	if err := service.DeleteKnowledgeBase(context.Background(), actor, created.ID, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrNotFound) {
 		t.Fatalf("second delete error = %v", err)

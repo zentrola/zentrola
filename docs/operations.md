@@ -106,7 +106,8 @@ Uploaded knowledge base PDFs are stored in a local directory, and the extracted 
 - The image working directory is `/app`, so the default is `/app/data/knowledge`, which is inside the `zentrola_data` volume. Compose deployments need no extra mount.
 - At startup the Backend creates the directory and writes, reads back, and removes a probe file. If the directory is not writable, the Backend stops; check the mount and permissions. The container runs as the `zentrola` user (uid 10001), which must be able to write to a mounted host directory.
 - In multi-instance or multi-replica Kubernetes deployments, every Backend instance must share this directory (for example NFS or a `ReadWriteMany` PVC). `hostPath` and `ReadWriteOnce` volumes are only suitable for a single replica; otherwise other instances cannot find the original files.
-- Files are stored as `kb/<knowledge base ID>/<file ID>.pdf`; the uploaded file name is never used in the path. Each write goes to a temporary file that is synced to disk and then renamed. When a file or knowledge base is deleted, the original is removed only after the database transaction commits; a removal failure is logged as `KNOWLEDGE_FILE_DELETE_FAILED` and does not fail the operation.
+- Files are named by the SHA-256 of their content and stored as `kb/<knowledge base ID>/<file hash>.pdf`; the uploaded file name is never used in the path. Confirmed duplicate uploads in the same knowledge base share one original. Each write goes to a temporary file that is synced to disk and then renamed.
+- When a file or knowledge base is deleted, the original is cleaned up only after the database transaction commits, and only when no other file record still uses it; a removal failure is logged as `KNOWLEDGE_FILE_DELETE_FAILED` and does not fail the operation.
 
 ## Cost settlement and usage rating
 
