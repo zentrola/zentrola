@@ -70,6 +70,7 @@ function protocolLabel(protocol: string) {
     OPENAI_CHAT: 'OpenAI Chat',
     OPENAI_RESPONSES: 'OpenAI Responses',
     OPENAI_IMAGES: 'OpenAI Images',
+    OPENAI_EMBEDDINGS: 'OpenAI Embeddings',
     ANTHROPIC: 'Anthropic',
     ANTHROPIC_MESSAGES: 'Anthropic',
   }

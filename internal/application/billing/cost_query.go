@@ -444,7 +444,7 @@ func validateUsageCostQuery(actor admin.Identity, filter *UsageCostFilter, paged
 		}
 	}
 	if !oneOf(filter.PrincipalType, "", "MEMBER", "APPLICATION") ||
-		!oneOf(filter.ClientProtocol, "", "OPENAI_CHAT", "OPENAI_RESPONSES", "OPENAI_IMAGES", "ANTHROPIC_MESSAGES") ||
+		!oneOf(filter.ClientProtocol, "", "OPENAI_CHAT", "OPENAI_RESPONSES", "OPENAI_IMAGES", "OPENAI_EMBEDDINGS", "ANTHROPIC_MESSAGES") ||
 		!oneOf(filter.Status, "", "SUCCESS", "FAILED", "CANCELLED") ||
 		!oneOf(filter.RatingStatus, "", "RATED", "SUBSCRIPTION_SHARED", "INCOMPLETE_TOKENS", "MISSING_PRICE", "PENDING_RATING", "NOT_BILLABLE") ||
 		!oneOf(filter.BillingType, "", "API_KEY", "SUBSCRIPTION") ||

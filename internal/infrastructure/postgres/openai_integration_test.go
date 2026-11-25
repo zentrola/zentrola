@@ -54,6 +54,17 @@ func TestOpenAIIntegration(t *testing.T) {
 	flash := createActiveTestModel(t, ctx, management, actor, "deepseek-v4-flash", "DeepSeek V4 Flash", []string{"TEXT"})
 	pro := createActiveTestModel(t, ctx, management, actor, "deepseek-v4-pro", "DeepSeek V4 Pro", []string{"TEXT"})
 	claude := createActiveTestModel(t, ctx, management, actor, "claude-sonnet", "Claude Sonnet", []string{"TEXT", "IMAGE"})
+	dimensions, maxInputTokens := int32(1024), int32(8192)
+	embedding, err := management.CreateModel(ctx, actor, mgmt.ModelInput{
+		Code: "text-embedding-v4", Name: "Text Embedding V4", Type: "EMBEDDING",
+		EmbeddingDimensions: &dimensions, MaxInputTokens: &maxInputTokens,
+	}, appsec.RequestMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := management.SetModelStatus(ctx, actor, embedding.ID, "ACTIVE", appsec.RequestMeta{}); err != nil {
+		t.Fatal(err)
+	}
 	provider := createTestProvider(t, ctx, pool, management, actor, "DeepSeek 测试服务商",
 		[]mgmt.ProviderEndpoint{
 			{ProtocolType: "ANTHROPIC", BaseURL: "https://api.deepseek.com/anthropic"},
@@ -62,6 +73,7 @@ func TestOpenAIIntegration(t *testing.T) {
 		[]mgmt.ProviderMappingInput{
 			{ModelID: flash.ID, UpstreamModelCode: "deepseek-v4-flash"},
 			{ModelID: pro.ID, UpstreamModelCode: "deepseek-v4-pro"},
+			{ModelID: embedding.ID, UpstreamModelCode: "upstream-embedding"},
 		})
 	anthropicProvider := createTestProvider(t, ctx, pool, management, actor, "Anthropic 测试服务商",
 		[]mgmt.ProviderEndpoint{{ProtocolType: "ANTHROPIC", BaseURL: "https://api.anthropic.com"}},
@@ -91,6 +103,10 @@ func TestOpenAIIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := management.SetGroupModel(ctx, actor, group.ID, modelID, true, appsec.RequestMeta{}); err != nil {
+		t.Fatal(err)
+	}
+	// 向量模型已授权，但不应出现在 /v1/models 中。
+	if err := management.SetGroupModel(ctx, actor, group.ID, embedding.ID, true, appsec.RequestMeta{}); err != nil {
 		t.Fatal(err)
 	}
 	keys := appsec.NewKeys(securityStore, ids)
@@ -145,6 +161,11 @@ func TestOpenAIIntegration(t *testing.T) {
 					t.Error("wrong OpenAI Images route")
 				}
 				body = `{"created":1,"data":[{"b64_json":"aW1hZ2U="}]}`
+			} else if q.Protocol == gw.OpenAIEmbeddingsProtocol {
+				if q.Path != "/v1/embeddings" || r.UpstreamModel != "upstream-embedding" || !strings.Contains(string(q.Body), `"model":"upstream-embedding"`) {
+					t.Error("wrong OpenAI Embeddings route")
+				}
+				body = `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2]}],"model":"upstream-embedding","usage":{"prompt_tokens":4,"total_tokens":4}}`
 			} else if q.Protocol == gw.OpenAIResponsesProtocol {
 				if q.Path != "/v1/responses" {
 					t.Error("wrong OpenAI Responses route")
@@ -249,8 +270,15 @@ func TestOpenAIIntegration(t *testing.T) {
 	if !strings.Contains(string(images), `"b64_json":"aW1hZ2U="`) {
 		t.Fatal("Images response changed")
 	}
+	embeddings := call("embeddings", "POST", "/v1/embeddings", `{"model":"text-embedding-v4","input":"向量化文本"}`, key.Key, 200)
+	if !strings.Contains(string(embeddings), `"embedding":[0.1,0.2]`) {
+		t.Fatal("Embeddings response changed")
+	}
 	call("anthropic", "POST", "/anthropic/v1/messages", `{"model":"deepseek-v4-flash"}`, key.Key, 200)
 	before := calls.Load()
+	call("embeddings_chat_model", "POST", "/v1/embeddings", `{"model":"deepseek-v4-flash","input":"x"}`, key.Key, 400)
+	call("chat_embedding_model", "POST", "/v1/chat/completions", `{"model":"text-embedding-v4"}`, key.Key, 400)
+	call("embeddings_stream", "POST", "/v1/embeddings", `{"model":"text-embedding-v4","input":"x","stream":true}`, key.Key, 400)
 	call("no_key", "POST", "/v1/chat/completions", `{}`, "", 401)
 	call("admin_key", "POST", "/v1/chat/completions", `{}`, login.Token, 401)
 	call("method", "GET", "/v1/chat/completions", "", key.Key, 405)
@@ -342,10 +370,14 @@ func TestOpenAIIntegration(t *testing.T) {
 	if r := byID[requestIDs["images"]]; r.ClientProtocol != "OPENAI_IMAGES" || r.Status != "SUCCESS" || r.InputTokens != nil || r.OutputTokens != nil || r.ProviderModelID != byID[requestIDs["normal"]].ProviderModelID {
 		t.Fatalf("OpenAI Images usage invalid: %+v", r)
 	}
+	if r := byID[requestIDs["embeddings"]]; r.ClientProtocol != "OPENAI_EMBEDDINGS" || r.Status != "SUCCESS" ||
+		r.InputTokens == nil || *r.InputTokens != 4 || r.OutputTokens == nil || *r.OutputTokens != 0 || r.ModelID != embedding.ID {
+		t.Fatalf("OpenAI Embeddings usage invalid: input=%v output=%v row=%+v", tokenValue(r.InputTokens), tokenValue(r.OutputTokens), r)
+	}
 	if r := byID[requestIDs["anthropic"]]; r.ClientProtocol != "ANTHROPIC_MESSAGES" || r.Status != "SUCCESS" || r.ProviderModelID != byID[requestIDs["normal"]].ProviderModelID {
 		t.Fatal("shared provider-model attribution lost")
 	}
-	for _, name := range []string{"wrong_protocol", "images_anthropic_only", "denied", "disabled", "bad"} {
+	for _, name := range []string{"wrong_protocol", "images_anthropic_only", "denied", "disabled", "bad", "embeddings_chat_model", "chat_embedding_model", "embeddings_stream"} {
 		if _, ok := byID[requestIDs[name]]; ok {
 			t.Fatal("local failure was recorded as upstream usage")
 		}

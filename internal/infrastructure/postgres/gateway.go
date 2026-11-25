@@ -88,8 +88,7 @@ func (s *GatewayStore) ResolveCandidates(ctx context.Context, identity appsec.Pr
 		return nil, gw.ErrPermission
 	}
 	// 授权检查之后再判断类型，避免未授权的 Key 探测模型类型。
-	// 目前网关的协议都是对话或图片接口，只接受对话模型；向量化接口在后续版本单独放行向量模型。
-	if m.ModelType != catalog.ModelTypeChat {
+	if m.ModelType != gw.RequiredModelType(protocol) {
 		return nil, gw.ErrModelType
 	}
 	quotaConfiguration, err := q.GatewayTokenQuotaConfiguration(ctx, dbgen.GatewayTokenQuotaConfigurationParams{
@@ -137,7 +136,7 @@ func (s *GatewayStore) ResolveCandidates(ctx context.Context, identity appsec.Pr
 	seen := make(map[candidateKey]struct{}, len(rows))
 	routes := make([]gw.Route, 0, len(rows))
 	for _, row := range rows {
-		if protocol == gw.OpenAIImagesProtocol && row.ProtocolType != gw.OpenAIEndpoint {
+		if (protocol == gw.OpenAIImagesProtocol || protocol == gw.OpenAIEmbeddingsProtocol) && row.ProtocolType != gw.OpenAIEndpoint {
 			continue
 		}
 		if row.AuthType == mgmt.AuthTypeSubscription && !subscriptionSupportsProtocol(row.AuthAdapter, protocol) {
@@ -184,7 +183,22 @@ func (s *GatewayStore) ResolveCandidates(ctx context.Context, identity appsec.Pr
 	if protocol == gw.OpenAIProtocol {
 		routes = preferExistingChatRoutes(routes)
 	}
+	if protocol == gw.OpenAIEmbeddingsProtocol {
+		routes = singleProviderMappingRoutes(routes)
+	}
 	return routes, nil
+}
+
+// singleProviderMappingRoutes 只保留排序最前的服务商映射。向量模型不跨服务商故障转移，
+// 避免同一知识库混入不同上游生成的向量；同一映射下的多个凭证仍可依次重试。
+func singleProviderMappingRoutes(routes []gw.Route) []gw.Route {
+	result := make([]gw.Route, 0, len(routes))
+	for _, route := range routes {
+		if route.ProviderModelID == routes[0].ProviderModelID {
+			result = append(result, route)
+		}
+	}
+	return result
 }
 
 // Existing Chat routes retain their order. A Codex subscription is a
@@ -207,7 +221,7 @@ func gatewayEndpointProtocols(protocol string) []string {
 	if protocol == gw.AnthropicProtocol {
 		return []string{gw.AnthropicEndpoint, gw.OpenAIEndpoint}
 	}
-	if protocol == gw.OpenAIImagesProtocol {
+	if protocol == gw.OpenAIImagesProtocol || protocol == gw.OpenAIEmbeddingsProtocol {
 		return []string{gw.OpenAIEndpoint}
 	}
 	return []string{gw.OpenAIEndpoint, gw.AnthropicEndpoint}

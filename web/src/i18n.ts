@@ -256,6 +256,7 @@ export const i18n = createI18n({
           OPENAI_CHAT: 'OpenAI Chat',
           OPENAI_RESPONSES: 'OpenAI Responses',
           OPENAI_IMAGES: 'OpenAI Images',
+          OPENAI_EMBEDDINGS: 'OpenAI Embeddings',
           ANTHROPIC_MESSAGES: 'Anthropic Messages',
         },
         principalTypes: { MEMBER: '用户', APPLICATION: '应用' },

@@ -40,7 +40,7 @@ var (
 	ErrInvalid        = &Failure{"INVALID_REQUEST", "invalid_request_error", "The request is invalid. Check the request path, headers, and body.", 400}
 	ErrModelUnknown   = &Failure{"MODEL_NOT_FOUND", "not_found_error", "The requested model is not configured.", 404}
 	ErrModelDisabled  = &Failure{"MODEL_DISABLED", "permission_error", "The requested model is disabled. Enable it before retrying.", 403}
-	ErrModelType      = &Failure{"MODEL_TYPE_UNSUPPORTED", "invalid_request_error", "The requested model does not support this endpoint. Use a chat model for chat and image requests.", 400}
+	ErrModelType      = &Failure{"MODEL_TYPE_UNSUPPORTED", "invalid_request_error", "The requested model does not support this endpoint. Use a chat model for chat and image requests, and an embedding model for embeddings.", 400}
 	ErrPermission     = &Failure{"MODEL_PERMISSION_DENIED", "permission_error", "The API key is not authorized to use the requested model.", 403}
 	ErrRoute          = &Failure{"MODEL_ROUTE_UNAVAILABLE", "api_error", "No active provider route is available for the requested model. Enable a provider and configure its endpoint and model mapping.", 503}
 	ErrRouteCooldown  = &Failure{"MODEL_ROUTE_COOLDOWN", "api_error", "All configured provider routes for the requested model are temporarily cooling down after upstream failures. Retry later.", 503}
@@ -79,10 +79,20 @@ const AnthropicProtocol = "ANTHROPIC_MESSAGES"
 const OpenAIProtocol = "OPENAI_CHAT"
 const OpenAIResponsesProtocol = "OPENAI_RESPONSES"
 const OpenAIImagesProtocol = "OPENAI_IMAGES"
+const OpenAIEmbeddingsProtocol = "OPENAI_EMBEDDINGS"
 
 // IsOpenAIProtocol 判断客户端协议是否属于 OpenAI 协议族。
 func IsOpenAIProtocol(protocol string) bool {
-	return protocol == OpenAIProtocol || protocol == OpenAIResponsesProtocol || protocol == OpenAIImagesProtocol
+	return protocol == OpenAIProtocol || protocol == OpenAIResponsesProtocol ||
+		protocol == OpenAIImagesProtocol || protocol == OpenAIEmbeddingsProtocol
+}
+
+// RequiredModelType 返回客户端协议要求的模型类型：向量化接口只接受向量模型，其余接口只接受对话模型。
+func RequiredModelType(protocol string) string {
+	if protocol == OpenAIEmbeddingsProtocol {
+		return catalog.ModelTypeEmbedding
+	}
+	return catalog.ModelTypeChat
 }
 
 const AnthropicEndpoint = "ANTHROPIC"
@@ -363,6 +373,7 @@ func (s *Service) Forward(ctx context.Context, identity appsec.PrincipalIdentity
 		(request.Protocol == OpenAIProtocol && request.Path != "/v1/chat/completions") ||
 		(request.Protocol == OpenAIResponsesProtocol && request.Path != "/v1/responses") ||
 		(request.Protocol == OpenAIImagesProtocol && request.Path != "/v1/images/generations") ||
+		(request.Protocol == OpenAIEmbeddingsProtocol && request.Path != "/v1/embeddings") ||
 		(request.Protocol != AnthropicProtocol && !IsOpenAIProtocol(request.Protocol)) {
 		return nil, ErrInvalid
 	}
@@ -374,7 +385,8 @@ func (s *Service) Forward(ctx context.Context, identity appsec.PrincipalIdentity
 	if err != nil {
 		return nil, err
 	}
-	if request.Path == "/v1/messages/count_tokens" && parsed.Stream {
+	// 向量化接口没有流式响应。
+	if (request.Path == "/v1/messages/count_tokens" || request.Protocol == OpenAIEmbeddingsProtocol) && parsed.Stream {
 		return nil, ErrInvalid
 	}
 	routes, err := s.routes(ctx, identity, parsed.Model, request.Protocol)

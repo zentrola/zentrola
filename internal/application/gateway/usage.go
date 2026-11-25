@@ -87,6 +87,33 @@ func NewOpenAIUsageObserver(stream bool) *UsageObserver {
 	return o
 }
 
+// NewOpenAIEmbeddingsUsageObserver 解析 Embeddings 的 JSON 响应：
+// {"object":"list","data":[...],"usage":{"prompt_tokens":N,"total_tokens":N}}。
+// 向量化只消耗输入 Token，输出 Token 记为 0；data 中的向量只被扫描跳过，不缓存。
+func NewOpenAIEmbeddingsUsageObserver() *UsageObserver {
+	o := &UsageObserver{openai: true}
+	o.json.kindKey = "object"
+	o.json.allowNullUsage = true
+	o.json.accept = func(key string, raw []byte) {
+		if key == "object" {
+			var object string
+			if json.Unmarshal(raw, &object) != nil || object != "list" {
+				o.failed = true
+			} else {
+				o.start = true
+			}
+		}
+		if key == "usage" && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			o.update(raw)
+			if o.output == nil {
+				zero := int64(0)
+				o.output = &zero
+			}
+		}
+	}
+	return o
+}
+
 func NewOpenAIResponsesUsageObserver(stream bool) *UsageObserver {
 	o := &UsageObserver{stream: stream, openai: true, responses: true}
 	o.json.kindKey = "object"
@@ -807,6 +834,11 @@ func (j *metadataJSON) byte(b byte) {
 		return
 	}
 	if strings.ContainsRune(" \r\n\t", rune(b)) {
+		return
+	}
+	// 根对象之前只允许空白；SSE 的 "data:" 等前缀不能被当成 JSON 跳过。
+	if len(j.stack) == 0 && b != '{' {
+		j.invalid = true
 		return
 	}
 	if len(j.stack) == 1 && j.wantValue {

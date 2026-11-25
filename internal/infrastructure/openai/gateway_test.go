@@ -153,6 +153,42 @@ func TestImageGenerationRejectsSubscriptionCredential(t *testing.T) {
 	}
 }
 
+func TestEmbeddingsForwarding(t *testing.T) {
+	c := NewGatewayClient(time.Second)
+	const body = `{"model":"text-embedding-v4","input":["第一段","second"],"dimensions":1024}`
+	c.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://api.example.com/v1/embeddings" || r.Method != http.MethodPost {
+			t.Fatalf("unexpected Embeddings URL: %s", r.URL)
+		}
+		if r.Header.Get("Authorization") != "Bearer upstream-only" {
+			t.Fatalf("unexpected Embeddings headers: %+v", r.Header)
+		}
+		data, _ := io.ReadAll(r.Body)
+		if string(data) != body {
+			t.Fatalf("Embeddings request changed: %s", data)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"object":"list","data":[],"usage":{"prompt_tokens":3,"total_tokens":3}}`)),
+		}, nil
+	})
+	response, err := c.Open(context.Background(), gw.Route{BaseURL: "https://api.example.com/v1"}, gw.Request{
+		Protocol: gw.OpenAIEmbeddingsProtocol,
+		Path:     "/v1/embeddings",
+		Body:     []byte(body),
+	}, []byte("upstream-only"))
+	if err != nil || response.Status != http.StatusOK {
+		t.Fatalf("Embeddings forwarding failed: response=%+v err=%v", response, err)
+	}
+	response.Body.Close()
+	if _, err := c.Open(context.Background(), gw.Route{AuthType: "SUBSCRIPTION", AuthAdapter: "OPENAI_CODEX"}, gw.Request{
+		Protocol: gw.OpenAIEmbeddingsProtocol, Path: "/v1/embeddings", Body: []byte(body),
+	}, []byte("subscription")); !errors.Is(err, gw.ErrRoute) {
+		t.Fatalf("Embeddings accepted a subscription credential: %v", err)
+	}
+}
+
 func TestCodexSubscriptionResponsesForwarding(t *testing.T) {
 	c := NewGatewayClient(time.Second)
 	var headers http.Header

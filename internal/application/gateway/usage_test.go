@@ -285,3 +285,42 @@ func TestOpenAIResponsesOversizedTerminalEventsAreObserved(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenAIEmbeddingsUsageObserver(t *testing.T) {
+	vector := "[" + strings.TrimSuffix(strings.Repeat("0.0123456,", 200000), ",") + "]"
+	body := `{"object":"list","data":[{"object":"embedding","index":0,"embedding":` + vector + `}],"model":"text-embedding-v4","usage":{"prompt_tokens":12,"total_tokens":12}}`
+	for _, chunk := range []int{1, 4096, len(body)} {
+		o := NewOpenAIEmbeddingsUsageObserver()
+		for i := 0; i < len(body); i += chunk {
+			o.Feed([]byte(body[i:min(i+chunk, len(body))]))
+		}
+		if !o.Complete() {
+			t.Fatal("valid embeddings response did not complete")
+		}
+		input, output, cached := o.Tokens(true)
+		if input == nil || *input != 12 || output == nil || *output != 0 || cached != nil {
+			t.Fatalf("tokens = %v %v %v", input, output, cached)
+		}
+		if cap(o.json.capture) > 64<<10 {
+			t.Fatal("embedding vectors were buffered")
+		}
+	}
+	for name, body := range map[string]string{
+		"wrong object": `{"object":"chat.completion","usage":{"prompt_tokens":1}}`,
+		"sse response": "data: {\"object\":\"list\",\"usage\":{\"prompt_tokens\":1}}\n\n",
+		"truncated":    `{"object":"list","data":[{"embedding":[0.1`,
+		"missing kind": `{"data":[],"usage":{"prompt_tokens":1}}`,
+	} {
+		o := NewOpenAIEmbeddingsUsageObserver()
+		o.Feed([]byte(body))
+		if o.Complete() {
+			t.Fatalf("%s accepted as complete", name)
+		}
+	}
+	// 上游未返回 usage 时成功但 Token 未知，不伪造为 0。
+	o := NewOpenAIEmbeddingsUsageObserver()
+	o.Feed([]byte(`{"object":"list","data":[]}`))
+	if input, output, _ := o.Tokens(o.Complete()); !o.Complete() || input != nil || output != nil {
+		t.Fatalf("missing usage was falsified: %v %v", input, output)
+	}
+}

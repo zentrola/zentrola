@@ -230,6 +230,7 @@ export default {
       OPENAI_CHAT: 'OpenAI Chat',
       OPENAI_RESPONSES: 'OpenAI Responses',
       OPENAI_IMAGES: 'OpenAI Images',
+      OPENAI_EMBEDDINGS: 'OpenAI Embeddings',
       ANTHROPIC_MESSAGES: 'Anthropic Messages',
     },
     principalTypes: { MEMBER: 'User', APPLICATION: 'Application' },
