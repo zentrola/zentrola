@@ -51,7 +51,7 @@ var (
 
 var publicErrors = []error{
 	ErrConflict, ErrNameExists, ErrEmbeddingModelUnavailable, ErrStateConflict,
-	ErrCategoryNotFound, ErrCategoryNameExists, ErrCategoryNotEmpty, ErrCategoryTooDeep, ErrCategoryCycle, ErrNotRetryable,
+	ErrCategoryNotFound, ErrCategoryNameExists, ErrCategoryNotEmpty, ErrCategoryTooDeep, ErrCategoryCycle, ErrNotRetryable, ErrStoredFileMissing,
 }
 
 // PublicErrors 返回允许跨 adapter / transport 边界传播的稳定业务错误。

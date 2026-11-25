@@ -20,7 +20,7 @@ type Service struct {
 	store   Store
 	ids     shared.IDGenerator
 	indexes VectorIndexes
-	files   FileRemover
+	files   FileStore
 	logger  *slog.Logger
 	now     func() time.Time
 }
@@ -32,8 +32,9 @@ func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = 
 
 func WithLogger(logger *slog.Logger) Option { return func(s *Service) { s.logger = logger } }
 
-// WithFileRemover 注入文件存储，删除知识库或文件后用于清理原件；未注入时不清理。
-func WithFileRemover(files FileRemover) Option { return func(s *Service) { s.files = files } }
+// WithFileStore 注入原件存储：上传 PDF 时写入原件，下载时读取，删除知识库或文件后清理原件。
+// 未注入时删除操作不清理原件，需要读写原件的用例返回 appsec.ErrUnavailable。
+func WithFileStore(files FileStore) Option { return func(s *Service) { s.files = files } }
 
 func New(store Store, ids shared.IDGenerator, indexes VectorIndexes, options ...Option) *Service {
 	service := &Service{store: store, ids: ids, indexes: indexes, logger: slog.Default(), now: time.Now}
@@ -354,11 +355,6 @@ func (s *Service) SetKnowledgeBaseStatus(ctx context.Context, actor admin.Identi
 	return result, err
 }
 
-// FileRemover 删除文件存储中的原件；不存在的文件视为成功。
-type FileRemover interface {
-	Delete(ctx context.Context, key string) error
-}
-
 // DeleteKnowledgeBase 删除知识库：同一事务逻辑删除知识库与分类、物理删除文章、文件与切块；
 // 提交后删除向量索引与原件。原件删除失败只记录日志，不影响结果。
 func (s *Service) DeleteKnowledgeBase(ctx context.Context, actor admin.Identity, id int64, meta appsec.RequestMeta) error {
@@ -394,7 +390,7 @@ func (s *Service) removeFiles(ctx context.Context, keys []string) {
 	for _, key := range keys {
 		removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		if err := s.files.Delete(removeCtx, key); err != nil {
-			s.logger.WarnContext(ctx, "knowledge file removal failed", "error_code", "KNOWLEDGE_FILE_DELETE_FAILED")
+			s.logger.WarnContext(ctx, "knowledge file removal failed", "storage_key", key, "error_code", "KNOWLEDGE_FILE_DELETE_FAILED")
 		}
 		cancel()
 	}

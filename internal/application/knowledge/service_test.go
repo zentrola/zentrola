@@ -3,6 +3,7 @@ package knowledge
 import (
 	"context"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -153,6 +154,12 @@ func (f *fakeIndexes) DropExcept(_ context.Context, id int64, keep int32) error 
 }
 
 type fakeFiles struct{ removed []string }
+
+func (f *fakeFiles) Put(context.Context, string, io.Reader, int64) error { return nil }
+
+func (f *fakeFiles) Open(context.Context, string) (io.ReadCloser, error) {
+	return nil, ErrStoredFileMissing
+}
 
 func (f *fakeFiles) Delete(_ context.Context, key string) error {
 	f.removed = append(f.removed, key)
@@ -379,7 +386,7 @@ func TestUpdateKnowledgeBaseIsIdempotent(t *testing.T) {
 func TestDeleteKnowledgeBaseDropsIndexesAndFiles(t *testing.T) {
 	store, indexes := newFakeStore(), &fakeIndexes{}
 	files := &fakeFiles{}
-	service := newTestService(store, indexes, WithFileRemover(files))
+	service := newTestService(store, indexes, WithFileStore(files))
 	created, err := service.CreateKnowledgeBase(context.Background(), actor, validInput(), appsec.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)

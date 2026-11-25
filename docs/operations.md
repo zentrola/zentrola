@@ -82,6 +82,7 @@ Provider credentials in PostgreSQL cannot be decrypted without the original mast
 - PostgreSQL data
 - the exact master key used to encrypt provider credentials
 - the original deployment configuration containing `MASTER_KEY`
+- the knowledge base file directory `KNOWLEDGE_FILE_DIR` (see below), backed up at the same point in time as PostgreSQL
 
 Test restoration in an isolated environment. Protect backups with access controls and encryption. If only PostgreSQL is restored without the key, affected provider credentials must be entered again.
 
@@ -92,6 +93,20 @@ docker compose stop
 ```
 
 `docker compose down -v` permanently removes the named data volume and must not be used as a routine stop command.
+
+## Knowledge base file storage
+
+Uploaded knowledge base PDFs are stored in a local directory, and the extracted text is stored in PostgreSQL. Markdown and plain text uploads keep only their text in the database; the original file is not stored.
+
+| Setting | Default | Constraint | Purpose |
+| --- | --- | --- | --- |
+| `KNOWLEDGE_STORAGE_DRIVER` | `local` | Only `local` is supported | How original files are stored. |
+| `KNOWLEDGE_FILE_DIR` | `data/knowledge` | Non-empty path | Root directory for local storage; relative paths are resolved against the Backend working directory. |
+
+- The image working directory is `/app`, so the default is `/app/data/knowledge`, which is inside the `zentrola_data` volume. Compose deployments need no extra mount.
+- At startup the Backend creates the directory and writes, reads back, and removes a probe file. If the directory is not writable, the Backend stops; check the mount and permissions. The container runs as the `zentrola` user (uid 10001), which must be able to write to a mounted host directory.
+- In multi-instance or multi-replica Kubernetes deployments, every Backend instance must share this directory (for example NFS or a `ReadWriteMany` PVC). `hostPath` and `ReadWriteOnce` volumes are only suitable for a single replica; otherwise other instances cannot find the original files.
+- Files are stored as `kb/<knowledge base ID>/<file ID>.pdf`; the uploaded file name is never used in the path. Each write goes to a temporary file that is synced to disk and then renamed. When a file or knowledge base is deleted, the original is removed only after the database transaction commits; a removal failure is logged as `KNOWLEDGE_FILE_DELETE_FAILED` and does not fail the operation.
 
 ## Cost settlement and usage rating
 

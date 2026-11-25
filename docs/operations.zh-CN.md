@@ -82,6 +82,7 @@ PostgreSQL 中的 Provider Credential 必须使用原 Master Key 才能解密，
 - PostgreSQL 数据
 - 加密 Provider Credential 时使用的原 Master Key
 - 包含 `MASTER_KEY` 的原始部署配置
+- 知识库原件目录 `KNOWLEDGE_FILE_DIR`（见下文），需要与 PostgreSQL 使用同一时间点的备份
 
 应在隔离环境定期验证恢复流程，并通过权限控制和加密保护备份。只有数据库而没有原 Master Key 时，相关 Provider Credential 必须重新录入。
 
@@ -92,6 +93,20 @@ docker compose stop
 ```
 
 `docker compose down -v` 会永久删除命名数据卷，不能作为日常停止命令使用。
+
+## 知识库文件存储
+
+知识库上传的 PDF 原件保存在本地目录中，解析出的文字保存在 PostgreSQL；Markdown 和纯文本文件只把正文存入数据库，不保存原件。
+
+| 配置项 | 默认值 | 取值约束 | 作用 |
+| --- | --- | --- | --- |
+| `KNOWLEDGE_STORAGE_DRIVER` | `local` | 目前只支持 `local` | 原件的存储方式。 |
+| `KNOWLEDGE_FILE_DIR` | `data/knowledge` | 非空路径 | 本地存储根目录；相对路径按 Backend 工作目录解析。 |
+
+- 镜像的工作目录是 `/app`，默认目录即 `/app/data/knowledge`，位于 `zentrola_data` 卷中，Compose 部署无需额外挂载。
+- Backend 启动时会创建该目录，并写入、读回、删除一个探测文件；目录不可写时直接退出，请检查挂载和权限。容器内以 `zentrola` 用户（uid 10001）运行，挂载宿主机目录时需允许该用户写入。
+- 多实例或 Kubernetes 多副本部署时，该目录必须由所有 Backend 实例共享（例如 NFS 或 `ReadWriteMany` 的 PVC）。`hostPath` 和 `ReadWriteOnce` 卷只适用于单副本，否则其他实例会找不到原件。
+- 原件按 `kb/<知识库 ID>/<文件 ID>.pdf` 存放，不使用上传时的文件名。写入时先写临时文件并落盘，再重命名为正式文件。删除文件或知识库时，数据库事务提交后才删除原件；删除失败只记录 `KNOWLEDGE_FILE_DELETE_FAILED` 日志，不影响操作结果。
 
 ## 成本结算与用量核算
 

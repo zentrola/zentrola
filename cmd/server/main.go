@@ -28,6 +28,7 @@ import (
 	"github.com/zentrola/zentrola/internal/infrastructure/anthropic"
 	"github.com/zentrola/zentrola/internal/infrastructure/anthropicclaude"
 	"github.com/zentrola/zentrola/internal/infrastructure/config"
+	localfiles "github.com/zentrola/zentrola/internal/infrastructure/filestore/local"
 	"github.com/zentrola/zentrola/internal/infrastructure/gatewaycache"
 	"github.com/zentrola/zentrola/internal/infrastructure/idgen"
 	"github.com/zentrola/zentrola/internal/infrastructure/logging"
@@ -252,6 +253,15 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		reset := appsec.NewPasswordReset(postgres.NewSecurityStore(pool, ids, logger), passwords)
 		return resetPassword(startup, output, command.username, reset.Reset)
 	}
+	// 知识库原件目录在启动时自检：不可写时直接退出，避免上传时才发现挂载或权限问题。
+	knowledgeFiles, err := localfiles.New(cfg.Knowledge.FileDir)
+	if err != nil {
+		return err
+	}
+	if err := knowledgeFiles.Check(startup); err != nil {
+		return fmt.Errorf("knowledge file directory is not writable; check the KNOWLEDGE_FILE_DIR mount and permissions: %w", err)
+	}
+	logger.Info("knowledge file storage ready", "storage_driver", cfg.Knowledge.StorageDriver, "file_dir", knowledgeFiles.Root())
 	credentials, err := cryptosec.NewCredentials(master)
 	if err != nil {
 		return err
@@ -332,7 +342,7 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 	)
 	knowledgeService := knowledgeapp.New(
 		postgres.NewKnowledgeStore(pool, ids, logger), ids, postgres.NewKnowledgeVectorIndexes(pool, logger),
-		knowledgeapp.WithLogger(logger),
+		knowledgeapp.WithLogger(logger), knowledgeapp.WithFileStore(knowledgeFiles),
 	)
 	quotaService := quotaapp.New(postgres.NewQuotaStore(pool, logger), logger)
 	gatewayStore := gatewaycache.NewGatewayStore(postgres.NewGatewayStore(pool, logger), gatewayCache, logger)

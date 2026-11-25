@@ -41,6 +41,15 @@ type Config struct {
 	Gateway              Gateway
 	Usage                Usage
 	Billing              Billing
+	Knowledge            Knowledge
+}
+
+// Knowledge 是知识库的系统配置。
+type Knowledge struct {
+	// StorageDriver 是新上传原件的存储方式，第一版只支持 local。
+	StorageDriver string
+	// FileDir 是本地存储根目录；相对路径按工作目录解析，多实例部署时必须共享。
+	FileDir string
 }
 
 type Usage struct {
@@ -329,6 +338,10 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 			SubscriptionRefreshConcurrency:       integer("CODEX_SUBSCRIPTION_REFRESH_CONCURRENCY", "4", 128),
 			ClaudeCodeVersion:                    strings.TrimSpace(get("CLAUDE_CODE_VERSION", "")),
 		},
+		Knowledge: Knowledge{
+			StorageDriver: strings.ToLower(strings.TrimSpace(get("KNOWLEDGE_STORAGE_DRIVER", "local"))),
+			FileDir:       strings.TrimSpace(get("KNOWLEDGE_FILE_DIR", "data/knowledge")),
+		},
 		Security: Security{
 			MasterKey:        get("MASTER_KEY", ""),
 			JWTSecret:        get("ADMIN_JWT_SECRET", ""),
@@ -369,6 +382,12 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		if strings.TrimSpace(value) == "" {
 			problems = append(problems, fmt.Errorf("%s is required", key))
 		}
+	}
+	if cfg.Knowledge.StorageDriver != "local" {
+		problems = append(problems, errors.New("KNOWLEDGE_STORAGE_DRIVER must be local"))
+	}
+	if cfg.Knowledge.FileDir == "" {
+		problems = append(problems, errors.New("KNOWLEDGE_FILE_DIR is required"))
 	}
 	switch cfg.Postgres.SSLMode {
 	case "disable", "require", "verify-ca", "verify-full":
