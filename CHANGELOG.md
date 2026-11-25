@@ -4,6 +4,13 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [1.3.5] - 2026-11-25
+
+### Documentation / 文档
+
+- Document that `/v1/responses` through a Codex subscription requires `"stream": true`; a missing or `false` value returns `400 INVALID_REQUEST`, and `/v1/chat/completions` should be used for non-streaming results. Add `400 INVALID_REQUEST` troubleshooting, including non-ASCII `curl -d` bodies on the Windows command line.
+- 补充说明通过 Codex 订阅调用 `/v1/responses` 时必须设置 `"stream": true`，缺少或为 `false` 时返回 `400 INVALID_REQUEST`，需要非流式结果时改用 `/v1/chat/completions`；常见问题新增 `400 INVALID_REQUEST` 排查，包括在 Windows 命令行用 `curl -d` 直接传入中文等非 ASCII 正文的情况。
+
 ## [1.3.4] - 2026-11-20
 
 ### Changed / 变更
@@ -345,6 +352,7 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - 支持协议转换、流式响应、工具调用和服务商故障切换的 OpenAI/Anthropic 兼容网关。
 - 中英文管理界面、独立发布包和 Docker Compose 部署方式。
 
+[1.3.5]: https://github.com/zentrola/zentrola/releases/tag/v1.3.5
 [1.3.4]: https://github.com/zentrola/zentrola/releases/tag/v1.3.4
 [1.3.3]: https://github.com/zentrola/zentrola/releases/tag/v1.3.3
 [1.3.2]: https://github.com/zentrola/zentrola/releases/tag/v1.3.2
