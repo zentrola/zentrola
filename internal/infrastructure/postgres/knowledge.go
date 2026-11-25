@@ -92,6 +92,8 @@ func knowledgeError(err error) error {
 		switch {
 		case pgErr.Code == "23505" && pgErr.ConstraintName == "uk_knowledge_base_name":
 			return kb.ErrNameExists
+		case pgErr.Code == "23505" && pgErr.ConstraintName == "uk_knowledge_category_name":
+			return kb.ErrCategoryNameExists
 		case pgErr.Code == "23505", pgErr.Code == "40001", pgErr.Code == "40P01":
 			return kb.ErrConflict
 		case pgErr.Code == "22001", pgErr.Code == "23514":

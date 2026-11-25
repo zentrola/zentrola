@@ -11,6 +11,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countKnowledgeArticles = `-- name: CountKnowledgeArticles :one
+SELECT count(*)::bigint FROM knowledge_article a
+WHERE a.knowledge_base_id=$1
+  AND ($2::text = '' OR a.status = $2::text)
+  AND ($3::text = '' OR a.title ILIKE $3::text ESCAPE '\')
+  AND ($4::text = '' OR a.category_id IN (
+        SELECT c.id FROM knowledge_category c
+        WHERE c.knowledge_base_id=$1 AND NOT c.is_deleted
+          AND starts_with(c.path, $4::text)))
+`
+
+type CountKnowledgeArticlesParams struct {
+	KnowledgeBaseID int64
+	Status          string
+	TitlePattern    string
+	CategoryPath    string
+}
+
+func (q *Queries) CountKnowledgeArticles(ctx context.Context, arg CountKnowledgeArticlesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countKnowledgeArticles,
+		arg.KnowledgeBaseID,
+		arg.Status,
+		arg.TitlePattern,
+		arg.CategoryPath,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countKnowledgeBases = `-- name: CountKnowledgeBases :one
 SELECT count(*)::bigint FROM knowledge_base
 WHERE NOT is_deleted AND ($1::text = '' OR status = $1::text)
@@ -21,6 +51,43 @@ func (q *Queries) CountKnowledgeBases(ctx context.Context, status string) (int64
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const createKnowledgeArticle = `-- name: CreateKnowledgeArticle :exec
+INSERT INTO knowledge_article(id,status,knowledge_base_id,category_id,title,content,content_hash,byte_size,sort_order,
+    next_attempt_at,created_by,updated_by,created_at,updated_at)
+VALUES($1,'PENDING',$2,$3,$4,$5,
+       $6,$7,$8,$9,
+       $10,$10,$9,$9)
+`
+
+type CreateKnowledgeArticleParams struct {
+	ID              int64
+	KnowledgeBaseID int64
+	CategoryID      *int64
+	Title           string
+	Content         string
+	ContentHash     string
+	ByteSize        int32
+	SortOrder       int32
+	CreatedAt       pgtype.Timestamptz
+	CreatedBy       string
+}
+
+func (q *Queries) CreateKnowledgeArticle(ctx context.Context, arg CreateKnowledgeArticleParams) error {
+	_, err := q.db.Exec(ctx, createKnowledgeArticle,
+		arg.ID,
+		arg.KnowledgeBaseID,
+		arg.CategoryID,
+		arg.Title,
+		arg.Content,
+		arg.ContentHash,
+		arg.ByteSize,
+		arg.SortOrder,
+		arg.CreatedAt,
+		arg.CreatedBy,
+	)
+	return err
 }
 
 const createKnowledgeBase = `-- name: CreateKnowledgeBase :exec
@@ -55,6 +122,48 @@ func (q *Queries) CreateKnowledgeBase(ctx context.Context, arg CreateKnowledgeBa
 		arg.CreatedBy,
 		arg.CreatedAt,
 	)
+	return err
+}
+
+const createKnowledgeCategory = `-- name: CreateKnowledgeCategory :exec
+INSERT INTO knowledge_category(id,knowledge_base_id,parent_id,path,depth,name,sort_order,created_by,updated_by,created_at,updated_at)
+VALUES($1,$2,$3,$4,$5,$6,
+       $7,$8,$8,$9,$9)
+`
+
+type CreateKnowledgeCategoryParams struct {
+	ID              int64
+	KnowledgeBaseID int64
+	ParentID        *int64
+	Path            string
+	Depth           int16
+	Name            string
+	SortOrder       int32
+	CreatedBy       string
+	CreatedAt       pgtype.Timestamptz
+}
+
+func (q *Queries) CreateKnowledgeCategory(ctx context.Context, arg CreateKnowledgeCategoryParams) error {
+	_, err := q.db.Exec(ctx, createKnowledgeCategory,
+		arg.ID,
+		arg.KnowledgeBaseID,
+		arg.ParentID,
+		arg.Path,
+		arg.Depth,
+		arg.Name,
+		arg.SortOrder,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const deleteKnowledgeArticle = `-- name: DeleteKnowledgeArticle :exec
+DELETE FROM knowledge_article WHERE id=$1
+`
+
+func (q *Queries) DeleteKnowledgeArticle(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteKnowledgeArticle, id)
 	return err
 }
 
@@ -94,6 +203,210 @@ func (q *Queries) DeleteKnowledgeFiles(ctx context.Context, knowledgeBaseID int6
 			return nil, err
 		}
 		items = append(items, storage_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const knowledgeArticle = `-- name: KnowledgeArticle :one
+SELECT a.id,a.knowledge_base_id,a.category_id,a.status,a.title,a.content,a.content_hash,a.byte_size,a.sort_order,
+       a.chunk_count,a.token_count,a.attempt_count,a.last_error,a.processed_at,a.created_by,a.updated_by,a.created_at,a.updated_at
+FROM knowledge_article a WHERE a.id=$1
+`
+
+type KnowledgeArticleRow struct {
+	ID              int64
+	KnowledgeBaseID int64
+	CategoryID      *int64
+	Status          string
+	Title           string
+	Content         string
+	ContentHash     string
+	ByteSize        int32
+	SortOrder       int32
+	ChunkCount      int32
+	TokenCount      int32
+	AttemptCount    int32
+	LastError       *string
+	ProcessedAt     pgtype.Timestamptz
+	CreatedBy       string
+	UpdatedBy       string
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+}
+
+func (q *Queries) KnowledgeArticle(ctx context.Context, id int64) (KnowledgeArticleRow, error) {
+	row := q.db.QueryRow(ctx, knowledgeArticle, id)
+	var i KnowledgeArticleRow
+	err := row.Scan(
+		&i.ID,
+		&i.KnowledgeBaseID,
+		&i.CategoryID,
+		&i.Status,
+		&i.Title,
+		&i.Content,
+		&i.ContentHash,
+		&i.ByteSize,
+		&i.SortOrder,
+		&i.ChunkCount,
+		&i.TokenCount,
+		&i.AttemptCount,
+		&i.LastError,
+		&i.ProcessedAt,
+		&i.CreatedBy,
+		&i.UpdatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const knowledgeArticleBaseID = `-- name: KnowledgeArticleBaseID :one
+SELECT knowledge_base_id FROM knowledge_article WHERE id=$1
+`
+
+func (q *Queries) KnowledgeArticleBaseID(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, knowledgeArticleBaseID, id)
+	var knowledge_base_id int64
+	err := row.Scan(&knowledge_base_id)
+	return knowledge_base_id, err
+}
+
+const knowledgeArticleChunks = `-- name: KnowledgeArticleChunks :many
+SELECT id,seq,heading_path,content,token_count,embedding_version,
+       (embedding IS NOT NULL)::boolean AS embedded,created_at,updated_at
+FROM knowledge_chunk WHERE knowledge_article_id=$1
+ORDER BY seq
+`
+
+type KnowledgeArticleChunksRow struct {
+	ID               int64
+	Seq              int32
+	HeadingPath      string
+	Content          string
+	TokenCount       int32
+	EmbeddingVersion *int32
+	Embedded         bool
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) KnowledgeArticleChunks(ctx context.Context, knowledgeArticleID *int64) ([]KnowledgeArticleChunksRow, error) {
+	rows, err := q.db.Query(ctx, knowledgeArticleChunks, knowledgeArticleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KnowledgeArticleChunksRow{}
+	for rows.Next() {
+		var i KnowledgeArticleChunksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.HeadingPath,
+			&i.Content,
+			&i.TokenCount,
+			&i.EmbeddingVersion,
+			&i.Embedded,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const knowledgeArticles = `-- name: KnowledgeArticles :many
+
+SELECT a.id,a.knowledge_base_id,a.category_id,a.status,a.title,a.byte_size,a.sort_order,a.chunk_count,a.token_count,
+       a.attempt_count,a.last_error,a.processed_at,a.created_by,a.updated_by,a.created_at,a.updated_at
+FROM knowledge_article a
+WHERE a.knowledge_base_id=$1
+  AND ($2::text = '' OR a.status = $2::text)
+  AND ($3::text = '' OR a.title ILIKE $3::text ESCAPE '\')
+  AND ($4::text = '' OR a.category_id IN (
+        SELECT c.id FROM knowledge_category c
+        WHERE c.knowledge_base_id=$1 AND NOT c.is_deleted
+          AND starts_with(c.path, $4::text)))
+  AND (a.id < $5 OR $5 = 0)
+ORDER BY a.id DESC
+LIMIT $6
+`
+
+type KnowledgeArticlesParams struct {
+	KnowledgeBaseID int64
+	Status          string
+	TitlePattern    string
+	CategoryPath    string
+	AfterID         int64
+	PageLimit       int32
+}
+
+type KnowledgeArticlesRow struct {
+	ID              int64
+	KnowledgeBaseID int64
+	CategoryID      *int64
+	Status          string
+	Title           string
+	ByteSize        int32
+	SortOrder       int32
+	ChunkCount      int32
+	TokenCount      int32
+	AttemptCount    int32
+	LastError       *string
+	ProcessedAt     pgtype.Timestamptz
+	CreatedBy       string
+	UpdatedBy       string
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+}
+
+// 文章 -------------------------------------------------------------------------
+// 列表不读取正文；category_path 非空时按分类子树过滤。
+func (q *Queries) KnowledgeArticles(ctx context.Context, arg KnowledgeArticlesParams) ([]KnowledgeArticlesRow, error) {
+	rows, err := q.db.Query(ctx, knowledgeArticles,
+		arg.KnowledgeBaseID,
+		arg.Status,
+		arg.TitlePattern,
+		arg.CategoryPath,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KnowledgeArticlesRow{}
+	for rows.Next() {
+		var i KnowledgeArticlesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.KnowledgeBaseID,
+			&i.CategoryID,
+			&i.Status,
+			&i.Title,
+			&i.ByteSize,
+			&i.SortOrder,
+			&i.ChunkCount,
+			&i.TokenCount,
+			&i.AttemptCount,
+			&i.LastError,
+			&i.ProcessedAt,
+			&i.CreatedBy,
+			&i.UpdatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -169,6 +482,17 @@ func (q *Queries) KnowledgeBase(ctx context.Context, id int64) (KnowledgeBaseRow
 		&i.FailedCount,
 	)
 	return i, err
+}
+
+const knowledgeBaseExists = `-- name: KnowledgeBaseExists :one
+SELECT EXISTS(SELECT 1 FROM knowledge_base WHERE id=$1 AND NOT is_deleted)::boolean
+`
+
+func (q *Queries) KnowledgeBaseExists(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, knowledgeBaseExists, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const knowledgeBases = `-- name: KnowledgeBases :many
@@ -264,6 +588,175 @@ func (q *Queries) KnowledgeBases(ctx context.Context, arg KnowledgeBasesParams) 
 	return items, nil
 }
 
+const knowledgeCategories = `-- name: KnowledgeCategories :many
+
+SELECT c.id,c.knowledge_base_id,c.parent_id,c.depth,c.name,c.sort_order,c.created_at,c.updated_at,
+       (SELECT count(*) FROM knowledge_category s WHERE s.parent_id=c.id AND NOT s.is_deleted)::bigint AS child_count,
+       (SELECT count(*) FROM knowledge_article a WHERE a.category_id=c.id)::bigint AS article_count,
+       (SELECT count(*) FROM knowledge_file f WHERE f.category_id=c.id)::bigint AS file_count
+FROM knowledge_category c
+WHERE c.knowledge_base_id=$1 AND NOT c.is_deleted
+ORDER BY c.depth, c.sort_order, c.id
+`
+
+type KnowledgeCategoriesRow struct {
+	ID              int64
+	KnowledgeBaseID int64
+	ParentID        *int64
+	Depth           int16
+	Name            string
+	SortOrder       int32
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	ChildCount      int64
+	ArticleCount    int64
+	FileCount       int64
+}
+
+// 分类 -------------------------------------------------------------------------
+// 返回整棵分类树的扁平列表，由调用方按 parent_id 组装；计数只统计直接下级与直接归属的文章、文件。
+func (q *Queries) KnowledgeCategories(ctx context.Context, knowledgeBaseID int64) ([]KnowledgeCategoriesRow, error) {
+	rows, err := q.db.Query(ctx, knowledgeCategories, knowledgeBaseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KnowledgeCategoriesRow{}
+	for rows.Next() {
+		var i KnowledgeCategoriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.KnowledgeBaseID,
+			&i.ParentID,
+			&i.Depth,
+			&i.Name,
+			&i.SortOrder,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ChildCount,
+			&i.ArticleCount,
+			&i.FileCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const knowledgeCategory = `-- name: KnowledgeCategory :one
+SELECT c.id,c.knowledge_base_id,c.parent_id,c.depth,c.name,c.sort_order,c.created_at,c.updated_at,
+       (SELECT count(*) FROM knowledge_category s WHERE s.parent_id=c.id AND NOT s.is_deleted)::bigint AS child_count,
+       (SELECT count(*) FROM knowledge_article a WHERE a.category_id=c.id)::bigint AS article_count,
+       (SELECT count(*) FROM knowledge_file f WHERE f.category_id=c.id)::bigint AS file_count
+FROM knowledge_category c
+WHERE c.id=$1 AND NOT c.is_deleted
+`
+
+type KnowledgeCategoryRow struct {
+	ID              int64
+	KnowledgeBaseID int64
+	ParentID        *int64
+	Depth           int16
+	Name            string
+	SortOrder       int32
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	ChildCount      int64
+	ArticleCount    int64
+	FileCount       int64
+}
+
+func (q *Queries) KnowledgeCategory(ctx context.Context, id int64) (KnowledgeCategoryRow, error) {
+	row := q.db.QueryRow(ctx, knowledgeCategory, id)
+	var i KnowledgeCategoryRow
+	err := row.Scan(
+		&i.ID,
+		&i.KnowledgeBaseID,
+		&i.ParentID,
+		&i.Depth,
+		&i.Name,
+		&i.SortOrder,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ChildCount,
+		&i.ArticleCount,
+		&i.FileCount,
+	)
+	return i, err
+}
+
+const knowledgeCategoryRef = `-- name: KnowledgeCategoryRef :one
+SELECT id,knowledge_base_id,parent_id,path,depth,name,sort_order
+FROM knowledge_category WHERE id=$1 AND NOT is_deleted
+`
+
+type KnowledgeCategoryRefRow struct {
+	ID              int64
+	KnowledgeBaseID int64
+	ParentID        *int64
+	Path            string
+	Depth           int16
+	Name            string
+	SortOrder       int32
+}
+
+// 校验引用的分类并取得物化路径；不加锁。
+func (q *Queries) KnowledgeCategoryRef(ctx context.Context, id int64) (KnowledgeCategoryRefRow, error) {
+	row := q.db.QueryRow(ctx, knowledgeCategoryRef, id)
+	var i KnowledgeCategoryRefRow
+	err := row.Scan(
+		&i.ID,
+		&i.KnowledgeBaseID,
+		&i.ParentID,
+		&i.Path,
+		&i.Depth,
+		&i.Name,
+		&i.SortOrder,
+	)
+	return i, err
+}
+
+const knowledgeCategorySubtreeDepth = `-- name: KnowledgeCategorySubtreeDepth :one
+SELECT COALESCE(max(depth),0)::integer FROM knowledge_category
+WHERE knowledge_base_id=$1 AND NOT is_deleted AND starts_with(path, $2::text)
+`
+
+type KnowledgeCategorySubtreeDepthParams struct {
+	KnowledgeBaseID int64
+	PathPrefix      string
+}
+
+// 子树（含自身）的最大层级；移动分类时据此判断移动后是否超过 3 级。
+func (q *Queries) KnowledgeCategorySubtreeDepth(ctx context.Context, arg KnowledgeCategorySubtreeDepthParams) (int32, error) {
+	row := q.db.QueryRow(ctx, knowledgeCategorySubtreeDepth, arg.KnowledgeBaseID, arg.PathPrefix)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const knowledgeCategoryUsage = `-- name: KnowledgeCategoryUsage :one
+SELECT (SELECT count(*) FROM knowledge_category s WHERE s.parent_id=$1 AND NOT s.is_deleted)::bigint AS child_count,
+       (SELECT count(*) FROM knowledge_article a WHERE a.category_id=$1)::bigint AS article_count,
+       (SELECT count(*) FROM knowledge_file f WHERE f.category_id=$1)::bigint AS file_count
+`
+
+type KnowledgeCategoryUsageRow struct {
+	ChildCount   int64
+	ArticleCount int64
+	FileCount    int64
+}
+
+func (q *Queries) KnowledgeCategoryUsage(ctx context.Context, parentID *int64) (KnowledgeCategoryUsageRow, error) {
+	row := q.db.QueryRow(ctx, knowledgeCategoryUsage, parentID)
+	var i KnowledgeCategoryUsageRow
+	err := row.Scan(&i.ChildCount, &i.ArticleCount, &i.FileCount)
+	return i, err
+}
+
 const knowledgeEmbeddingModel = `-- name: KnowledgeEmbeddingModel :one
 SELECT m.id,m.status,m.model_type,m.display_name,m.embedding_dimensions,m.supports_custom_dimensions,m.max_input_tokens,
        (SELECT count(*) FROM provider_model pm WHERE pm.model_id=m.id AND NOT pm.is_deleted)::bigint AS mapping_count
@@ -325,6 +818,38 @@ func (q *Queries) KnowledgeReindexEstimate(ctx context.Context, knowledgeBaseID 
 	return i, err
 }
 
+const lockKnowledgeArticle = `-- name: LockKnowledgeArticle :one
+SELECT id,knowledge_base_id,category_id,status,title,content_hash,byte_size,sort_order
+FROM knowledge_article WHERE id=$1 FOR UPDATE
+`
+
+type LockKnowledgeArticleRow struct {
+	ID              int64
+	KnowledgeBaseID int64
+	CategoryID      *int64
+	Status          string
+	Title           string
+	ContentHash     string
+	ByteSize        int32
+	SortOrder       int32
+}
+
+func (q *Queries) LockKnowledgeArticle(ctx context.Context, id int64) (LockKnowledgeArticleRow, error) {
+	row := q.db.QueryRow(ctx, lockKnowledgeArticle, id)
+	var i LockKnowledgeArticleRow
+	err := row.Scan(
+		&i.ID,
+		&i.KnowledgeBaseID,
+		&i.CategoryID,
+		&i.Status,
+		&i.Title,
+		&i.ContentHash,
+		&i.ByteSize,
+		&i.SortOrder,
+	)
+	return i, err
+}
+
 const lockKnowledgeBase = `-- name: LockKnowledgeBase :one
 SELECT id, is_deleted, status, name, description, embedding_model_id, embedding_dimensions, embedding_version, chunk_target_tokens, chunk_max_tokens, chunk_overlap_tokens, chunk_config_version, reindex_started_at, created_by, updated_by, created_at, updated_at FROM knowledge_base WHERE id=$1 AND NOT is_deleted FOR UPDATE
 `
@@ -353,6 +878,86 @@ func (q *Queries) LockKnowledgeBase(ctx context.Context, id int64) (KnowledgeBas
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const lockKnowledgeCategory = `-- name: LockKnowledgeCategory :one
+SELECT id,knowledge_base_id,parent_id,path,depth,name,sort_order
+FROM knowledge_category WHERE id=$1 AND NOT is_deleted FOR UPDATE
+`
+
+type LockKnowledgeCategoryRow struct {
+	ID              int64
+	KnowledgeBaseID int64
+	ParentID        *int64
+	Path            string
+	Depth           int16
+	Name            string
+	SortOrder       int32
+}
+
+func (q *Queries) LockKnowledgeCategory(ctx context.Context, id int64) (LockKnowledgeCategoryRow, error) {
+	row := q.db.QueryRow(ctx, lockKnowledgeCategory, id)
+	var i LockKnowledgeCategoryRow
+	err := row.Scan(
+		&i.ID,
+		&i.KnowledgeBaseID,
+		&i.ParentID,
+		&i.Path,
+		&i.Depth,
+		&i.Name,
+		&i.SortOrder,
+	)
+	return i, err
+}
+
+const moveKnowledgeArticleChunks = `-- name: MoveKnowledgeArticleChunks :exec
+UPDATE knowledge_chunk SET category_id=$1,updated_at=$2
+WHERE knowledge_article_id=$3
+`
+
+type MoveKnowledgeArticleChunksParams struct {
+	CategoryID         *int64
+	UpdatedAt          pgtype.Timestamptz
+	KnowledgeArticleID *int64
+}
+
+// 切块冗余了来源的分类，移动文章时同步更新，无需重新向量化。
+func (q *Queries) MoveKnowledgeArticleChunks(ctx context.Context, arg MoveKnowledgeArticleChunksParams) error {
+	_, err := q.db.Exec(ctx, moveKnowledgeArticleChunks, arg.CategoryID, arg.UpdatedAt, arg.KnowledgeArticleID)
+	return err
+}
+
+const moveKnowledgeCategoryDescendants = `-- name: MoveKnowledgeCategoryDescendants :exec
+UPDATE knowledge_category
+SET path=$1::text || substr(path, length($2::text)+1),
+    depth=depth+$3::smallint,
+    updated_by=$4,updated_at=$5
+WHERE knowledge_base_id=$6 AND NOT is_deleted
+  AND id<>$7 AND starts_with(path, $2::text)
+`
+
+type MoveKnowledgeCategoryDescendantsParams struct {
+	NewPrefix       string
+	OldPrefix       string
+	DepthDelta      int16
+	UpdatedBy       string
+	UpdatedAt       pgtype.Timestamptz
+	KnowledgeBaseID int64
+	ID              int64
+}
+
+// 移动分类后同步改写子孙分类的物化路径与层级（不含自身）。
+func (q *Queries) MoveKnowledgeCategoryDescendants(ctx context.Context, arg MoveKnowledgeCategoryDescendantsParams) error {
+	_, err := q.db.Exec(ctx, moveKnowledgeCategoryDescendants,
+		arg.NewPrefix,
+		arg.OldPrefix,
+		arg.DepthDelta,
+		arg.UpdatedBy,
+		arg.UpdatedAt,
+		arg.KnowledgeBaseID,
+		arg.ID,
+	)
+	return err
 }
 
 const reconfigureKnowledgeBase = `-- name: ReconfigureKnowledgeBase :exec
@@ -423,6 +1028,23 @@ func (q *Queries) ResetKnowledgeFiles(ctx context.Context, arg ResetKnowledgeFil
 	return err
 }
 
+const retryKnowledgeArticle = `-- name: RetryKnowledgeArticle :exec
+UPDATE knowledge_article SET status='PENDING',attempt_count=0,next_attempt_at=$1,last_error=NULL,
+    updated_by=$2,updated_at=$1
+WHERE id=$3 AND status='FAILED'
+`
+
+type RetryKnowledgeArticleParams struct {
+	UpdatedAt pgtype.Timestamptz
+	UpdatedBy string
+	ID        int64
+}
+
+func (q *Queries) RetryKnowledgeArticle(ctx context.Context, arg RetryKnowledgeArticleParams) error {
+	_, err := q.db.Exec(ctx, retryKnowledgeArticle, arg.UpdatedAt, arg.UpdatedBy, arg.ID)
+	return err
+}
+
 const setKnowledgeBaseStatus = `-- name: SetKnowledgeBaseStatus :exec
 UPDATE knowledge_base SET status=$2,reindex_started_at=NULL,updated_by=$3,updated_at=$4 WHERE id=$1 AND NOT is_deleted
 `
@@ -475,6 +1097,85 @@ func (q *Queries) SoftDeleteKnowledgeCategories(ctx context.Context, arg SoftDel
 	return err
 }
 
+const softDeleteKnowledgeCategory = `-- name: SoftDeleteKnowledgeCategory :exec
+UPDATE knowledge_category SET is_deleted=true,updated_by=$2,updated_at=$3 WHERE id=$1 AND NOT is_deleted
+`
+
+type SoftDeleteKnowledgeCategoryParams struct {
+	ID        int64
+	UpdatedBy string
+	UpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) SoftDeleteKnowledgeCategory(ctx context.Context, arg SoftDeleteKnowledgeCategoryParams) error {
+	_, err := q.db.Exec(ctx, softDeleteKnowledgeCategory, arg.ID, arg.UpdatedBy, arg.UpdatedAt)
+	return err
+}
+
+const updateKnowledgeArticleContent = `-- name: UpdateKnowledgeArticleContent :exec
+UPDATE knowledge_article SET title=$1,category_id=$2,sort_order=$3,
+    content=$4,content_hash=$5,byte_size=$6,
+    status='PENDING',attempt_count=0,next_attempt_at=$7,locked_by=NULL,locked_until=NULL,last_error=NULL,
+    updated_by=$8,updated_at=$7
+WHERE id=$9
+`
+
+type UpdateKnowledgeArticleContentParams struct {
+	Title       string
+	CategoryID  *int64
+	SortOrder   int32
+	Content     string
+	ContentHash string
+	ByteSize    int32
+	UpdatedAt   pgtype.Timestamptz
+	UpdatedBy   string
+	ID          int64
+}
+
+// 正文变化时重新排队；旧切块保留到 worker 用新正文替换为止，worker 写入前须核对 content_hash。
+func (q *Queries) UpdateKnowledgeArticleContent(ctx context.Context, arg UpdateKnowledgeArticleContentParams) error {
+	_, err := q.db.Exec(ctx, updateKnowledgeArticleContent,
+		arg.Title,
+		arg.CategoryID,
+		arg.SortOrder,
+		arg.Content,
+		arg.ContentHash,
+		arg.ByteSize,
+		arg.UpdatedAt,
+		arg.UpdatedBy,
+		arg.ID,
+	)
+	return err
+}
+
+const updateKnowledgeArticleInfo = `-- name: UpdateKnowledgeArticleInfo :exec
+UPDATE knowledge_article SET title=$1,category_id=$2,sort_order=$3,
+    updated_by=$4,updated_at=$5
+WHERE id=$6
+`
+
+type UpdateKnowledgeArticleInfoParams struct {
+	Title      string
+	CategoryID *int64
+	SortOrder  int32
+	UpdatedBy  string
+	UpdatedAt  pgtype.Timestamptz
+	ID         int64
+}
+
+// 只改标题、分类或排序，不重新处理。
+func (q *Queries) UpdateKnowledgeArticleInfo(ctx context.Context, arg UpdateKnowledgeArticleInfoParams) error {
+	_, err := q.db.Exec(ctx, updateKnowledgeArticleInfo,
+		arg.Title,
+		arg.CategoryID,
+		arg.SortOrder,
+		arg.UpdatedBy,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	return err
+}
+
 const updateKnowledgeBaseInfo = `-- name: UpdateKnowledgeBaseInfo :exec
 UPDATE knowledge_base SET name=$2,description=$3,updated_by=$4,updated_at=$5 WHERE id=$1 AND NOT is_deleted
 `
@@ -494,6 +1195,37 @@ func (q *Queries) UpdateKnowledgeBaseInfo(ctx context.Context, arg UpdateKnowled
 		arg.Description,
 		arg.UpdatedBy,
 		arg.UpdatedAt,
+	)
+	return err
+}
+
+const updateKnowledgeCategory = `-- name: UpdateKnowledgeCategory :exec
+UPDATE knowledge_category SET parent_id=$1,path=$2,depth=$3,name=$4,
+    sort_order=$5,updated_by=$6,updated_at=$7
+WHERE id=$8 AND NOT is_deleted
+`
+
+type UpdateKnowledgeCategoryParams struct {
+	ParentID  *int64
+	Path      string
+	Depth     int16
+	Name      string
+	SortOrder int32
+	UpdatedBy string
+	UpdatedAt pgtype.Timestamptz
+	ID        int64
+}
+
+func (q *Queries) UpdateKnowledgeCategory(ctx context.Context, arg UpdateKnowledgeCategoryParams) error {
+	_, err := q.db.Exec(ctx, updateKnowledgeCategory,
+		arg.ParentID,
+		arg.Path,
+		arg.Depth,
+		arg.Name,
+		arg.SortOrder,
+		arg.UpdatedBy,
+		arg.UpdatedAt,
+		arg.ID,
 	)
 	return err
 }

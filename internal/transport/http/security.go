@@ -566,6 +566,8 @@ func requestBodyLimit(payload any) int64 {
 	case *CreateResourceRequest, *UpdateCredentialRequest, *ModelProviderPriorityRequest:
 		// 凭据和批量映射请求可能较大；凭据自身仍由各请求的 Valid 限制。
 		return credentialLimit
+	case *KnowledgeArticleRequest, *KnowledgeArticleUpdateRequest:
+		return knowledgeArticleBodyLimit
 	default:
 		return defaultLimit
 	}

@@ -92,7 +92,7 @@ func securityError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, billingapp.ErrExportTooLarge):
 		status, code, message = http.StatusUnprocessableEntity, "EXPORT_TOO_LARGE", "Narrow the filters before exporting."
 	default:
-		for _, mapping := range append(managementErrorMappings, knowledgeErrorMappings...) {
+		for _, mapping := range knowledgeMappings {
 			if errors.Is(err, mapping.err) {
 				status, code, message = mapping.status, mapping.code, mapping.message
 				break

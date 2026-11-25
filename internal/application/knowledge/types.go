@@ -36,9 +36,23 @@ var (
 	ErrEmbeddingModelUnavailable = errors.New("embedding model unavailable for knowledge base")
 	// ErrStateConflict 表示知识库当前状态不允许该操作，例如重新处理中停用、停用状态下修改配置。
 	ErrStateConflict = errors.New("knowledge base state conflict")
+	// ErrCategoryNotFound 表示引用的分类不存在或不属于该知识库（父分类、文章分类、筛选条件）。
+	ErrCategoryNotFound   = errors.New("knowledge category not found")
+	ErrCategoryNameExists = errors.New("knowledge category name already exists")
+	// ErrCategoryNotEmpty 表示分类下还有子分类、文章或文件，不能删除。
+	ErrCategoryNotEmpty = errors.New("knowledge category is not empty")
+	// ErrCategoryTooDeep 表示新建或移动后分类层级会超过上限。
+	ErrCategoryTooDeep = errors.New("knowledge category depth exceeded")
+	// ErrCategoryCycle 表示把分类移动到自身或其子孙分类下。
+	ErrCategoryCycle = errors.New("knowledge category cannot move into its own subtree")
+	// ErrNotRetryable 表示只有处理失败的文章或文件可以重试。
+	ErrNotRetryable = errors.New("knowledge item is not failed")
 )
 
-var publicErrors = []error{ErrConflict, ErrNameExists, ErrEmbeddingModelUnavailable, ErrStateConflict}
+var publicErrors = []error{
+	ErrConflict, ErrNameExists, ErrEmbeddingModelUnavailable, ErrStateConflict,
+	ErrCategoryNotFound, ErrCategoryNameExists, ErrCategoryNotEmpty, ErrCategoryTooDeep, ErrCategoryCycle, ErrNotRetryable,
+}
 
 // PublicErrors 返回允许跨 adapter / transport 边界传播的稳定业务错误。
 func PublicErrors() []error { return append([]error(nil), publicErrors...) }
@@ -162,6 +176,15 @@ type Reader interface {
 	KnowledgeBase(context.Context, int64) (KnowledgeBase, error)
 	EmbeddingModel(context.Context, int64) (EmbeddingModel, error)
 	ReindexEstimate(context.Context, int64) (ReindexEstimate, error)
+	KnowledgeBaseExists(context.Context, int64) (bool, error)
+	Categories(context.Context, int64) ([]Category, error)
+	Category(context.Context, int64) (Category, error)
+	// CategoryRef 读取分类的物化路径与层级，用于校验引用与按子树过滤；不加锁，不存在时返回 appsec.ErrNotFound。
+	CategoryRef(context.Context, int64) (CategoryRecord, error)
+	Articles(context.Context, ArticleQuery, Page) ([]Article, error)
+	CountArticles(context.Context, ArticleQuery) (int64, error)
+	Article(context.Context, int64) (ArticleDetail, error)
+	ArticleChunks(context.Context, int64) ([]ChunkView, error)
 }
 
 type Writer interface {
@@ -174,6 +197,22 @@ type Writer interface {
 	ReconfigureKnowledgeBase(context.Context, KnowledgeBaseRecord, time.Time) error
 	// DeleteKnowledgeBase 逻辑删除知识库与分类，物理删除文章、文件与切块，返回需要删除的原件路径。
 	DeleteKnowledgeBase(context.Context, int64, time.Time) ([]string, error)
+	// LockCategory 先锁所属知识库再锁分类，与 worker 保持“知识库 → 分类 / 文章”的加锁顺序。
+	LockCategory(context.Context, int64) (CategoryRecord, error)
+	// CategorySubtreeDepth 返回以 path 为前缀的子树（含自身）的最大层级。
+	CategorySubtreeDepth(ctx context.Context, knowledgeBaseID int64, path string) (int, error)
+	CategoryUsage(context.Context, int64) (CategoryUsage, error)
+	CreateCategory(context.Context, CategoryRecord, time.Time) error
+	// UpdateCategory 写入分类的新状态；路径变化时同步改写子孙分类的路径与层级。
+	UpdateCategory(ctx context.Context, before, after CategoryRecord, at time.Time) error
+	DeleteCategory(context.Context, int64, time.Time) error
+	// LockArticle 先锁所属知识库再锁文章。
+	LockArticle(context.Context, int64) (ArticleRecord, error)
+	CreateArticle(context.Context, ArticleRecord, string, time.Time) error
+	// UpdateArticle 写入标题、分类与排序；content 非空时同时替换正文并重新排队，分类变化时同步切块的分类。
+	UpdateArticle(ctx context.Context, before, after ArticleRecord, content *string, at time.Time) error
+	RetryArticle(context.Context, int64, time.Time) error
+	DeleteArticle(context.Context, int64) error
 	Audit(context.Context, Audit, appsec.RequestMeta) error
 }
 

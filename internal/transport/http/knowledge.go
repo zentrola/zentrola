@@ -179,6 +179,7 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 	// @Failure 400,401,404,503 {object} response
 	// @Router /api/v1/knowledge-bases/{id} [delete]
 	r.Delete("/knowledge-bases/{id}", deleteEndpoint(k.DeleteKnowledgeBase))
+	s.mountKnowledgeContentRoutes(r)
 }
 
 // KnowledgeBaseRequest 是创建知识库的 HTTP 契约；切块参数不传时使用默认值。
@@ -259,6 +260,10 @@ var knowledgeErrorMappings = []applicationErrorMapping{
 	{kb.ErrEmbeddingModelUnavailable, http.StatusConflict, "KNOWLEDGE_EMBEDDING_MODEL_UNAVAILABLE", "Choose an active embedding model that is served by exactly one provider."},
 	{kb.ErrStateConflict, http.StatusConflict, "KNOWLEDGE_BASE_STATE_CONFLICT", "The knowledge base status does not allow this operation."},
 }
+
+// knowledgeMappings 是管理与知识库业务错误的完整映射表，启动时拼好，避免每次出错都重新分配。
+var knowledgeMappings = append(append(append([]applicationErrorMapping(nil), managementErrorMappings...),
+	knowledgeErrorMappings...), knowledgeContentErrorMappings...)
 
 var _ requestPayload = (*KnowledgeBaseRequest)(nil)
 var _ requestPayload = (*KnowledgeBaseInfoRequest)(nil)

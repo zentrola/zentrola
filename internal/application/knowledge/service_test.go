@@ -28,13 +28,22 @@ type fakeStore struct {
 	reconfigs  []KnowledgeBaseRecord
 	deleted    []int64
 	deleteKeys []string
+	// 分类与文章（content_test.go）。
+	categories    map[int64]*CategoryRecord
+	articles      map[int64]*ArticleRecord
+	contents      map[int64]string
+	chunkMoves    []int64
+	contentWrites int
 }
 
 func newFakeStore() *fakeStore {
 	dimensions, maxInput := int32(1024), int32(8192)
 	fixed := int32(768)
 	return &fakeStore{
-		bases: map[int64]*KnowledgeBaseRecord{},
+		bases:      map[int64]*KnowledgeBaseRecord{},
+		categories: map[int64]*CategoryRecord{},
+		articles:   map[int64]*ArticleRecord{},
+		contents:   map[int64]string{},
 		models: map[int64]EmbeddingModel{
 			7: {ID: 7, Status: "ACTIVE", Type: "EMBEDDING", EmbeddingDimensions: &dimensions, SupportsCustomDimensions: true, MaxInputTokens: &maxInput, MappingCount: 1},
 			8: {ID: 8, Status: "ACTIVE", Type: "EMBEDDING", EmbeddingDimensions: &fixed, MappingCount: 1},

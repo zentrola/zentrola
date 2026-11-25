@@ -98,3 +98,147 @@ DELETE FROM knowledge_article WHERE knowledge_base_id=$1;
 -- name: DeleteKnowledgeFiles :many
 -- 返回需要在事务提交后从文件存储删除的原件路径。
 DELETE FROM knowledge_file WHERE knowledge_base_id=$1 RETURNING storage_key;
+
+-- name: KnowledgeBaseExists :one
+SELECT EXISTS(SELECT 1 FROM knowledge_base WHERE id=$1 AND NOT is_deleted)::boolean;
+
+-- 分类 -------------------------------------------------------------------------
+
+-- name: KnowledgeCategories :many
+-- 返回整棵分类树的扁平列表，由调用方按 parent_id 组装；计数只统计直接下级与直接归属的文章、文件。
+SELECT c.id,c.knowledge_base_id,c.parent_id,c.depth,c.name,c.sort_order,c.created_at,c.updated_at,
+       (SELECT count(*) FROM knowledge_category s WHERE s.parent_id=c.id AND NOT s.is_deleted)::bigint AS child_count,
+       (SELECT count(*) FROM knowledge_article a WHERE a.category_id=c.id)::bigint AS article_count,
+       (SELECT count(*) FROM knowledge_file f WHERE f.category_id=c.id)::bigint AS file_count
+FROM knowledge_category c
+WHERE c.knowledge_base_id=$1 AND NOT c.is_deleted
+ORDER BY c.depth, c.sort_order, c.id;
+
+-- name: KnowledgeCategory :one
+SELECT c.id,c.knowledge_base_id,c.parent_id,c.depth,c.name,c.sort_order,c.created_at,c.updated_at,
+       (SELECT count(*) FROM knowledge_category s WHERE s.parent_id=c.id AND NOT s.is_deleted)::bigint AS child_count,
+       (SELECT count(*) FROM knowledge_article a WHERE a.category_id=c.id)::bigint AS article_count,
+       (SELECT count(*) FROM knowledge_file f WHERE f.category_id=c.id)::bigint AS file_count
+FROM knowledge_category c
+WHERE c.id=$1 AND NOT c.is_deleted;
+
+-- name: KnowledgeCategoryRef :one
+-- 校验引用的分类并取得物化路径；不加锁。
+SELECT id,knowledge_base_id,parent_id,path,depth,name,sort_order
+FROM knowledge_category WHERE id=$1 AND NOT is_deleted;
+
+-- name: LockKnowledgeCategory :one
+SELECT id,knowledge_base_id,parent_id,path,depth,name,sort_order
+FROM knowledge_category WHERE id=$1 AND NOT is_deleted FOR UPDATE;
+
+-- name: KnowledgeCategorySubtreeDepth :one
+-- 子树（含自身）的最大层级；移动分类时据此判断移动后是否超过 3 级。
+SELECT COALESCE(max(depth),0)::integer FROM knowledge_category
+WHERE knowledge_base_id=sqlc.arg(knowledge_base_id) AND NOT is_deleted AND starts_with(path, sqlc.arg(path_prefix)::text);
+
+-- name: CreateKnowledgeCategory :exec
+INSERT INTO knowledge_category(id,knowledge_base_id,parent_id,path,depth,name,sort_order,created_by,updated_by,created_at,updated_at)
+VALUES(sqlc.arg(id),sqlc.arg(knowledge_base_id),sqlc.narg(parent_id),sqlc.arg(path),sqlc.arg(depth),sqlc.arg(name),
+       sqlc.arg(sort_order),sqlc.arg(created_by),sqlc.arg(created_by),sqlc.arg(created_at),sqlc.arg(created_at));
+
+-- name: UpdateKnowledgeCategory :exec
+UPDATE knowledge_category SET parent_id=sqlc.narg(parent_id),path=sqlc.arg(path),depth=sqlc.arg(depth),name=sqlc.arg(name),
+    sort_order=sqlc.arg(sort_order),updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
+WHERE id=sqlc.arg(id) AND NOT is_deleted;
+
+-- name: MoveKnowledgeCategoryDescendants :exec
+-- 移动分类后同步改写子孙分类的物化路径与层级（不含自身）。
+UPDATE knowledge_category
+SET path=sqlc.arg(new_prefix)::text || substr(path, length(sqlc.arg(old_prefix)::text)+1),
+    depth=depth+sqlc.arg(depth_delta)::smallint,
+    updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
+WHERE knowledge_base_id=sqlc.arg(knowledge_base_id) AND NOT is_deleted
+  AND id<>sqlc.arg(id) AND starts_with(path, sqlc.arg(old_prefix)::text);
+
+-- name: KnowledgeCategoryUsage :one
+SELECT (SELECT count(*) FROM knowledge_category s WHERE s.parent_id=$1 AND NOT s.is_deleted)::bigint AS child_count,
+       (SELECT count(*) FROM knowledge_article a WHERE a.category_id=$1)::bigint AS article_count,
+       (SELECT count(*) FROM knowledge_file f WHERE f.category_id=$1)::bigint AS file_count;
+
+-- name: SoftDeleteKnowledgeCategory :exec
+UPDATE knowledge_category SET is_deleted=true,updated_by=$2,updated_at=$3 WHERE id=$1 AND NOT is_deleted;
+
+-- 文章 -------------------------------------------------------------------------
+
+-- name: KnowledgeArticles :many
+-- 列表不读取正文；category_path 非空时按分类子树过滤。
+SELECT a.id,a.knowledge_base_id,a.category_id,a.status,a.title,a.byte_size,a.sort_order,a.chunk_count,a.token_count,
+       a.attempt_count,a.last_error,a.processed_at,a.created_by,a.updated_by,a.created_at,a.updated_at
+FROM knowledge_article a
+WHERE a.knowledge_base_id=sqlc.arg(knowledge_base_id)
+  AND (sqlc.arg(status)::text = '' OR a.status = sqlc.arg(status)::text)
+  AND (sqlc.arg(title_pattern)::text = '' OR a.title ILIKE sqlc.arg(title_pattern)::text ESCAPE '\')
+  AND (sqlc.arg(category_path)::text = '' OR a.category_id IN (
+        SELECT c.id FROM knowledge_category c
+        WHERE c.knowledge_base_id=sqlc.arg(knowledge_base_id) AND NOT c.is_deleted
+          AND starts_with(c.path, sqlc.arg(category_path)::text)))
+  AND (a.id < sqlc.arg(after_id) OR sqlc.arg(after_id) = 0)
+ORDER BY a.id DESC
+LIMIT sqlc.arg(page_limit);
+
+-- name: CountKnowledgeArticles :one
+SELECT count(*)::bigint FROM knowledge_article a
+WHERE a.knowledge_base_id=sqlc.arg(knowledge_base_id)
+  AND (sqlc.arg(status)::text = '' OR a.status = sqlc.arg(status)::text)
+  AND (sqlc.arg(title_pattern)::text = '' OR a.title ILIKE sqlc.arg(title_pattern)::text ESCAPE '\')
+  AND (sqlc.arg(category_path)::text = '' OR a.category_id IN (
+        SELECT c.id FROM knowledge_category c
+        WHERE c.knowledge_base_id=sqlc.arg(knowledge_base_id) AND NOT c.is_deleted
+          AND starts_with(c.path, sqlc.arg(category_path)::text)));
+
+-- name: KnowledgeArticle :one
+SELECT a.id,a.knowledge_base_id,a.category_id,a.status,a.title,a.content,a.content_hash,a.byte_size,a.sort_order,
+       a.chunk_count,a.token_count,a.attempt_count,a.last_error,a.processed_at,a.created_by,a.updated_by,a.created_at,a.updated_at
+FROM knowledge_article a WHERE a.id=$1;
+
+-- name: KnowledgeArticleBaseID :one
+SELECT knowledge_base_id FROM knowledge_article WHERE id=$1;
+
+-- name: LockKnowledgeArticle :one
+SELECT id,knowledge_base_id,category_id,status,title,content_hash,byte_size,sort_order
+FROM knowledge_article WHERE id=$1 FOR UPDATE;
+
+-- name: CreateKnowledgeArticle :exec
+INSERT INTO knowledge_article(id,status,knowledge_base_id,category_id,title,content,content_hash,byte_size,sort_order,
+    next_attempt_at,created_by,updated_by,created_at,updated_at)
+VALUES(sqlc.arg(id),'PENDING',sqlc.arg(knowledge_base_id),sqlc.narg(category_id),sqlc.arg(title),sqlc.arg(content),
+       sqlc.arg(content_hash),sqlc.arg(byte_size),sqlc.arg(sort_order),sqlc.arg(created_at),
+       sqlc.arg(created_by),sqlc.arg(created_by),sqlc.arg(created_at),sqlc.arg(created_at));
+
+-- name: UpdateKnowledgeArticleInfo :exec
+-- 只改标题、分类或排序，不重新处理。
+UPDATE knowledge_article SET title=sqlc.arg(title),category_id=sqlc.narg(category_id),sort_order=sqlc.arg(sort_order),
+    updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
+WHERE id=sqlc.arg(id);
+
+-- name: UpdateKnowledgeArticleContent :exec
+-- 正文变化时重新排队；旧切块保留到 worker 用新正文替换为止，worker 写入前须核对 content_hash。
+UPDATE knowledge_article SET title=sqlc.arg(title),category_id=sqlc.narg(category_id),sort_order=sqlc.arg(sort_order),
+    content=sqlc.arg(content),content_hash=sqlc.arg(content_hash),byte_size=sqlc.arg(byte_size),
+    status='PENDING',attempt_count=0,next_attempt_at=sqlc.arg(updated_at),locked_by=NULL,locked_until=NULL,last_error=NULL,
+    updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
+WHERE id=sqlc.arg(id);
+
+-- name: RetryKnowledgeArticle :exec
+UPDATE knowledge_article SET status='PENDING',attempt_count=0,next_attempt_at=sqlc.arg(updated_at),last_error=NULL,
+    updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
+WHERE id=sqlc.arg(id) AND status='FAILED';
+
+-- name: DeleteKnowledgeArticle :exec
+DELETE FROM knowledge_article WHERE id=$1;
+
+-- name: MoveKnowledgeArticleChunks :exec
+-- 切块冗余了来源的分类，移动文章时同步更新，无需重新向量化。
+UPDATE knowledge_chunk SET category_id=sqlc.narg(category_id),updated_at=sqlc.arg(updated_at)
+WHERE knowledge_article_id=sqlc.arg(knowledge_article_id);
+
+-- name: KnowledgeArticleChunks :many
+SELECT id,seq,heading_path,content,token_count,embedding_version,
+       (embedding IS NOT NULL)::boolean AS embedded,created_at,updated_at
+FROM knowledge_chunk WHERE knowledge_article_id=$1
+ORDER BY seq;
