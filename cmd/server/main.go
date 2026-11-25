@@ -332,6 +332,22 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 	quotaService := quotaapp.New(postgres.NewQuotaStore(pool, logger), logger)
 	gatewayStore := gatewaycache.NewGatewayStore(postgres.NewGatewayStore(pool, logger), gatewayCache, logger)
 	anthropicClient.ObserveSubscriptionResponses(anthropicclaude.NewQuotaObserver(gatewayStore, logger))
+	// 用量写入器先于网关服务创建：知识库内部向量化由网关服务直接提交用量；
+	// 它的 defer 也因此更晚执行，关闭时能写完其他组件提交的用量。
+	usageStore := postgres.NewUsageStore(pool, logger)
+	usageWriter, err := usageapp.NewWriter(usageStore, logger, usageapp.Options{QueueSize: cfg.Usage.QueueSize, BatchSize: cfg.Usage.BatchSize, FlushInterval: cfg.Usage.FlushInterval, WriteTimeout: cfg.Usage.WriteTimeout})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		flush, done := context.WithTimeout(context.Background(), cfg.Usage.ShutdownTimeout)
+		defer done()
+		if err := usageWriter.Close(flush); err != nil {
+			runErr = errors.Join(runErr, err)
+		}
+		m := usageWriter.Metrics()
+		logger.Info("usage writer stopped", "persisted", m.Persisted, "failed", m.Failed, "pending", m.Pending)
+	}()
 	gatewayService := gateway.New(
 		gatewayStore, credentials, compatibleUpstream,
 		gateway.WithRouteState(routeState),
@@ -342,6 +358,7 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		gateway.WithCredentialRefreshTimeout(cfg.Gateway.SubscriptionRefreshCredentialTimeout),
 		gateway.WithSubscriptionRefresher(codexSubscription),
 		gateway.WithSubscriptionRefresher(claudeSubscription),
+		gateway.WithUsageSubmitter(usageWriter),
 	)
 	subscriptionWorker, err := gateway.NewSubscriptionRefreshWorker(
 		gatewayService, logger, cfg.Gateway.SubscriptionRefreshInterval, cfg.Gateway.SubscriptionRunTimeout,
@@ -363,20 +380,6 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		if err := subscriptionWorker.Close(workerShutdown); err != nil {
 			runErr = errors.Join(runErr, errors.New("cannot stop subscription refresh worker"))
 		}
-	}()
-	usageStore := postgres.NewUsageStore(pool, logger)
-	usageWriter, err := usageapp.NewWriter(usageStore, logger, usageapp.Options{QueueSize: cfg.Usage.QueueSize, BatchSize: cfg.Usage.BatchSize, FlushInterval: cfg.Usage.FlushInterval, WriteTimeout: cfg.Usage.WriteTimeout})
-	if err != nil {
-		return err
-	}
-	defer func() {
-		flush, done := context.WithTimeout(context.Background(), cfg.Usage.ShutdownTimeout)
-		defer done()
-		if err := usageWriter.Close(flush); err != nil {
-			runErr = errors.Join(runErr, err)
-		}
-		m := usageWriter.Metrics()
-		logger.Info("usage writer stopped", "persisted", m.Persisted, "failed", m.Failed, "pending", m.Pending)
 	}()
 	billingStore := postgres.NewBillingStore(pool)
 	billingService := billingapp.New(billingStore, ids)

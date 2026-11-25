@@ -131,6 +131,95 @@ func (s *GatewayStore) ResolveCandidates(ctx context.Context, identity appsec.Pr
 		}
 		return nil, gw.ErrRoute
 	}
+	routes := gatewayRoutes(rows, m, model, protocol, quotaScopes, groupIDs)
+	if err := tx.Commit(ctx); err != nil {
+		return nil, s.gatewayError(ctx, "commit_resolve_candidates", err)
+	}
+	if len(routes) == 0 {
+		return nil, gw.ErrRoute
+	}
+	if protocol == gw.OpenAIProtocol {
+		routes = preferExistingChatRoutes(routes)
+	}
+	if protocol == gw.OpenAIEmbeddingsProtocol {
+		routes = singleProviderMappingRoutes(routes)
+	}
+	return routes, nil
+}
+
+// singleProviderMappingRoutes 只保留排序最前的服务商映射。向量模型不跨服务商故障转移，
+// 避免同一知识库混入不同上游生成的向量；同一映射下的多个凭证仍可依次重试。
+func singleProviderMappingRoutes(routes []gw.Route) []gw.Route {
+	result := make([]gw.Route, 0, len(routes))
+	for _, route := range routes {
+		if route.ProviderModelID == routes[0].ProviderModelID {
+			result = append(result, route)
+		}
+	}
+	return result
+}
+
+// ResolveEmbeddingRoutes 为知识库内部向量化按模型 ID 解析路由，不校验 Access Key 与分组授权，
+// 用量记在内置 SYSTEM 主体名下。只保留排序最前的服务商映射，不跨服务商故障转移。
+func (s *GatewayStore) ResolveEmbeddingRoutes(ctx context.Context, modelID int64) (gw.EmbeddingTarget, error) {
+	if modelID <= 0 {
+		return gw.EmbeddingTarget{}, gw.ErrInvalid
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return gw.EmbeddingTarget{}, s.gatewayError(ctx, "begin_resolve_embedding", err)
+	}
+	defer tx.Rollback(context.Background())
+	q := dbgen.New(tx)
+	systemID, err := q.GatewaySystemPrincipal(ctx)
+	if err != nil {
+		// 迁移会内置 SYSTEM 主体；缺失说明数据库状态异常，按依赖不可用处理。
+		return gw.EmbeddingTarget{}, s.gatewayError(ctx, "get_system_principal", err)
+	}
+	m, err := q.GatewayEmbeddingModel(ctx, modelID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return gw.EmbeddingTarget{}, gw.ErrModelUnknown
+	}
+	if err != nil {
+		return gw.EmbeddingTarget{}, s.gatewayError(ctx, "get_embedding_model", err)
+	}
+	if m.Status != "ACTIVE" {
+		return gw.EmbeddingTarget{}, gw.ErrModelDisabled
+	}
+	if m.ModelType != catalog.ModelTypeEmbedding || m.EmbeddingDimensions == nil {
+		return gw.EmbeddingTarget{}, gw.ErrModelType
+	}
+	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PreferredProtocol: gw.OpenAIEndpoint})
+	if err != nil {
+		return gw.EmbeddingTarget{}, s.gatewayError(ctx, "query_embedding_candidates", err)
+	}
+	if len(rows) == 0 {
+		routeExists, availabilityErr := q.GatewayRouteExists(ctx, m.ID)
+		if availabilityErr != nil {
+			return gw.EmbeddingTarget{}, s.gatewayError(ctx, "check_embedding_route", availabilityErr)
+		}
+		if routeExists {
+			return gw.EmbeddingTarget{}, gw.ErrResource
+		}
+		return gw.EmbeddingTarget{}, gw.ErrRoute
+	}
+	model := dbgen.GatewayModelRow{ID: m.ID, ModelCode: m.ModelCode, DisplayName: m.DisplayName, Status: m.Status, ModelType: m.ModelType}
+	routes := gatewayRoutes(rows, model, m.ModelCode, gw.OpenAIEmbeddingsProtocol, nil, nil)
+	if err := tx.Commit(ctx); err != nil {
+		return gw.EmbeddingTarget{}, s.gatewayError(ctx, "commit_resolve_embedding", err)
+	}
+	if len(routes) == 0 {
+		return gw.EmbeddingTarget{}, gw.ErrRoute
+	}
+	return gw.EmbeddingTarget{
+		SystemPrincipalID: systemID, ModelCode: m.ModelCode,
+		EmbeddingDimensions: int(*m.EmbeddingDimensions), SupportsCustomDimensions: m.SupportsCustomDimensions,
+		Routes: singleProviderMappingRoutes(routes),
+	}, nil
+}
+
+// gatewayRoutes 把候选行转换为路由：按协议过滤端点与订阅凭证，每个映射与凭证组合只保留排序靠前的首选协议。
+func gatewayRoutes(rows []dbgen.GatewayCandidatesRow, m dbgen.GatewayModelRow, model, protocol string, quotaScopes []domainquota.Scope, groupIDs []int64) []gw.Route {
 	// 一个服务商可以同时配置两类 Endpoint；每个映射只保留排序靠前的首选协议。
 	type candidateKey struct{ providerModelID, resourceID int64 }
 	seen := make(map[candidateKey]struct{}, len(rows))
@@ -174,31 +263,7 @@ func (s *GatewayStore) ResolveCandidates(ctx context.Context, identity appsec.Pr
 		}
 		routes = append(routes, route)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, s.gatewayError(ctx, "commit_resolve_candidates", err)
-	}
-	if len(routes) == 0 {
-		return nil, gw.ErrRoute
-	}
-	if protocol == gw.OpenAIProtocol {
-		routes = preferExistingChatRoutes(routes)
-	}
-	if protocol == gw.OpenAIEmbeddingsProtocol {
-		routes = singleProviderMappingRoutes(routes)
-	}
-	return routes, nil
-}
-
-// singleProviderMappingRoutes 只保留排序最前的服务商映射。向量模型不跨服务商故障转移，
-// 避免同一知识库混入不同上游生成的向量；同一映射下的多个凭证仍可依次重试。
-func singleProviderMappingRoutes(routes []gw.Route) []gw.Route {
-	result := make([]gw.Route, 0, len(routes))
-	for _, route := range routes {
-		if route.ProviderModelID == routes[0].ProviderModelID {
-			result = append(result, route)
-		}
-	}
-	return result
+	return routes
 }
 
 // Existing Chat routes retain their order. A Codex subscription is a

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -57,7 +58,7 @@ func TestOpenAIIntegration(t *testing.T) {
 	dimensions, maxInputTokens := int32(1024), int32(8192)
 	embedding, err := management.CreateModel(ctx, actor, mgmt.ModelInput{
 		Code: "text-embedding-v4", Name: "Text Embedding V4", Type: "EMBEDDING",
-		EmbeddingDimensions: &dimensions, MaxInputTokens: &maxInputTokens,
+		EmbeddingDimensions: &dimensions, SupportsCustomDimensions: true, MaxInputTokens: &maxInputTokens,
 	}, appsec.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +205,7 @@ func TestOpenAIIntegration(t *testing.T) {
 		return &gw.Response{Status: status, Headers: map[string][]string{"Content-Type": {media}, "Retry-After": {"2"}}, Body: reader}, nil
 	})
 	cfg := httptransport.GatewayOptions{MaxBodyBytes: 1 << 20, RequestTimeout: 200 * time.Millisecond, BodyReadTimeout: time.Second, WriteTimeout: time.Second}
-	service := gw.New(NewGatewayStore(pool), cipher, gw.NewCompatibleUpstream(upstream, upstream))
+	service := gw.New(NewGatewayStore(pool), cipher, gw.NewCompatibleUpstream(upstream, upstream), gw.WithUsageSubmitter(writer))
 	server := httptest.NewServer(httptransport.NewRouter(logger, health.New(), httptransport.CORSOptions{}, time.Second, "prod", &httptransport.SecurityHandlers{Admin: admins, Keys: keys, Management: management, Gateway: httptransport.NewGatewayHandler(service, cfg, logger, writer), OpenAI: httptransport.NewOpenAIGatewayHandler(service, cfg, logger, writer), Usage: usageapp.NewQuery(usageStore), UsageWriter: writer}))
 	defer server.Close()
 	requestIDs := map[string]string{}
@@ -273,6 +274,14 @@ func TestOpenAIIntegration(t *testing.T) {
 	embeddings := call("embeddings", "POST", "/v1/embeddings", `{"model":"text-embedding-v4","input":"向量化文本"}`, key.Key, 200)
 	if !strings.Contains(string(embeddings), `"embedding":[0.1,0.2]`) {
 		t.Fatal("Embeddings response changed")
+	}
+	// 知识库内部向量化：不经过 Access Key，用量记在 SYSTEM 主体名下。
+	internal, err := service.Embed(ctx, gw.EmbedRequest{ModelID: embedding.ID, Inputs: []string{"知识库切块"}, Dimensions: 2, KnowledgeBaseID: 88, RequestID: "kb_internal_embed"})
+	if err != nil || len(internal.Vectors) != 1 || len(internal.Vectors[0]) != 2 || internal.InputTokens == nil || *internal.InputTokens != 4 {
+		t.Fatalf("internal embedding failed: result=%+v err=%v", internal, err)
+	}
+	if _, err := service.Embed(ctx, gw.EmbedRequest{ModelID: flash.ID, Inputs: []string{"x"}, Dimensions: 2, KnowledgeBaseID: 88}); !errors.Is(err, gw.ErrModelType) {
+		t.Fatalf("internal embedding accepted a chat model: %v", err)
 	}
 	call("anthropic", "POST", "/anthropic/v1/messages", `{"model":"deepseek-v4-flash"}`, key.Key, 200)
 	before := calls.Load()
@@ -374,6 +383,15 @@ func TestOpenAIIntegration(t *testing.T) {
 		r.InputTokens == nil || *r.InputTokens != 4 || r.OutputTokens == nil || *r.OutputTokens != 0 ||
 		r.CachedInputTokens == nil || *r.CachedInputTokens != 0 || r.ModelID != embedding.ID {
 		t.Fatalf("OpenAI Embeddings usage invalid: input=%v output=%v row=%+v", tokenValue(r.InputTokens), tokenValue(r.OutputTokens), r)
+	}
+	var scene, principalType string
+	var knowledgeBaseID *int64
+	var accessKeyNull bool
+	var internalInput int64
+	if err := pool.QueryRow(ctx, `SELECT u.usage_scene,u.knowledge_base_id,u.access_key_id IS NULL,p.principal_type,u.input_tokens
+FROM usage_record u JOIN principal p ON p.id=u.principal_id WHERE u.request_id='kb_internal_embed' AND u.status='SUCCESS'`).Scan(&scene, &knowledgeBaseID, &accessKeyNull, &principalType, &internalInput); err != nil ||
+		scene != "KNOWLEDGE_BASE" || knowledgeBaseID == nil || *knowledgeBaseID != 88 || !accessKeyNull || principalType != "SYSTEM" || internalInput != 4 {
+		t.Fatalf("internal embedding usage invalid: scene=%q kb=%v accessKeyNull=%v principal=%q input=%d err=%v", scene, knowledgeBaseID, accessKeyNull, principalType, internalInput, err)
 	}
 	if r := byID[requestIDs["anthropic"]]; r.ClientProtocol != "ANTHROPIC_MESSAGES" || r.Status != "SUCCESS" || r.ProviderModelID != byID[requestIDs["normal"]].ProviderModelID {
 		t.Fatal("shared provider-model attribution lost")

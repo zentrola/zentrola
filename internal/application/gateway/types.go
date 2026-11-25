@@ -303,6 +303,7 @@ type Service struct {
 	refreshCoordinator SubscriptionRefreshCoordinator
 	refreshTimeout     time.Duration
 	quotaAdmission     TokenQuotaAdmission
+	usage              UsageSubmitter
 }
 
 type Option func(*Service)
