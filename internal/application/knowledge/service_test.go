@@ -188,8 +188,11 @@ func validInput() KnowledgeBaseInput {
 	}}
 }
 
+// syncIndexTasks 让索引维护任务同步执行，测试可以直接断言调用。
+var syncIndexTasks = WithIndexTaskRunner(func(task func()) { task() })
+
 func newTestService(store *fakeStore, indexes *fakeIndexes, options ...Option) *Service {
-	return New(store, &fakeIDs{next: 100}, indexes, options...)
+	return New(store, &fakeIDs{next: 100}, indexes, append([]Option{syncIndexTasks}, options...)...)
 }
 
 func TestCreateKnowledgeBaseValidatesBeforeStore(t *testing.T) {
@@ -264,7 +267,8 @@ func TestCreateKnowledgeBaseAuditsAndBuildsIndex(t *testing.T) {
 	if len(store.audits) != 1 || store.audits[0].Event != operation.KnowledgeBaseCreate || store.audits[0].Target != TargetKnowledgeBase {
 		t.Fatalf("audits = %+v", store.audits)
 	}
-	if len(indexes.calls) != 1 || indexes.calls[0] != (indexCall{"ensure", 101, 1, 1024}) {
+	// 索引维护按当前状态对齐：先删除其他代次（新库没有），再补建当前代次。
+	if len(indexes.calls) != 2 || indexes.calls[0] != (indexCall{"drop", 101, 1, 0}) || indexes.calls[1] != (indexCall{"ensure", 101, 1, 1024}) {
 		t.Fatalf("index calls = %+v", indexes.calls)
 	}
 	// 索引创建失败不影响创建结果，由后台任务补建。

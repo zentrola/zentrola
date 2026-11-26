@@ -138,6 +138,18 @@ WHERE n.nspname=current_schema() AND c.relname=$1)`, knowledgeVectorIndexName(1,
 	if err != nil || len(items) != 1 || items[0].ID != 301 {
 		t.Fatalf("claim = %+v err=%v", items, err)
 	}
+	// 只有持有者能续期处理锁；续期后 locked_until 更新为新的期限。
+	extendedUntil := now.Add(time.Hour).Truncate(time.Microsecond)
+	if held, err := store.ExtendLock(ctx, "other:1", items[0], extendedUntil); err != nil || held {
+		t.Fatalf("non-owner extended lock: held=%v err=%v", held, err)
+	}
+	if held, err := store.ExtendLock(ctx, "it:1", items[0], extendedUntil); err != nil || !held {
+		t.Fatalf("owner lock renewal: held=%v err=%v", held, err)
+	}
+	var lockedUntil time.Time
+	if err := pool.QueryRow(ctx, `SELECT locked_until FROM knowledge_file WHERE id=301`).Scan(&lockedUntil); err != nil || !lockedUntil.Equal(extendedUntil) {
+		t.Fatalf("locked_until = %v, want %v (err=%v)", lockedUntil, extendedUntil, err)
+	}
 	config, err := store.ProcessingConfig(ctx, 1)
 	if err != nil {
 		t.Fatal(err)

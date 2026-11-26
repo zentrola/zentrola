@@ -39,7 +39,7 @@ func TestKnowledgeBaseManagementAPI(t *testing.T) {
 	if err := admins.Bootstrap(ctx, "admin", "knowledge-test-password"); err != nil {
 		t.Fatal(err)
 	}
-	service := kb.New(NewKnowledgeStore(pool, ids), ids, NewKnowledgeVectorIndexes(pool))
+	service := kb.New(NewKnowledgeStore(pool, ids), ids, NewKnowledgeVectorIndexes(pool), kb.WithIndexTaskRunner(func(task func()) { task() }))
 	var logs synchronizedLogs
 	router := httptransport.NewRouter(logging.New(&logs, "json", slog.LevelInfo), health.New(), httptransport.CORSOptions{}, time.Second, "prod",
 		&httptransport.SecurityHandlers{Admin: admins, Knowledge: service})

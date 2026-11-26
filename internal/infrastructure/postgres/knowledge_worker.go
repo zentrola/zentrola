@@ -263,6 +263,21 @@ func (s *KnowledgeWorkerStore) Release(ctx context.Context, owner string, item k
 	return s.storeError(ctx, "release_item", err)
 }
 
+func (s *KnowledgeWorkerStore) ExtendLock(ctx context.Context, owner string, item kb.WorkItem, lockedUntil time.Time) (bool, error) {
+	q := dbgen.New(s.pool)
+	var rows int64
+	var err error
+	if item.Source == kb.SourceArticle {
+		rows, err = q.ExtendKnowledgeArticleLock(ctx, dbgen.ExtendKnowledgeArticleLockParams{ID: item.ID, Owner: &owner, LockedUntil: pgTime(lockedUntil)})
+	} else {
+		rows, err = q.ExtendKnowledgeFileLock(ctx, dbgen.ExtendKnowledgeFileLockParams{ID: item.ID, Owner: &owner, LockedUntil: pgTime(lockedUntil)})
+	}
+	if err != nil {
+		return false, s.storeError(ctx, "extend_item_lock", err)
+	}
+	return rows == 1, nil
+}
+
 // FinishReindexing 逐个知识库在 FOR UPDATE 后重新检查待处理项：与确认重新处理的事务互斥，
 // 不会把刚开始重新处理的知识库误判为完成。
 func (s *KnowledgeWorkerStore) FinishReindexing(ctx context.Context) (int, error) {

@@ -227,6 +227,17 @@ func TestEmbedRetriesCredentialsAndClassifiesUpstreamErrors(t *testing.T) {
 	if recorder.events[0].Attempt == nil || recorder.events[0].Attempt.ErrorType != "UPSTREAM_HTTP_400" {
 		t.Fatalf("rejected usage = %+v", recorder.events[0])
 	}
+
+	// 凭证、额度或模型不存在类的 4xx 不是输入问题，拆分输入也无济于事，不能报告为拒绝输入。
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusTooManyRequests} {
+		denied := upstreamFunc(func(context.Context, Route, Request, []byte) (*Response, error) {
+			return jsonResponse(status, `{"error":{"message":"denied"}}`), nil
+		})
+		service, _, _ = newEmbedService(t, EmbeddingTarget{SystemPrincipalID: 99, ModelCode: "m", EmbeddingDimensions: 2, Routes: embedRoutes(11)}, denied)
+		if _, err := service.Embed(context.Background(), EmbedRequest{ModelID: 7, Inputs: []string{"x"}, Dimensions: 2, KnowledgeBaseID: 88}); err == nil || errors.Is(err, ErrEmbedRejected) {
+			t.Fatalf("status %d error = %v; want a non-rejection failure", status, err)
+		}
+	}
 }
 
 func TestEmbedPropagatesResolveErrors(t *testing.T) {

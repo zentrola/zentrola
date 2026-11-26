@@ -112,6 +112,15 @@ UPDATE knowledge_article SET status='PENDING',next_attempt_at=sqlc.arg(now),lock
     attempt_count=GREATEST(attempt_count-1,0)
 WHERE id=sqlc.arg(id) AND status='PROCESSING' AND locked_by=sqlc.arg(owner);
 
+-- name: ExtendKnowledgeArticleLock :execrows
+-- 处理中定期续期处理锁；记录已不由本实例持有（被编辑、重新处理、删除或锁过期后被接手）时不更新。
+UPDATE knowledge_article SET locked_until=sqlc.arg(locked_until)
+WHERE id=sqlc.arg(id) AND status='PROCESSING' AND locked_by=sqlc.arg(owner);
+
+-- name: ExtendKnowledgeFileLock :execrows
+UPDATE knowledge_file SET locked_until=sqlc.arg(locked_until)
+WHERE id=sqlc.arg(id) AND status='PROCESSING' AND locked_by=sqlc.arg(owner);
+
 -- name: ReleaseKnowledgeFile :exec
 UPDATE knowledge_file SET status='PENDING',next_attempt_at=sqlc.arg(now),locked_by=NULL,locked_until=NULL,
     attempt_count=GREATEST(attempt_count-1,0)

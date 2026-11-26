@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	appsec "github.com/zentrola/zentrola/internal/application/security"
@@ -34,6 +35,7 @@ const (
 	unparsedPDFMessage    = "PDF 尚未解析出文字"
 	invalidConfigMessage  = "知识库切块参数无效"
 	unavailableMessage    = "处理失败，稍后重试"
+	rejectedInputMessage  = "向量模型拒绝了切块内容，可能超过模型的输入长度上限；请调小知识库的切块最大长度，或修改内容后重试"
 	maxLastErrorRuneCount = 500
 )
 
@@ -92,6 +94,9 @@ type ProcessingStore interface {
 	RetryLater(ctx context.Context, owner string, item WorkItem, status string, nextAttemptAt time.Time, message string) error
 	// SaveParsedPDF 写回 PDF 解析出的文字；文件已不由 owner 持有或已有正文时不写入并返回 false。
 	SaveParsedPDF(ctx context.Context, owner string, item WorkItem, parsed ParsedPDF, now time.Time) (bool, error)
+	// ExtendLock 把仍由 owner 持有的处理中项的锁续期到 lockedUntil；返回 false 表示该项已不由 owner 持有
+	// （被编辑、重新处理、删除，或锁过期后被其他实例接手），应停止处理。
+	ExtendLock(ctx context.Context, owner string, item WorkItem, lockedUntil time.Time) (bool, error)
 	// Release 在进程退出时归还未完成的项，并退回本次领取计入的尝试次数。
 	Release(ctx context.Context, owner string, item WorkItem, now time.Time) error
 	// FinishReindexing 把已经没有待处理项的 REINDEXING 知识库改为 READY，返回改动的数量。
@@ -124,6 +129,10 @@ type EmbedError struct {
 	Message string
 	Err     error
 }
+
+// ErrEmbedInputRejected 表示向量模型拒绝了输入本身（如超过输入长度上限），原样重试不会成功。
+// 处理任务遇到时把批次对半拆开重试，单个切块仍被拒绝时直接标记失败。
+var ErrEmbedInputRejected = errors.New("embedding input rejected")
 
 func (e *EmbedError) Error() string { return e.Message }
 func (e *EmbedError) Unwrap() error { return e.Err }
@@ -202,24 +211,76 @@ func NewProcessor(store ProcessingStore, embedder Embedder, indexes VectorIndexe
 	return processor, nil
 }
 
-// Start 在后台按间隔轮询，启动后立即执行一轮；只能调用一次。
+// Start 在后台持续处理，启动后立即领取一次；只能调用一次。最多同时处理 Batch 项：每完成一项就补领，
+// 其余时间按间隔轮询，一个耗时很长的项不会挡住后面的内容。
 func (p *Processor) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.cancel, p.done = cancel, make(chan struct{})
 	go func() {
 		defer close(p.done)
-		p.RunOnce(ctx)
+		var wg sync.WaitGroup
+		defer wg.Wait()
+		slots := make(chan struct{}, p.options.Batch)
+		// wake 在有项处理完时唤醒循环补领；容量为 1，多次完成合并为一次唤醒。
+		wake := make(chan struct{}, 1)
 		ticker := time.NewTicker(p.options.Interval)
 		defer ticker.Stop()
 		for {
+			p.dispatch(ctx, slots, wake, &wg)
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				p.RunOnce(ctx)
+			case <-wake:
 			}
 		}
 	}()
+}
+
+// dispatch 清理多次超时的项、判定重新处理是否完成，并按空闲槽位领取新项交给后台处理。
+func (p *Processor) dispatch(ctx context.Context, slots chan struct{}, wake chan struct{}, wg *sync.WaitGroup) {
+	p.finishReindexing(ctx)
+	now := p.businessTime()
+	if err := p.store.FailStale(ctx, now, MaxProcessAttempts, staleLockMessage); err != nil && ctx.Err() == nil {
+		p.logger.WarnContext(ctx, "knowledge stale item cleanup failed", "error_code", "KNOWLEDGE_PROCESS_STALE_FAILED")
+	}
+	free := cap(slots) - len(slots)
+	if free <= 0 || ctx.Err() != nil {
+		return
+	}
+	items, err := p.store.Claim(ctx, p.options.Owner, free, p.pdf != nil, now, now.Add(p.options.LockTTL))
+	if err != nil {
+		if ctx.Err() == nil {
+			p.logger.WarnContext(ctx, "knowledge item claim failed", "error_code", "KNOWLEDGE_PROCESS_CLAIM_FAILED")
+		}
+		return
+	}
+	for _, item := range items {
+		slots <- struct{}{}
+		wg.Add(1)
+		go func(item WorkItem) {
+			defer func() {
+				<-slots
+				wg.Done()
+				select {
+				case wake <- struct{}{}:
+				default:
+				}
+			}()
+			p.handle(ctx, item)
+		}(item)
+	}
+}
+
+func (p *Processor) finishReindexing(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	if finished, err := p.store.FinishReindexing(ctx); err != nil {
+		p.logger.WarnContext(ctx, "knowledge reindex completion check failed", "error_code", "KNOWLEDGE_REINDEX_CHECK_FAILED")
+	} else if finished > 0 {
+		p.logger.InfoContext(ctx, "knowledge base reindex completed", "knowledge_bases", finished)
+	}
 }
 
 // Close 停止轮询并等待正在处理的项归还或写完；超过 ctx 期限时返回 ctx 的错误。
@@ -238,7 +299,8 @@ func (p *Processor) Close(ctx context.Context) error {
 
 func (p *Processor) businessTime() time.Time { return p.now().UTC().Truncate(time.Microsecond) }
 
-// RunOnce 执行一轮：清理多次超时的项、领取并发处理、判定重新处理是否完成。返回本轮领取的项数。
+// RunOnce 同步执行一轮：清理多次超时的项、领取并发处理、等全部处理完后判定重新处理是否完成。
+// 返回本轮领取的项数。后台运行由 Start 按空闲槽位持续领取，RunOnce 供测试和单次调用使用。
 func (p *Processor) RunOnce(ctx context.Context) int {
 	now := p.businessTime()
 	if err := p.store.FailStale(ctx, now, MaxProcessAttempts, staleLockMessage); err != nil && ctx.Err() == nil {
@@ -260,21 +322,22 @@ func (p *Processor) RunOnce(ctx context.Context) int {
 		}(item)
 	}
 	wg.Wait()
-	if ctx.Err() != nil {
-		return len(items)
-	}
-	if finished, err := p.store.FinishReindexing(ctx); err != nil {
-		p.logger.WarnContext(ctx, "knowledge reindex completion check failed", "error_code", "KNOWLEDGE_REINDEX_CHECK_FAILED")
-	} else if finished > 0 {
-		p.logger.InfoContext(ctx, "knowledge base reindex completed", "knowledge_bases", finished)
-	}
+	p.finishReindexing(ctx)
 	return len(items)
 }
 
 // handle 处理一项并在失败时退避或标记失败；进程退出导致的中断归还该项，不计入尝试次数。
 func (p *Processor) handle(ctx context.Context, item WorkItem) {
-	err := p.process(ctx, item)
+	itemCtx, stop, lost := p.keepLock(ctx, item)
+	err := p.process(itemCtx, item)
+	stop()
 	if err == nil {
+		return
+	}
+	if lost() && ctx.Err() == nil {
+		// 该项已被编辑、重新处理、删除或由其他实例接手，处理结果作废，也不再记录失败。
+		p.logger.InfoContext(ctx, "knowledge item lock lost; processing abandoned", "source_type", item.Source, "source_id", item.ID,
+			"knowledge_base_id", item.KnowledgeBaseID)
 		return
 	}
 	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -302,16 +365,57 @@ func (p *Processor) handle(ctx context.Context, item WorkItem) {
 		"error_code", "KNOWLEDGE_PROCESS_FAILED")
 }
 
+// keepLock 在处理期间每隔锁有效期的三分之一续期一次处理锁，避免大文件处理超过锁有效期后被其他实例重复领取。
+// 续期发现该项已不由本实例持有时取消返回的 ctx 以停止处理；lost 报告是否因此取消。续期出错只记日志，
+// 锁过期前还会再试。调用方处理完后必须调用 stop 停止续期。
+func (p *Processor) keepLock(ctx context.Context, item WorkItem) (context.Context, func(), func() bool) {
+	itemCtx, cancel := context.WithCancel(ctx)
+	var lost atomic.Bool
+	stop := make(chan struct{})
+	interval := max(p.options.LockTTL/3, 10*time.Millisecond)
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-itemCtx.Done():
+				return
+			case <-ticker.C:
+			}
+			extendCtx, extendCancel := context.WithTimeout(itemCtx, 10*time.Second)
+			held, err := p.store.ExtendLock(extendCtx, p.options.Owner, item, p.businessTime().Add(p.options.LockTTL))
+			extendCancel()
+			switch {
+			case err != nil:
+				if itemCtx.Err() == nil {
+					p.logger.WarnContext(ctx, "knowledge item lock renewal failed", "source_type", item.Source, "source_id", item.ID,
+						"error_code", "KNOWLEDGE_PROCESS_LOCK_RENEW_FAILED")
+				}
+			case !held:
+				lost.Store(true)
+				cancel()
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return itemCtx, func() { once.Do(func() { close(stop); cancel() }) }, lost.Load
+}
+
 var errUnparsedPDF = errors.New("pdf has not been parsed")
 
 func permanentFailure(err error) bool {
 	return errors.Is(err, domain.ErrNoTextLayer) || errors.Is(err, ErrPDFEncrypted) || errors.Is(err, ErrPDFInvalid) ||
-		errors.Is(err, ErrPDFTooManyPages)
+		errors.Is(err, ErrPDFTooManyPages) || errors.Is(err, ErrEmbedInputRejected)
 }
 
 func failureMessage(err error) string {
 	var embedErr *EmbedError
 	switch {
+	case errors.Is(err, ErrEmbedInputRejected):
+		return rejectedInputMessage
 	case errors.As(err, &embedErr):
 		return truncateRunes(embedErr.Message, maxLastErrorRuneCount)
 	case errors.Is(err, errUnparsedPDF):
@@ -419,29 +523,45 @@ func (p *Processor) embedChunks(ctx context.Context, config ProcessingConfig, ch
 	}
 	for start := 0; start < len(missing); start += MaxEmbedBatch {
 		batch := missing[start:min(start+MaxEmbedBatch, len(missing))]
-		inputs := make([]string, len(batch))
-		for index, hash := range batch {
-			inputs[index] = texts[hash]
-		}
-		embedCtx, cancel := context.WithTimeout(ctx, p.options.EmbedTimeout)
-		result, err := p.embedder.Embed(embedCtx, EmbedInput{
-			KnowledgeBaseID: config.KnowledgeBaseID, ModelID: config.EmbeddingModelID, Dimensions: config.Dimensions, Inputs: inputs,
-		})
-		cancel()
-		if err != nil {
+		if err := p.embedBatch(ctx, config, batch, texts, vectors); err != nil {
 			return nil, err
-		}
-		if len(result) != len(batch) {
-			return nil, &EmbedError{Message: "向量模型返回的向量数量不符", Err: appsec.ErrUnavailable}
-		}
-		for index, hash := range batch {
-			if len(result[index]) != config.Dimensions {
-				return nil, &EmbedError{Message: "向量模型返回的维度不符", Err: appsec.ErrUnavailable}
-			}
-			vectors[hash] = result[index]
 		}
 	}
 	return vectors, nil
+}
+
+// embedBatch 向量化一批切块并写入 vectors。上游拒绝输入本身时把批次对半拆开分别重试，
+// 找出被拒绝的切块；单个切块仍被拒绝时返回 ErrEmbedInputRejected，不再退避重试。
+func (p *Processor) embedBatch(ctx context.Context, config ProcessingConfig, batch []string, texts map[string]string, vectors map[string][]float32) error {
+	inputs := make([]string, len(batch))
+	for index, hash := range batch {
+		inputs[index] = texts[hash]
+	}
+	embedCtx, cancel := context.WithTimeout(ctx, p.options.EmbedTimeout)
+	result, err := p.embedder.Embed(embedCtx, EmbedInput{
+		KnowledgeBaseID: config.KnowledgeBaseID, ModelID: config.EmbeddingModelID, Dimensions: config.Dimensions, Inputs: inputs,
+	})
+	cancel()
+	if errors.Is(err, ErrEmbedInputRejected) && len(batch) > 1 {
+		half := len(batch) / 2
+		if err := p.embedBatch(ctx, config, batch[:half], texts, vectors); err != nil {
+			return err
+		}
+		return p.embedBatch(ctx, config, batch[half:], texts, vectors)
+	}
+	if err != nil {
+		return err
+	}
+	if len(result) != len(batch) {
+		return &EmbedError{Message: "向量模型返回的向量数量不符", Err: appsec.ErrUnavailable}
+	}
+	for index, hash := range batch {
+		if len(result[index]) != config.Dimensions {
+			return &EmbedError{Message: "向量模型返回的维度不符", Err: appsec.ErrUnavailable}
+		}
+		vectors[hash] = result[index]
+	}
+	return nil
 }
 
 // ensureIndex 补建当前代次的向量索引：创建知识库或重新处理时的建索引失败后，由这里重试。

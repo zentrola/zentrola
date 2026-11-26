@@ -57,7 +57,8 @@ func TestKnowledgeFileUploadAPI(t *testing.T) {
 	if err := files.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
-	service := kb.New(NewKnowledgeStore(pool, ids), ids, NewKnowledgeVectorIndexes(pool), kb.WithFileStore(files), kb.WithUploadLimits(1<<20, 3))
+	service := kb.New(NewKnowledgeStore(pool, ids), ids, NewKnowledgeVectorIndexes(pool), kb.WithFileStore(files), kb.WithUploadLimits(1<<20, 3),
+		kb.WithIndexTaskRunner(func(task func()) { task() }))
 	var logs synchronizedLogs
 	router := httptransport.NewRouter(logging.New(&logs, "json", slog.LevelInfo), health.New(), httptransport.CORSOptions{}, time.Second, "prod",
 		&httptransport.SecurityHandlers{Admin: admins, Knowledge: service, KnowledgeUploadReadTimeout: time.Minute})

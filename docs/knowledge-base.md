@@ -106,7 +106,7 @@ Articles and files have four processing states:
 | Searchable | Processed and available to search. |
 | Failed | Still failing after retries, or hit a non-retryable error such as a scanned PDF. The list shows the reason, and the item can be retried manually. |
 
-Every Backend instance runs the processing worker, which polls every 5 seconds by default. Embedding failures are retried after 1, 5, 15, and 60 minutes, and an item is marked failed after 5 attempts. If a provider is down for a long time, check it on the **Providers** page first, then retry the failed items after it recovers.
+Every Backend instance runs the processing worker, which polls every 5 seconds by default. Embedding failures are retried after 1, 5, 15, and 60 minutes, and an item is marked failed after 5 attempts. If the provider rejects a chunk, for example because it exceeds the model's input limit, the item fails immediately; reduce the maximum chunk length or edit the content, then retry. If a provider is down for a long time, check it on the **Providers** page first, then retry the failed items after it recovers.
 
 ## 7. Change vector settings (reprocessing)
 
