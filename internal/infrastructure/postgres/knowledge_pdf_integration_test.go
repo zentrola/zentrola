@@ -9,6 +9,7 @@ import (
 	"time"
 
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"
+	knowledgedomain "github.com/zentrola/zentrola/internal/domain/knowledge"
 	localfiles "github.com/zentrola/zentrola/internal/infrastructure/filestore/local"
 )
 
@@ -69,7 +70,7 @@ VALUES ($1,1,'手册','手册.pdf','PDF',$2,$3,'LOCAL',$4,now(),'admin:1','admin
 		t.Fatal(err)
 	}
 	if status != "READY" || content == nil || *content != page+"\f"+page || pageCount == nil || *pageCount != 2 ||
-		parserVersion == nil || *parserVersion != 1 || chunks < 1 {
+		parserVersion == nil || *parserVersion != knowledgedomain.PDFParserVersion || chunks < 1 {
 		t.Fatalf("parsed pdf status=%s content=%v pages=%v version=%v chunks=%d", status, content, pageCount, parserVersion, chunks)
 	}
 	var first, last int32

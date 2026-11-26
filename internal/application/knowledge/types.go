@@ -243,6 +243,14 @@ type Store interface {
 	// LockStorageKey 持有原件路径锁执行 fn，referenced 表示仍有文件记录引用该路径。
 	// 清理原件与上传原件并写入记录都须持有这把锁，保证删除最后一个引用与重复上传不会交错。
 	LockStorageKey(ctx context.Context, key string, fn func(referenced bool) error) error
+	// IndexState 读取知识库当前的向量代次与维度，供后台维护索引；不复核管理员身份。知识库已删除时返回 appsec.ErrNotFound。
+	IndexState(ctx context.Context, knowledgeBaseID int64) (IndexState, error)
+}
+
+// IndexState 是维护向量索引所需的知识库状态。
+type IndexState struct {
+	EmbeddingVersion    int
+	EmbeddingDimensions int
 }
 
 // VectorIndexes 管理按知识库与向量代次创建的 HNSW 索引；必须在事务外执行。

@@ -183,7 +183,7 @@ func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity,
 	if err != nil {
 		return KnowledgeBase{}, err
 	}
-	s.scheduleIndexes(ctx, actor, id)
+	s.scheduleIndexes(ctx, id)
 	return created, nil
 }
 
@@ -205,12 +205,12 @@ func (s *Service) Close(ctx context.Context) error {
 
 // scheduleIndexes 在事务提交后安排后台维护知识库的向量索引，不阻塞管理请求：CONCURRENTLY 建索引要扫描整张切块表，
 // 数据量大时需要几分钟。
-func (s *Service) scheduleIndexes(ctx context.Context, actor admin.Identity, id int64) {
+func (s *Service) scheduleIndexes(ctx context.Context, id int64) {
 	if s.indexes == nil {
 		return
 	}
 	taskCtx := context.WithoutCancel(ctx)
-	task := func() { s.reconcileIndexes(taskCtx, actor, id) }
+	task := func() { s.reconcileIndexes(taskCtx, id) }
 	if s.runIndexTask != nil {
 		s.runIndexTask(task)
 		return
@@ -224,15 +224,11 @@ func (s *Service) scheduleIndexes(ctx context.Context, actor admin.Identity, id 
 
 // reconcileIndexes 按知识库的当前状态对齐向量索引：保留并补建当前代次的索引、删除其他代次；知识库已删除时全部删除。
 // 每次都读取最新状态，多个任务的执行顺序与提交顺序不同也不会留下旧代次的索引；任务串行执行，避免并发建同一个索引。
-func (s *Service) reconcileIndexes(ctx context.Context, actor admin.Identity, id int64) {
+// 读取状态不复核发起操作的管理员：管理员在任务执行前被停用，也不能让索引清理落空。
+func (s *Service) reconcileIndexes(ctx context.Context, id int64) {
 	s.indexMu.Lock()
 	defer s.indexMu.Unlock()
-	var base KnowledgeBase
-	err := s.store.Read(ctx, actor, func(r Reader) error {
-		var err error
-		base, err = r.KnowledgeBase(ctx, id)
-		return err
-	})
+	base, err := s.store.IndexState(ctx, id)
 	switch {
 	case errors.Is(err, appsec.ErrNotFound):
 		s.dropIndexes(ctx, id, 0)
@@ -389,7 +385,7 @@ func (s *Service) Reconfigure(ctx context.Context, actor admin.Identity, id int6
 	if err != nil || !changed {
 		return result, err
 	}
-	s.scheduleIndexes(ctx, actor, id)
+	s.scheduleIndexes(ctx, id)
 	return result, nil
 }
 
@@ -461,7 +457,7 @@ func (s *Service) DeleteKnowledgeBase(ctx context.Context, actor admin.Identity,
 	if err != nil {
 		return err
 	}
-	s.scheduleIndexes(ctx, actor, id)
+	s.scheduleIndexes(ctx, id)
 	s.removeFiles(ctx, storageKeys)
 	return nil
 }

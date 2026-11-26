@@ -155,6 +155,20 @@ export function reindexProgress(base: KnowledgeBase) {
   return { done: Math.max(total - base.pendingCount, 0), total }
 }
 
+// 上传结果与提交的文件按下标一一对应（后端按上传顺序逐个返回）。同名文件可能内容不同，
+// 重传重复文件时按下标挑选和替换，不能按文件名。
+export function duplicateIndexes(results: { outcome: string }[]) {
+  return results.flatMap((item, index) => (item.outcome === 'DUPLICATE' ? [index] : []))
+}
+
+export function replaceResults<T>(results: T[], indexes: number[], replacements: T[]) {
+  const next = [...results]
+  indexes.forEach((target, position) => {
+    if (position < replacements.length) next[target] = replacements[position]
+  })
+  return next
+}
+
 export function byteSize(value: number) {
   if (value < 1024) return `${value} B`
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`

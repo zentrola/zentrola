@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -40,12 +41,16 @@ func TestIndexMaintenanceFollowsCurrentStateRegardlessOfOrder(t *testing.T) {
 		}
 	}
 
-	// 删除后的维护删除全部索引。
+	// 删除后的维护删除全部索引；维护读取状态不经过需要复核管理员的管理事务。
 	indexes.calls, tasks = nil, nil
 	if err := service.DeleteKnowledgeBase(context.Background(), actor, created.ID, appsec.RequestMeta{}); err != nil {
 		t.Fatal(err)
 	}
+	reads := store.reads
 	tasks[0]()
+	if store.reads != reads {
+		t.Fatalf("index maintenance used the admin read transaction: reads %d -> %d", reads, store.reads)
+	}
 	if len(indexes.calls) != 1 || indexes.calls[0] != (indexCall{"drop", created.ID, 0, 0}) {
 		t.Fatalf("delete index calls = %+v", indexes.calls)
 	}
@@ -64,5 +69,45 @@ func TestCloseWaitsForBackgroundIndexTasks(t *testing.T) {
 	}
 	if len(indexes.calls) != 2 || indexes.calls[1].op != "ensure" {
 		t.Fatalf("index calls after close = %+v", indexes.calls)
+	}
+}
+
+// versionChangingStore 在第 changeAfter 次读取配置之后返回新的代次，模拟处理期间确认了重新处理。
+type versionChangingStore struct {
+	*fakeProcessingStore
+	reads, changeAfter, nextVersion int
+}
+
+func (s *versionChangingStore) ProcessingConfig(ctx context.Context, id int64) (ProcessingConfig, error) {
+	config, err := s.fakeProcessingStore.ProcessingConfig(ctx, id)
+	s.reads++
+	if s.reads > s.changeAfter {
+		config.EmbeddingVersion = s.nextVersion
+	}
+	return config, err
+}
+
+func TestProcessorDoesNotLeaveStaleIndexes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		changeAfter int
+		want        []indexCall
+	}{
+		// 建索引前就发现代次已变：不建旧代次的索引，只按当前代次清理。
+		"changed before building": {1, []indexCall{{"drop", 1, 3, 0}}},
+		// 建好之后才发现代次已变：删除刚建的旧代次索引。
+		"changed after building": {2, []indexCall{{"ensure", 1, 2, 4}, {"drop", 1, 3, 0}}},
+		// 代次没变：只建索引。
+		"unchanged": {100, []indexCall{{"ensure", 1, 2, 4}}},
+	} {
+		base := &fakeProcessingStore{}
+		indexes := &fakeIndexes{}
+		processor := newTestProcessor(t, base, &fakeEmbedder{})
+		processor.store = &versionChangingStore{fakeProcessingStore: base, changeAfter: tc.changeAfter, nextVersion: 3}
+		processor.indexes = indexes
+		base.items = []WorkItem{article(90, "正文内容", 1)}
+		processor.RunOnce(context.Background())
+		if !reflect.DeepEqual(indexes.calls, tc.want) {
+			t.Errorf("%s: index calls = %+v, want %+v", name, indexes.calls, tc.want)
+		}
 	}
 }

@@ -3,7 +3,13 @@ import { computed, ref } from 'vue'
 import { useAction } from '../../composables'
 import { t } from '../../i18n'
 import { knowledgeApi, type KnowledgeCategory, type UploadItem } from '../../knowledge'
-import { byteSize, flattenCategories, uploadAccept } from '../../knowledgeRules'
+import {
+  byteSize,
+  duplicateIndexes,
+  flattenCategories,
+  replaceResults,
+  uploadAccept,
+} from '../../knowledgeRules'
 import { codeText } from '../../i18n'
 import Icon from '../Icon.vue'
 import Modal from '../Modal.vue'
@@ -20,6 +26,8 @@ const { busy, run } = useAction()
 const chosen = ref<File[]>([])
 const categoryId = ref(props.categoryId)
 const results = ref<UploadItem[] | null>(null)
+// submitted 与 results 按下标对应：results[i] 是 submitted[i] 的上传结果。
+const submitted = ref<File[]>([])
 const dragging = ref(false)
 const nodes = computed(() => flattenCategories(props.categories))
 const duplicates = computed(() =>
@@ -41,32 +49,34 @@ function onDrop(event: DragEvent) {
 function remove(index: number) {
   chosen.value.splice(index, 1)
 }
-function submit(files: File[], allowDuplicate: boolean) {
+function send(files: File[], allowDuplicate: boolean) {
+  return knowledgeApi.uploadFiles(props.knowledgeBaseId, files, {
+    categoryId: categoryId.value || null,
+    allowDuplicate,
+  })
+}
+function uploadAll() {
   void run(async () => {
-    const response = await knowledgeApi.uploadFiles(props.knowledgeBaseId, files, {
-      categoryId: categoryId.value || null,
-      allowDuplicate,
-    })
-    if (allowDuplicate && results.value) {
-      // 重复文件确认上传后，用新结果替换原来的“重复”条目。
-      const retried = new Map(response.items.map((item) => [item.fileName, item]))
-      results.value = results.value.map((item) =>
-        item.outcome === 'DUPLICATE' && retried.has(item.fileName)
-          ? retried.get(item.fileName)!
-          : item,
-      )
-    } else {
-      results.value = response.items
-    }
+    const files = [...chosen.value]
+    const response = await send(files, false)
+    submitted.value = files
+    results.value = response.items
     if (response.items.some((item) => item.outcome === 'CREATED')) emit('uploaded')
   })
 }
+// 只重传结果为“重复”的那几个文件，并按下标用新结果替换；同名但内容不同的文件不受影响。
 function uploadDuplicates() {
-  const names = new Set(duplicates.value.map((item) => item.fileName))
-  submit(
-    chosen.value.filter((file) => names.has(file.name)),
-    true,
-  )
+  const current = results.value
+  if (!current) return
+  const indexes = duplicateIndexes(current)
+  void run(async () => {
+    const response = await send(
+      indexes.map((index) => submitted.value[index]),
+      true,
+    )
+    results.value = replaceResults(current, indexes, response.items)
+    if (response.items.some((item) => item.outcome === 'CREATED')) emit('uploaded')
+  })
 }
 function resultText(item: UploadItem) {
   if (item.outcome === 'CREATED') return t('knowledge.upload.created')
@@ -130,8 +140,8 @@ function resultText(item: UploadItem) {
       </ul>
       <ul v-if="results" class="kb-upload-list" :aria-label="t('knowledge.upload.results')">
         <li
-          v-for="item in results"
-          :key="item.fileName"
+          v-for="(item, index) in results"
+          :key="index"
           :class="`outcome-${item.outcome.toLowerCase()}`"
         >
           <span>{{ item.fileName }}</span>
@@ -160,7 +170,7 @@ function resultText(item: UploadItem) {
         type="button"
         class="button primary"
         :disabled="busy || !chosen.length"
-        @click="submit(chosen, false)"
+        @click="uploadAll"
       >
         {{
           t(busy ? 'knowledge.upload.uploading' : 'knowledge.upload.submit', {

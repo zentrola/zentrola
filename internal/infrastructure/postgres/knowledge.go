@@ -95,6 +95,15 @@ func (s *KnowledgeStore) LockStorageKey(ctx context.Context, key string, fn func
 	return s.knowledgeError(ctx, "commit_transaction", tx.Commit(ctx))
 }
 
+// IndexState 只读知识库的向量代次与维度，不开启管理事务、不复核管理员身份，供后台维护索引。
+func (s *KnowledgeStore) IndexState(ctx context.Context, knowledgeBaseID int64) (kb.IndexState, error) {
+	r, err := dbgen.New(s.pool).KnowledgeProcessingConfig(ctx, knowledgeBaseID)
+	if err != nil {
+		return kb.IndexState{}, s.knowledgeError(ctx, "load_index_state", err)
+	}
+	return kb.IndexState{EmbeddingVersion: int(r.EmbeddingVersion), EmbeddingDimensions: int(r.EmbeddingDimensions)}, nil
+}
+
 func (s *KnowledgeStore) knowledgeError(ctx context.Context, operation string, err error) error {
 	mapped := knowledgeError(err)
 	if err != nil && errors.Is(mapped, appsec.ErrUnavailable) && !errors.Is(err, appsec.ErrUnavailable) {

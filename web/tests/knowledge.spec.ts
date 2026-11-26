@@ -180,6 +180,37 @@ test.describe('知识库', () => {
     expect(state.knowledge.downloads).toEqual(['4301'])
   })
 
+  test('确认上传重复文件时只重传重复的那个同名文件', async ({ page }) => {
+    const state = await fixture(page)
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '文件管理', exact: true }).click()
+    await page.getByRole('button', { name: '上传文件' }).click()
+    const dialog = modal(page)
+    // 两个同名文件：第一个与已有的“产品介绍”内容相同，第二个是新内容。
+    await dialog.getByLabel('选择文件').setInputFiles([
+      { name: '副本.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 mock') },
+      {
+        name: '副本.pdf',
+        mimeType: 'application/pdf',
+        buffer: Buffer.from('%PDF-1.7 another document'),
+      },
+    ])
+    await expect(dialog.locator('.kb-upload-list li')).toHaveCount(2)
+    await dialog.getByRole('button', { name: '上传 2 个文件' }).click()
+    const items = dialog.getByRole('list', { name: '上传结果' }).locator('li')
+    await expect(items.nth(0)).toContainText('与已有文件“产品介绍”内容相同')
+    await expect(items.nth(1)).toContainText('已上传')
+
+    await dialog.getByRole('button', { name: '仍然上传重复文件' }).click()
+    await expect(items.nth(0)).toContainText('已上传')
+    await expect(items.nth(1)).toContainText('已上传')
+    expect(state.knowledge.uploads[1].names).toEqual(['副本.pdf'])
+    const another = state.knowledge.files.filter(
+      (item) => item.original === '%PDF-1.7 another document',
+    )
+    expect(another).toHaveLength(1)
+  })
+
   test('检索测试展示来源、页码与两路名次', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page, 'home')

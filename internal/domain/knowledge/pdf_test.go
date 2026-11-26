@@ -53,3 +53,46 @@ func TestNormalizePDFPagesDetectsScans(t *testing.T) {
 		t.Fatalf("boundary error = %v", err)
 	}
 }
+
+func TestNormalizePDFPagesKeepsNumbersThatAreNotPageNumbers(t *testing.T) {
+	body := "这一段正文足够长，用来保证每页都有文字层，不会被判定为扫描件。"
+	tests := []struct {
+		name  string
+		pages []string
+		want  []string
+	}{
+		{
+			// 只有数字的页码在相邻页依次递增，视为页码去掉。
+			name:  "sequential plain page numbers",
+			pages: []string{body + "\n7", body + "\n8", body + "\n9"},
+			want:  []string{body, body, body},
+		},
+		{
+			// 每页开头重复的年份不是页码。
+			name:  "repeated year header",
+			pages: []string{"2024\n" + body, "2024\n" + body},
+			want:  []string{"2024\n\n" + body, "2024\n\n" + body},
+		},
+		{
+			// 单页末尾的合计数字没有佐证，不当作页码。
+			name:  "table total on one page",
+			pages: []string{body + "\n合计\n1250"},
+			want:  []string{body + "\n\n合计\n\n1250"},
+		},
+		{
+			// 带格式的页码即使只有一页也去掉。
+			name:  "marked page number",
+			pages: []string{body + "\n第 3 页"},
+			want:  []string{body},
+		},
+	}
+	for _, tc := range tests {
+		got, err := NormalizePDFPages(tc.pages)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if want := strings.Join(tc.want, pageSeparator); got != want {
+			t.Errorf("%s:\ngot  %q\nwant %q", tc.name, got, want)
+		}
+	}
+}
