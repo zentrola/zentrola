@@ -33,6 +33,7 @@ type ProviderLookup interface {
 type ModelSession interface {
 	ModelLookup
 	ProviderLookup
+	KnowledgeModelReader
 	CreateModel(context.Context, Model) error
 	UpdateModel(context.Context, Model) error
 	UpdateModelMappingPriority(context.Context, int64, int32, time.Time) error
@@ -136,6 +137,39 @@ func embeddingMappedElsewhere(ctx context.Context, r modelMappingLister, model M
 	return false, nil
 }
 
+// ensureEmbeddingModelUnused 在向量模型被未删除的知识库引用时返回 ErrEmbeddingModelInUse。
+// 其他类型的模型不会被知识库引用，直接放行，不查询知识库。
+// 知识库写入与管理写入共用同一把事务锁，这里的先查后写不会与并发建库或切换模型交错。
+func ensureEmbeddingModelUnused(ctx context.Context, r KnowledgeModelReader, model Model) error {
+	if model.Type != catalog.ModelTypeEmbedding {
+		return nil
+	}
+	count, err := r.KnowledgeBasesUsingModel(ctx, model.ID)
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return ErrEmbeddingModelInUse
+	}
+	return nil
+}
+
+// embeddingIdentityChanged 判断修改是否会改变向量模型生成的向量：编码（映射未填上游编码时即上游编码）、
+// 类型和向量规格。名称、说明、发布方和输入类型不影响向量。
+func embeddingIdentityChanged(before, after Model) bool {
+	return before.Code != after.Code || before.Type != after.Type ||
+		!equalInt32(before.EmbeddingDimensions, after.EmbeddingDimensions) ||
+		before.SupportsCustomDimensions != after.SupportsCustomDimensions ||
+		!equalInt32(before.MaxInputTokens, after.MaxInputTokens)
+}
+
+func equalInt32(a, b *int32) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 func cloneInt32(value *int32) *int32 {
 	if value == nil {
 		return nil
@@ -193,6 +227,11 @@ func (s *ModelService) UpdateModel(ctx context.Context, actor admin.Identity, id
 		}
 		model = applyModelInput(before, input)
 		model.UpdatedAt = businessTime(s.now)
+		if embeddingIdentityChanged(before, model) {
+			if err := ensureEmbeddingModelUnused(ctx, w, before); err != nil {
+				return err
+			}
+		}
 		if model.Type == catalog.ModelTypeEmbedding {
 			mappings, err := w.ModelProviderMappings(ctx, id)
 			if err != nil {
@@ -220,6 +259,9 @@ func (s *ModelService) DeleteModel(ctx context.Context, actor admin.Identity, id
 	return s.store.WriteModel(ctx, actor, func(w ModelSession) error {
 		model, err := w.Model(ctx, id)
 		if err != nil {
+			return err
+		}
+		if err := ensureEmbeddingModelUnused(ctx, w, model); err != nil {
 			return err
 		}
 		if err := w.DeleteModel(ctx, id, businessTime(s.now)); err != nil {
@@ -330,6 +372,11 @@ func (s *ModelService) SetModelStatus(ctx context.Context, actor admin.Identity,
 		}
 		if m.Status == status {
 			return nil
+		}
+		if status != "ACTIVE" {
+			if err := ensureEmbeddingModelUnused(ctx, w, m); err != nil {
+				return err
+			}
 		}
 		if err := w.SetModelStatus(ctx, id, status); err != nil {
 			return err

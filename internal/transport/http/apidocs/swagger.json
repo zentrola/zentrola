@@ -8198,7 +8198,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "替换模型元数据，保留启停状态和 ID 关联；修改编码会改变客户端调用标识。",
+                "description": "替换模型元数据，保留启停状态和 ID 关联；修改编码会改变客户端调用标识。被知识库使用的向量模型不能修改编码、类型和向量规格，否则返回 409 EMBEDDING_MODEL_IN_USE。",
                 "consumes": [
                     "application/json"
                 ],
@@ -8284,7 +8284,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "逻辑删除模型，并解除其服务商映射和分组授权；保留历史用量和操作日志。",
+                "description": "逻辑删除模型，并解除其服务商映射和分组授权；保留历史用量和操作日志。被知识库使用的向量模型返回 409 EMBEDDING_MODEL_IN_USE。",
                 "produces": [
                     "application/json"
                 ],
@@ -8322,6 +8322,12 @@
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
                         }
@@ -9176,7 +9182,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "逻辑删除服务商，并停用其模型映射和服务商密钥；历史用量和操作日志保留。",
+                "description": "逻辑删除服务商，并停用其模型映射和服务商密钥；历史用量和操作日志保留。映射了被知识库使用的向量模型时返回 409 EMBEDDING_MODEL_IN_USE。",
                 "produces": [
                     "application/json"
                 ],
@@ -9214,6 +9220,12 @@
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
                         }

@@ -235,6 +235,9 @@ SELECT * FROM provider_model
 WHERE provider_id=$1 AND is_deleted=false
 ORDER BY priority,id;
 
+-- name: ManageCountKnowledgeBasesUsingModel :one
+SELECT count(*) FROM knowledge_base WHERE embedding_model_id=$1 AND NOT is_deleted;
+
 -- name: ManageModelProviderMappings :many
 SELECT pm.id,pm.provider_id,p.provider_name,p.status AS provider_status,
        pm.model_id,pm.upstream_model_code,pm.priority,pm.updated_at,

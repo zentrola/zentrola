@@ -1286,6 +1286,8 @@ export const i18n = createI18n({
         MODEL_SYNC_CREDENTIAL_REQUIRED: '请先添加或启用服务商凭证，再同步模型。',
         EMBEDDING_MODEL_SINGLE_PROVIDER:
           '向量模型只能由一个服务商提供，请先移除该模型在其他服务商上的映射。',
+        EMBEDDING_MODEL_IN_USE:
+          '该向量模型正被知识库使用，不能停用、删除，也不能修改编码、类型、向量规格或服务商映射。请先在知识库的向量配置中切换到其他模型。',
         PROXY_CONFIGURATION_UNRECOVERABLE: '代理配置无法解密，请重新保存服务商代理配置。',
         PROXY_AUTH_REJECTED: '代理拒绝认证，请检查代理用户名、密码或访问规则。',
         PROXY_SERVER_UNAVAILABLE: '服务商代理服务器不可用，请检查代理服务器状态或配置后重试。',

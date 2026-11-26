@@ -69,7 +69,7 @@ func (s *SecurityHandlers) mountManagementCatalogRoutes(r chi.Router) {
 	})
 	// @Summary 编辑官方模型
 	// @Tags 模型与资源
-	// @Description 替换模型元数据，保留启停状态和 ID 关联；修改编码会改变客户端调用标识。
+	// @Description 替换模型元数据，保留启停状态和 ID 关联；修改编码会改变客户端调用标识。被知识库使用的向量模型不能修改编码、类型和向量规格，否则返回 409 EMBEDDING_MODEL_IN_USE。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
@@ -97,7 +97,7 @@ func (s *SecurityHandlers) mountManagementCatalogRoutes(r chi.Router) {
 	})
 	// @Summary 删除官方模型
 	// @Tags 模型与资源
-	// @Description 逻辑删除模型，并解除其服务商映射和分组授权；保留历史用量和操作日志。
+	// @Description 逻辑删除模型，并解除其服务商映射和分组授权；保留历史用量和操作日志。被知识库使用的向量模型返回 409 EMBEDDING_MODEL_IN_USE。
 	// @Produce json
 	// @Security AdminBearer
 	// @Param id path string true "模型 ID"
@@ -105,6 +105,7 @@ func (s *SecurityHandlers) mountManagementCatalogRoutes(r chi.Router) {
 	// @Failure 400 {object} response
 	// @Failure 401 {object} response
 	// @Failure 404 {object} response
+	// @Failure 409 {object} response
 	// @Failure 503 {object} response
 	// @Router /api/v1/models/{id} [delete]
 	r.Delete("/models/{id}", deleteEndpoint(m.DeleteModel))
@@ -242,7 +243,7 @@ func (s *SecurityHandlers) mountManagementCatalogRoutes(r chi.Router) {
 	})
 	// @Summary 删除服务商
 	// @Tags 模型与资源
-	// @Description 逻辑删除服务商，并停用其模型映射和服务商密钥；历史用量和操作日志保留。
+	// @Description 逻辑删除服务商，并停用其模型映射和服务商密钥；历史用量和操作日志保留。映射了被知识库使用的向量模型时返回 409 EMBEDDING_MODEL_IN_USE。
 	// @Produce json
 	// @Security AdminBearer
 	// @Param id path string true "服务商 ID"
@@ -250,6 +251,7 @@ func (s *SecurityHandlers) mountManagementCatalogRoutes(r chi.Router) {
 	// @Failure 400 {object} response
 	// @Failure 401 {object} response
 	// @Failure 404 {object} response
+	// @Failure 409 {object} response
 	// @Failure 503 {object} response
 	// @Router /api/v1/providers/{id} [delete]
 	r.Delete("/providers/{id}", deleteEndpoint(m.DeleteProvider))

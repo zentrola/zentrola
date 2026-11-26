@@ -92,6 +92,9 @@ type modelSessionStub struct {
 	audits          []Audit
 	mappings        []ModelProviderMapping
 	priorityUpdates []ModelProviderPriorityInput
+	// knowledgeBases 是引用该模型的知识库数；status 记录 SetModelStatus 写入的状态。
+	knowledgeBases int64
+	status         string
 }
 
 func (s *modelSessionStub) Model(context.Context, int64) (Model, error) { return s.model, nil }
