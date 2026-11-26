@@ -144,7 +144,7 @@ function resultText(item: UploadItem) {
           :key="index"
           :class="`outcome-${item.outcome.toLowerCase()}`"
         >
-          <span>{{ item.fileName }}</span>
+          <span>{{ item.fileName || '-' }}</span>
           <small>{{ resultText(item) }}</small>
         </li>
       </ul>

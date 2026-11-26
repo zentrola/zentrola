@@ -138,7 +138,7 @@ WHERE n.nspname=current_schema() AND c.relkind='i' AND starts_with(c.relname, $1
 		keep = knowledgeVectorIndexName(knowledgeBaseID, keepVersion)
 	}
 	for _, name := range names {
-		// 前缀匹配会命中 ID 以相同数字开头的其他知识库（如 1 与 12），按完整格式再校验一次。
+		// 前缀以下划线结尾，不会命中其他知识库（如 1 与 12）；这里只跳过前缀后面不是代次数字的非标准索引名。
 		version, parseErr := strconv.ParseInt(strings.TrimPrefix(name, prefix), 10, 32)
 		if parseErr != nil || version <= 0 || name == keep {
 			continue

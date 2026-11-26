@@ -288,7 +288,8 @@ func isRFC5987AttrChar(b byte) bool {
 }
 
 // uploadKnowledgeFiles 流式读取 multipart：每读完一个文件就交给用例处理，内存里最多只有一个文件。
-// 出错前已处理的文件已经保存；请求格式错误时整体失败，客户端重新上传时会收到重复提示。
+// 一个文件都还没处理时，请求格式错误按整体失败返回；已经保存过文件后读取出错（例如超出请求体上限），
+// 不再整体失败，而是返回已有结果并把出错的文件记为 REJECTED，避免客户端看不到已保存的文件、重传后全是重复提示。
 func (s *SecurityHandlers) uploadKnowledgeFiles(w http.ResponseWriter, r *http.Request) {
 	k := s.Knowledge
 	id, err := routeID(r, "id")
@@ -319,8 +320,12 @@ func (s *SecurityHandlers) uploadKnowledgeFiles(w http.ResponseWriter, r *http.R
 			break
 		}
 		if err != nil {
-			securityError(w, r, appsec.ErrInvalidArgument)
-			return
+			if len(items) == 0 {
+				securityError(w, r, appsec.ErrInvalidArgument)
+				return
+			}
+			items = append(items, knowledgeUploadItem(kb.UploadResult{Outcome: kb.UploadRejected, Err: uploadReadError(err, count, maxFiles)}))
+			break
 		}
 		if part.FormName() != knowledgeUploadField || part.FileName() == "" {
 			_ = part.Close()
@@ -338,8 +343,12 @@ func (s *SecurityHandlers) uploadKnowledgeFiles(w http.ResponseWriter, r *http.R
 		name := part.FileName()
 		_ = part.Close()
 		if err != nil {
-			securityError(w, r, appsec.ErrInvalidArgument)
-			return
+			if len(items) == 0 {
+				securityError(w, r, appsec.ErrInvalidArgument)
+				return
+			}
+			items = append(items, knowledgeUploadItem(kb.UploadResult{FileName: name, Outcome: kb.UploadRejected, Err: uploadReadError(err, count, maxFiles)}))
+			break
 		}
 		result, err := k.UploadFile(r.Context(), adminFrom(r), id, options, kb.Upload{FileName: name, Content: content}, requestMeta(r))
 		if err != nil {
@@ -357,6 +366,20 @@ func (s *SecurityHandlers) uploadKnowledgeFiles(w http.ResponseWriter, r *http.R
 		return
 	}
 	adminResult(w, r, http.StatusOK, KnowledgeUploadResponse{Items: items}, nil)
+}
+
+// uploadReadError 说明读取上传请求中途失败的原因：超出请求体上限时，文件数已超限报文件过多，否则报文件过大；
+// 其他读取错误按请求格式错误处理。
+func uploadReadError(err error, count, maxFiles int) error {
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge) && count >= maxFiles:
+		return kb.ErrTooManyFiles
+	case errors.As(err, &tooLarge):
+		return kb.ErrFileTooLarge
+	default:
+		return appsec.ErrInvalidArgument
+	}
 }
 
 var knowledgeFileErrorMappings = []applicationErrorMapping{
