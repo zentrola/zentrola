@@ -19,6 +19,13 @@ Knowledge bases call an embedding model through a provider. Configure the follow
 
 An embedding model **can be served by only one provider** and has no failover: all vectors in a knowledge base must come from the same model, and switching providers would mix inconsistent vectors. Adding a mapping for an embedding model that another provider already serves is rejected with `EMBEDDING_MODEL_SINGLE_PROVIDER`. When the provider fails, the processing worker retries the same provider with backoff and never switches to another one.
 
+Once a knowledge base uses an embedding model, the following operations are rejected with `EMBEDDING_MODEL_IN_USE`, so that stored vectors stay consistent with the model that produced them:
+
+- Disabling or deleting the model, or changing its code, type, dimensions, custom-dimension support, or max input tokens. The name, remark, publisher, and input types can still be changed.
+- Removing the model's mapping from a provider, changing the mapping's upstream model code, or deleting a provider that maps the model. Changing priorities and disabling the provider are not restricted.
+
+To replace the model, switch the knowledge base to another model in its **Vector settings** (see section 7). The original model can be changed or deleted only after every knowledge base using it has switched away or been deleted.
+
 Model synchronization does not create embedding models whose specifications are unknown; create them manually. Embedding models are not listed by the gateway's `GET /v1/models` and cannot be used with chat endpoints. Clients can call them directly through `POST /v1/embeddings`; see [Client configuration](client-configuration.md).
 
 ## 2. Create a knowledge base
@@ -144,6 +151,8 @@ Embedding usage from background processing and search is recorded under the buil
 ## 10. Troubleshooting
 
 **No embedding model can be selected when creating a knowledge base.** Make sure the model type is **Embedding**, the model is enabled, and it is mapped on exactly one provider.
+
+**Disabling, deleting, or editing an embedding model reports `EMBEDDING_MODEL_IN_USE`.** A knowledge base uses the model. Switch those knowledge bases to another model in **Vector settings**, or delete them, and then try again.
 
 **A file stays Pending.** Make sure the Backend is running, and check the Backend logs for errors starting with `KNOWLEDGE_PROCESS_`. A disabled knowledge base does not process new content.
 

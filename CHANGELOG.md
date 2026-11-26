@@ -29,6 +29,8 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - **不兼容变更**：模型管理接口删除 `outputModalities` 字段，继续传入时返回 `400`。
 - An embedding model can be mapped to only one provider and has no failover. Adding a mapping for an embedding model already served by another provider returns `409 EMBEDDING_MODEL_SINGLE_PROVIDER`, and a model served by multiple providers cannot become an embedding model. Chat and rerank models keep multi-provider failover.
 - 向量模型只能映射到一个服务商，不做故障转移：为已由其他服务商提供的向量模型添加映射时返回 `409 EMBEDDING_MODEL_SINGLE_PROVIDER`，已由多个服务商提供的模型不能改为向量模型。对话与重排序模型仍支持多服务商故障转移。
+- An embedding model used by a knowledge base that is not deleted cannot be disabled or deleted, and its code, type, dimensions, custom-dimension support, and max input tokens cannot be changed. Its provider mapping cannot be removed or have its upstream model code changed, and a provider that maps it cannot be deleted. These operations return `409 EMBEDDING_MODEL_IN_USE`; switch the knowledge base to another model first.
+- 被未删除知识库使用的向量模型不能停用或删除，也不能修改编码、类型、向量维度、是否支持自定义维度和最大输入长度；不能移除它的服务商映射或修改上游模型编码，也不能删除映射了它的服务商。这些操作返回 `409 EMBEDDING_MODEL_IN_USE`，需先在知识库中切换到其他模型。
 - The Backend now requires the `vector` (pgvector 0.8 or later), `pg_bigm`, and `btree_gin` extensions and checks them before applying migrations, stopping with an error that lists missing extensions.
 - Backend 现在依赖 `vector`（pgvector 0.8 及以上）、`pg_bigm` 和 `btree_gin` 扩展，执行迁移前会检查，缺少时报错退出并列出缺少的扩展。
 - Add a separate `location` for knowledge base uploads to the Nginx example, raising the body size limit and timeouts for that path.
