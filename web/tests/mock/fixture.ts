@@ -7,6 +7,7 @@ import { handlePrincipals } from './handlers/principals'
 import { handleCollections } from './handlers/collections'
 import { handleProviders } from './handlers/providers'
 import { handleCreate } from './handlers/create'
+import { handleKnowledge } from './handlers/knowledge'
 import { handleMutations } from './handlers/mutations'
 import { handlePrices } from './handlers/prices'
 import { handleRelations } from './handlers/relations'
@@ -15,6 +16,7 @@ import { createMockState } from './state'
 
 const handlers: MockHandler[] = [
   handleAuth,
+  handleKnowledge,
   handleBilling,
   handleUsage,
   handlePrincipals,
@@ -35,8 +37,14 @@ export async function fixture(page: Page) {
       url = new URL(req.url()),
       path = url.pathname.replace('/api/v1', ''),
       method = req.method()
-    const body = req.postDataJSON(),
-      segments = path.split('/').filter(Boolean)
+    // 上传等 multipart 请求不是 JSON，由处理器自行读取原始请求体。
+    let body: any = null
+    try {
+      body = req.postDataJSON()
+    } catch {
+      body = null
+    }
+    const segments = path.split('/').filter(Boolean)
     const reply = (data: unknown, status = 200, code = 'OK') =>
       route.fulfill({
         status,
@@ -91,6 +99,7 @@ export async function fixture(page: Page) {
     modelSyncRequests: state.modelSyncRequests,
     providerInitializeRequests: state.providerInitializeRequests,
     activeModelRows: state.activeModelRows,
+    knowledge: state.knowledge,
     expire: () => {
       state.flags.unauthorized = true
     },

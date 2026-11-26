@@ -1,0 +1,200 @@
+import { test, expect } from '@playwright/test'
+import { stamp } from './mock/constants'
+import { fixture } from './mock/fixture'
+import { signIn, modal } from './mock/helpers'
+
+const embeddingModel = {
+  id: '91',
+  code: 'text-embedding-v4',
+  name: '文本向量 V4',
+  status: 'ACTIVE',
+  modelType: 'EMBEDDING',
+  inputModalities: ['TEXT'],
+  embeddingDimensions: 1024,
+  supportsCustomDimensions: true,
+  maxInputTokens: 8192,
+  remark: '',
+  publisherProviderId: null,
+  publisherProviderName: null,
+  createdAt: stamp,
+  updatedAt: stamp,
+}
+
+test.describe('知识库', () => {
+  test('新建知识库、修改向量配置并确认重新处理', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push(embeddingModel)
+    await signIn(page, 'home')
+    await expect(page.locator('.sidebar .nav-section')).toContainText(['知识库'])
+    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '知识库', exact: true })).toBeVisible()
+    const row = page.getByRole('row').filter({ hasText: '产品手册' })
+    await expect(row).toContainText('文本向量 V4')
+    await expect(row).toContainText('2 篇文章 · 1 个文件')
+    await expect(row).toContainText('1 项失败')
+
+    await page.getByRole('button', { name: '新建知识库' }).click()
+    const dialog = modal(page)
+    await dialog.getByLabel('知识库名称').fill('人事制度')
+    await dialog.getByLabel('向量模型').selectOption('91')
+    await expect(dialog.getByLabel('向量维度')).toHaveValue('1024')
+    await dialog.getByLabel('向量维度').fill('4096')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(page.locator('.toast')).toContainText('向量维度超出范围')
+    await dialog.getByLabel('向量维度').fill('512')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+    await expect(page.getByRole('row').filter({ hasText: '人事制度' })).toContainText('512 维')
+    const created = state.knowledge.requests.find(
+      (request) => request.method === 'POST' && request.path === '/knowledge-bases',
+    )
+    expect(created?.body).toMatchObject({
+      name: '人事制度',
+      embeddingModelId: '91',
+      embeddingDimensions: 512,
+      chunkTargetTokens: 400,
+      chunkMaxTokens: 800,
+      chunkOverlapTokens: 50,
+    })
+
+    await row.getByRole('button', { name: '向量配置' }).click()
+    await dialog.getByRole('group', { name: '切块参数' }).getByLabel('目标长度').fill('300')
+    await dialog.getByRole('button', { name: '预估影响' }).click()
+    await expect(dialog.getByRole('status')).toContainText('将删除现有的 2 个切块')
+    await expect(dialog.getByRole('status')).toContainText('切块参数变化')
+    await dialog.getByRole('button', { name: '确认并重新处理' }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+    await expect(row).toContainText('重新处理中 0/3')
+    await expect(row.getByRole('switch')).toBeDisabled()
+  })
+
+  test('分类树、编写与编辑文章、重试和查看切块', async ({ page }) => {
+    const state = await fixture(page)
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '文章管理', exact: true }).click()
+    await expect(page).toHaveURL(/kb=4001/)
+    await expect(page.getByRole('treeitem', { name: /产品/ }).first()).toBeVisible()
+    await expect(page.locator('tbody tr')).toHaveCount(2)
+    const failed = page.getByRole('row').filter({ hasText: '报销流程' })
+    await expect(failed).toContainText('向量化失败：UPSTREAM_TIMEOUT')
+
+    await page.getByRole('button', { name: '概览', exact: false }).first().click()
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+    expect(state.knowledge.requests.at(-1)?.query.get('categoryId')).toBe('4102')
+    await page.getByRole('button', { name: '全部内容' }).click()
+    await expect(page.locator('tbody tr')).toHaveCount(2)
+
+    await page.getByRole('button', { name: '新建一级分类' }).click()
+    const dialog = modal(page)
+    await dialog.getByLabel('分类名称').fill('制度')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(page.getByRole('treeitem', { name: /制度/ })).toBeVisible()
+    await page.getByRole('button', { name: '删除分类 产品' }).click()
+    await modal(page).getByRole('button', { name: '删除分类' }).click()
+    await expect(page.locator('.toast')).toContainText('分类下还有子分类、文章或文件')
+    // 删除失败时确认框保持打开，与其他页面一致。
+    await modal(page).getByRole('button', { name: '取消' }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+
+    await page.getByRole('button', { name: '编写文章' }).click()
+    await dialog.getByLabel('标题').fill('加班制度')
+    await dialog.getByLabel('正文').fill('# 加班\n\n加班需要**审批**。\n\n- 工作日\n- 周末')
+    await expect(dialog.locator('.kb-markdown h1')).toHaveText('加班')
+    await expect(dialog.locator('.kb-markdown strong')).toHaveText('审批')
+    await expect(dialog.locator('.kb-markdown li')).toHaveCount(2)
+    await dialog.getByLabel('正文').fill('<img src=x onerror=alert(1)>')
+    await expect(dialog.locator('.kb-markdown img')).toHaveCount(0)
+    await dialog.getByLabel('正文').fill('# 加班\n\n加班需要审批。')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(page.locator('.toast')).toContainText('正在排队处理')
+    const created = page.getByRole('row').filter({ hasText: '加班制度' })
+    await expect(created).toContainText('待处理')
+
+    await page
+      .getByRole('row')
+      .filter({ hasText: '请假制度' })
+      .getByRole('button', { name: '编辑' })
+      .click()
+    await expect(dialog.getByLabel('标题')).toHaveValue('请假制度')
+    await expect(dialog.getByRole('status')).toHaveCount(0)
+    await dialog.getByLabel('正文').fill('# 请假\n\n请假需要提前五天申请。')
+    await expect(dialog.getByRole('status')).toContainText('保存后将重新切块')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+
+    await failed.locator('summary').click()
+    await page.getByRole('button', { name: '重试' }).click()
+    await expect(page.locator('.toast')).toContainText('已重新排队处理')
+    await expect(failed).toContainText('待处理')
+
+    await page.getByRole('row').filter({ hasText: '请假制度' }).locator('summary').click()
+    await page.getByRole('button', { name: '查看切块' }).click()
+    await expect(modal(page)).toContainText('请假需要提前三天申请。')
+    await expect(modal(page)).toContainText('已向量化')
+  })
+
+  test('上传文件、重复确认、预览与下载', async ({ page }) => {
+    const state = await fixture(page)
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '文件管理', exact: true }).click()
+    const pdf = page.getByRole('row').filter({ hasText: '产品介绍' })
+    await expect(pdf).toContainText('PDF')
+    await expect(pdf).toContainText('2 页')
+
+    await page.getByRole('button', { name: '上传文件' }).click()
+    const dialog = modal(page)
+    await dialog.getByLabel('分类').selectOption('4102')
+    await dialog.getByLabel('选择文件').setInputFiles([
+      {
+        name: '新手指南.md',
+        mimeType: 'text/markdown',
+        buffer: Buffer.from('# 新手指南\n\n欢迎使用。'),
+      },
+      { name: '副本.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 mock') },
+      { name: '报告.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('x') },
+    ])
+    await expect(dialog.locator('.kb-upload-list li')).toHaveCount(3)
+    await dialog.getByRole('button', { name: '上传 3 个文件' }).click()
+    const results = dialog.getByRole('list', { name: '上传结果' })
+    await expect(results.locator('li').filter({ hasText: '新手指南.md' })).toContainText('已上传')
+    await expect(results.locator('li').filter({ hasText: '副本.pdf' })).toContainText(
+      '与已有文件“产品介绍”内容相同',
+    )
+    await expect(results.locator('li').filter({ hasText: '报告.docx' })).toContainText('只支持')
+    expect(state.knowledge.uploads[0].query.get('categoryId')).toBe('4102')
+    await dialog.getByRole('button', { name: '仍然上传重复文件' }).click()
+    await expect(results.locator('li').filter({ hasText: '副本.pdf' })).toContainText('已上传')
+    expect(state.knowledge.uploads[1].names).toEqual(['副本.pdf'])
+    expect(state.knowledge.uploads[1].query.get('allowDuplicate')).toBe('true')
+    await dialog.getByRole('button', { name: '关闭', exact: true }).last().click()
+    await expect(page.getByRole('row').filter({ hasText: '新手指南' })).toBeVisible()
+
+    await pdf.getByRole('button', { name: '预览' }).click()
+    await expect(modal(page).locator('.kb-preview-page')).toHaveCount(2)
+    await expect(modal(page).locator('.kb-preview-page').nth(1)).toContainText(
+      '第二页：支持知识库检索。',
+    )
+    const download = page.waitForEvent('download')
+    await modal(page).getByRole('button', { name: '下载' }).click()
+    expect((await download).suggestedFilename()).toBe('产品介绍.pdf')
+    expect(state.knowledge.downloads).toEqual(['4301'])
+  })
+
+  test('检索测试展示来源、页码与两路名次', async ({ page }) => {
+    const state = await fixture(page)
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '检索测试', exact: true }).click()
+    await page.getByLabel('问题').fill('Zentrola')
+    await page.getByLabel('返回条数').selectOption('3')
+    await page.getByRole('button', { name: '检索', exact: true }).click()
+    const result = page.locator('.kb-result').first()
+    await expect(result).toContainText('产品介绍')
+    await expect(result).toContainText('产品介绍.pdf')
+    await expect(result).toContainText('第 1-2 页')
+    await expect(result).toContainText('向量第 1 名')
+    await expect(result).toContainText('关键词第 1 名')
+    await expect(page.locator('.kb-search-summary')).toContainText('混合检索')
+    const request = state.knowledge.requests.find((item) => item.path.endsWith('/search'))
+    expect(request?.body).toEqual({ query: 'Zentrola', categoryId: null, topK: 3 })
+  })
+})

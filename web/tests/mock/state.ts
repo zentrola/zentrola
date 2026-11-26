@@ -7,6 +7,7 @@ import type {
   ProviderEndpoint,
 } from '../../src/types'
 import { stamp, longID } from './constants'
+import { createKnowledgeState } from './handlers/knowledge'
 
 // 种子数据用前端类型约束；服务商的 modelCount 由模拟接口按映射实时计算。
 type SeedProvider = Omit<Provider, 'modelCount' | 'endpoints'> & {
@@ -229,6 +230,7 @@ export function createMockState() {
     safeProviderProxy,
     relationships,
     flags,
+    knowledge: createKnowledgeState(),
   }
 }
 
