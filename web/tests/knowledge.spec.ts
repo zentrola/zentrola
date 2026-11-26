@@ -228,4 +228,29 @@ test.describe('知识库', () => {
     const request = state.knowledge.requests.find((item) => item.path.endsWith('/search'))
     expect(request?.body).toEqual({ query: 'Zentrola', categoryId: null, topK: 3 })
   })
+
+  test('检索期间切换知识库时丢弃上一个库的结果', async ({ page }) => {
+    const state = await fixture(page)
+    state.knowledge.bases.push({ ...state.knowledge.bases[0], id: '4002', name: '制度库' })
+    // 让检索响应晚一点返回，以便在等待期间切换知识库。
+    let release!: () => void
+    const released = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/knowledge-bases/*/search', async (route) => {
+      await released
+      await route.fallback()
+    })
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '检索测试', exact: true }).click()
+    await page.getByLabel('问题').fill('Zentrola')
+    const response = page.waitForResponse('**/knowledge-bases/*/search')
+    const picker = page.locator('select[aria-label="知识库"]')
+    const other = (await picker.inputValue()) === '4001' ? '4002' : '4001'
+    await page.getByRole('button', { name: '检索', exact: true }).click()
+    await picker.selectOption(other)
+    release()
+    await response
+    // 等检索结束（按钮恢复可用）后再检查，确保旧结果如果被写入已经渲染出来。
+    await expect(page.getByRole('button', { name: '检索', exact: true })).toBeEnabled()
+    await expect(page.locator('.kb-search-summary')).toHaveCount(0)
+  })
 })

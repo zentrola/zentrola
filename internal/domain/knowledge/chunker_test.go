@@ -380,3 +380,32 @@ func TestSplitCutsLongWords(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitCapsLongHeadingPath(t *testing.T) {
+	// 段落下一行紧跟 --- 时整段成为 Setext 标题；标题路径再长，切块也不能超过最大长度。
+	config := ChunkConfig{TargetTokens: 60, MaxTokens: 100, OverlapTokens: 0}
+	longTitle := strings.Repeat("很长的标题", 20)
+	for name, content := range map[string]string{
+		"atx":    "# " + longTitle + "\n\n" + strings.Repeat("正文内容需要切块。", 60),
+		"setext": strings.Repeat("这一段文字被误当成标题。", 12) + "\n---\n\n" + strings.Repeat("正文内容需要切块。", 60),
+		"nested": "# 一级\n\n## " + longTitle + "\n\n### 三级\n\n" + strings.Repeat("正文内容需要切块。", 60),
+	} {
+		chunks, err := Split(content, FormatMarkdown, config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for index, chunk := range chunks {
+			if chunk.TokenCount > config.MaxTokens {
+				t.Fatalf("%s chunk %d: %d tokens > %d (heading %q)", name, index, chunk.TokenCount, config.MaxTokens, chunk.HeadingPath)
+			}
+			if EstimateTokens(chunk.HeadingPath+"\n") > config.MaxTokens/4 {
+				t.Fatalf("%s chunk %d: heading path too long: %q", name, index, chunk.HeadingPath)
+			}
+		}
+	}
+	// 较短的标题路径保持不变。
+	chunks, err := Split("# 一级\n\n## 二级\n\n正文", FormatMarkdown, config)
+	if err != nil || len(chunks) != 1 || chunks[0].HeadingPath != "一级 > 二级" {
+		t.Fatalf("short path changed: %+v err=%v", chunks, err)
+	}
+}
