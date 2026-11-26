@@ -1,0 +1,154 @@
+# Knowledge base
+
+[English](knowledge-base.md) | [简体中文](knowledge-base.zh-CN.md)
+
+Administrators maintain knowledge bases in the Admin Web as "knowledge base → category → article / file". Zentrola parses, chunks, and embeds the content with an embedding model, and provides hybrid search that combines vector search with keyword search. In this version, search is available only on the **Search test** page of the Admin Web; it is not yet exposed to members, applications, or MCP tools.
+
+Before deploying, make sure the database has the required extensions and the original-file directory is mounted correctly. See [Required PostgreSQL extensions](operations.md#required-postgresql-extensions) and [Knowledge base file storage](operations.md#knowledge-base-file-storage).
+
+## 1. Prepare an embedding model
+
+Knowledge bases call an embedding model through a provider. Configure the following first:
+
+1. On the **Providers** page, add a provider that uses an API key and is OpenAI compatible, and configure its credential. Embedding requests are sent to the provider's `/embeddings` endpoint.
+2. On the **Models** page, create a model with **Model type** set to **Embedding**, and fill in the following from the model's official documentation:
+   - **Dimensions**: the default output dimensions of the model.
+   - **Supports custom dimensions**: check this when the model accepts the `dimensions` parameter.
+   - **Max input tokens**: the maximum tokens per input. The maximum chunk length of a knowledge base cannot exceed it.
+3. Map the model on the provider and enable the model.
+
+An embedding model **can be served by only one provider** and has no failover: all vectors in a knowledge base must come from the same model, and switching providers would mix inconsistent vectors. Adding a mapping for an embedding model that another provider already serves is rejected with `EMBEDDING_MODEL_SINGLE_PROVIDER`. When the provider fails, the processing worker retries the same provider with backoff and never switches to another one.
+
+Model synchronization does not create embedding models whose specifications are unknown; create them manually. Embedding models are not listed by the gateway's `GET /v1/models` and cannot be used with chat endpoints. Clients can call them directly through `POST /v1/embeddings`; see [Client configuration](client-configuration.md).
+
+## 2. Create a knowledge base
+
+On the **Knowledge bases** page, click **New knowledge base** and fill in:
+
+| Field | Description |
+| --- | --- |
+| Name | Up to 128 bytes, unique among knowledge bases that are not deleted. |
+| Description | Optional, up to 2000 bytes. |
+| Embedding model | Only enabled embedding models served by exactly one provider can be selected. |
+| Dimensions | `1` to `2000`, and no more than the model's default dimensions. When the model does not support custom dimensions, only the default is allowed. Fewer dimensions use less storage and may slightly reduce search quality. |
+| Chunking | In tokens: target `400`, maximum `800`, and overlap `50` by default. Values range from `50` to `8000`; the target cannot exceed the maximum, the overlap must be less than the target, and the maximum cannot exceed the model's max input tokens. |
+
+The list shows the embedding model, chunking parameters, and the number of articles, files, chunks, and failed items. A knowledge base has three states:
+
+| State | Meaning |
+| --- | --- |
+| Ready | Searchable; new content is processed automatically. |
+| Reprocessing | All content is being reprocessed after a vector settings change, and the list shows progress. Search works but results are incomplete, and the knowledge base cannot be disabled. |
+| Disabled | Not searchable and new content is not processed. Existing content is kept and resumes when re-enabled. Vector settings cannot be changed while disabled. |
+
+**Edit** changes only the name and description. Deleting a knowledge base permanently removes all its categories, articles, files, chunks, and original files. Usage records and operation logs are kept.
+
+## 3. Categories
+
+Articles and files share one category tree, which can be maintained on the left side of both the **Articles** and **Files** pages:
+
+- Up to 3 levels. When moving a category, its whole subtree must stay within 3 levels, and it cannot be moved into itself or one of its descendants.
+- Names must be unique under the same parent.
+- A category that still has subcategories, articles, or files cannot be deleted.
+- Categories only organize content and filter search results. Category names are not embedded, so moving or renaming a category does not trigger reprocessing.
+
+## 4. Articles
+
+On the **Articles** page, select a knowledge base to write, edit, and delete articles:
+
+- The body is always Markdown, up to 1 MiB, and the title is up to 512 bytes. The editor shows a live preview that renders basic formatting only; links, images, and HTML are not rendered.
+- Headings are used for chunking: each chunk carries its heading path, which is shown in search results.
+- After saving, an article becomes **Pending** and the processing worker chunks and embeds it, after which it becomes **Searchable**. Changing only the title, category, or sort order does not trigger reprocessing.
+- After the body changes, only the changed sections are embedded again; unchanged chunks reuse their existing vectors.
+- Failed articles show the failure reason and can be retried. **View chunks** lets you check whether chunking works as expected.
+- Deleting an article also deletes its chunks and cannot be undone.
+
+## 5. Files
+
+On the **Files** page, you can upload, preview, download, and delete files. **File content is read-only**: only the title, category, and sort order can be changed. To replace the content, delete the file and upload it again.
+
+Upload rules:
+
+- `.md`, `.markdown`, `.txt`, and `.pdf` are supported. You can select or drop multiple files at once and choose a target category.
+- By default each file is limited to 10 MiB and each upload to 20 files, controlled by `KNOWLEDGE_UPLOAD_MAX_BYTES` and `KNOWLEDGE_UPLOAD_MAX_FILES`.
+- Markdown and plain text are decoded as UTF-8, falling back to GBK; files that fail both are rejected. The text is stored directly and the original file is not kept. A Markdown title comes from the front matter `title`, then the first level-1 heading, then the file name; plain text uses the file name.
+- A PDF must start with `%PDF-`. The original is saved under `KNOWLEDGE_FILE_DIR`, text is extracted in the background, and the title defaults to the file name.
+- When the knowledge base already has a file with identical content, the result reports a duplicate and the file is not saved. After confirming, choose **Upload duplicates anyway**; duplicate PDFs share one original file.
+- Each file gets its own result: uploaded, duplicate, or rejected with a reason.
+
+PDF processing:
+
+- Text is extracted from the text layer by the built-in pdfium engine; no system libraries are needed. The engine loads on the first parse, which takes a few seconds.
+- Each chunk records its start and end pages, shown in search results as a page range.
+- **Scanned PDFs without a text layer are not supported yet.** A PDF with fewer than 20 visible characters per page on average is treated as scanned and fails immediately with the reason "未识别到文字，暂不支持扫描件" (no text found; scanned files are not supported). Encrypted, corrupted, or oversized PDFs (more than 500 pages by default) also fail immediately, and retrying does not help. Parse timeouts and missing originals are retried automatically with backoff.
+
+Preview and download:
+
+- **Preview** shows the extracted text page by page. A PDF has nothing to preview until it is parsed.
+- **Download** returns the original upload for PDFs, and the stored UTF-8 text for Markdown and plain text, which may not match the original file byte for byte.
+- Deleting a file removes its record and chunks; the original file is also deleted when no other file still uses it.
+
+## 6. Processing states
+
+Articles and files have four processing states:
+
+| State | Meaning |
+| --- | --- |
+| Pending | Stored and waiting for the processing worker. |
+| Processing | Being parsed, chunked, or embedded. |
+| Searchable | Processed and available to search. |
+| Failed | Still failing after retries, or hit a non-retryable error such as a scanned PDF. The list shows the reason, and the item can be retried manually. |
+
+Every Backend instance runs the processing worker, which polls every 5 seconds by default. Embedding failures are retried after 1, 5, 15, and 60 minutes, and an item is marked failed after 5 attempts. If a provider is down for a long time, check it on the **Providers** page first, then retry the failed items after it recovers.
+
+## 7. Change vector settings (reprocessing)
+
+On the **Knowledge bases** page, click **Vector settings** to change the embedding model, dimensions, or chunking parameters:
+
+1. Click **Estimate impact** to see how many chunks will be deleted, how many articles and files will be reprocessed, and the estimated token usage based on the current chunks.
+2. After **Confirm and reprocess**, **all existing chunks and vectors are deleted immediately**, and every article and file is queued again. PDFs are not parsed again; their extracted text is reused.
+3. While reprocessing, the knowledge base is in the **Reprocessing** state. Search keeps working, but only processed content can be found and results are incomplete. The state returns to **Ready** when all content is processed.
+
+Notes:
+
+- Old vectors are not kept. If the new model does not work well, switch back to the original model and reprocess again.
+- Reprocessing a large knowledge base takes time and incurs embedding costs; do it during off-peak hours.
+- If the new model's provider fails during reprocessing, most content will be temporarily unsearchable. Watch the progress and failure counts in the list, and switch back to the original model if needed.
+- Nothing is reprocessed when the settings do not change.
+
+## 8. Search test
+
+On the **Search test** page, select a knowledge base, optionally filter by a category (including all its subcategories), enter a question of up to 2000 bytes, and choose how many results to return (5 by default, up to 20).
+
+Search runs two paths at the same time:
+
+- **Vector search** embeds the question and finds the most similar chunks.
+- **Keyword search** extracts up to 5 keywords from the question (common stop words are removed, and longer Chinese segments are split into adjacent two-character terms) and ranks chunks by the number of matched keywords and their similarity.
+
+The two result lists are merged with Reciprocal Rank Fusion (RRF). Each result shows the source type (article or file), category path, title, heading path or page range, chunk text, fused score, and its rank in each path. The top of the page shows the search mode and the time spent in each stage.
+
+The search mode falls back automatically in the following cases, and the page shows a notice:
+
+| Mode | When |
+| --- | --- |
+| Hybrid | Normal case. |
+| Keyword only | Embedding the question failed, for example because of a provider failure or timeout. |
+| Vector only | No usable keywords could be extracted from the question. |
+
+When neither path is available, `KNOWLEDGE_SEARCH_UNAVAILABLE` is returned; try again later. A disabled knowledge base cannot be searched.
+
+## 9. Usage and cost
+
+Embedding usage from background processing and search is recorded under the built-in system principal "知识库" (knowledge base), together with the knowledge base it belongs to. It appears as **System (knowledge base)** on the **Usage analytics** and **Cost management** pages, separate from users and applications. Embedding models are billed on input tokens only: configure an input price for the model in the provider credential's model prices; the output price can be 0.
+
+## 10. Troubleshooting
+
+**No embedding model can be selected when creating a knowledge base.** Make sure the model type is **Embedding**, the model is enabled, and it is mapped on exactly one provider.
+
+**A file stays Pending.** Make sure the Backend is running, and check the Backend logs for errors starting with `KNOWLEDGE_PROCESS_`. A disabled knowledge base does not process new content.
+
+**A PDF fails with "未识别到文字" (no text found).** It is a scanned PDF, and this version has no OCR. Use a PDF with a text layer, or convert the content to Markdown and upload that instead.
+
+**Downloading a PDF reports a missing original (`KNOWLEDGE_ORIGINAL_FILE_MISSING`).** In multi-instance deployments, `KNOWLEDGE_FILE_DIR` must be shared by all Backend instances. When restoring from backup, the original-file directory and the database must come from the same point in time. See [Knowledge base file storage](operations.md#knowledge-base-file-storage).
+
+**Uploading large files returns 413 or times out.** Behind Nginx, raise `client_max_body_size` and the timeouts for the upload path; see [`nginx-multi-instance.conf`](nginx-multi-instance.conf).

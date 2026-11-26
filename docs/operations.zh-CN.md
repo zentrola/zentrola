@@ -67,6 +67,21 @@ curl -i http://127.0.0.1:9527/health/ready
 - Compose 部署：使用 `longjianghu/postgres:17.11-alpine3.24`。它基于官方 `postgres:17.11-alpine3.24`，额外提供 pgvector 和 pg_bigm，原先使用 `postgres:17.11-alpine` 的数据卷可以直接沿用。先用 `pg_dump` 备份，再执行 `docker compose pull` 和 `docker compose up -d`。
 - 外部数据库：在数据库服务器上安装 pgvector 和 pg_bigm。如果 Zentrola 使用的数据库账号没有创建扩展的权限，请在升级前由 DBA 在 Zentrola 数据库中执行 `CREATE EXTENSION vector; CREATE EXTENSION pg_bigm; CREATE EXTENSION btree_gin;`。`btree_gin` 随 PostgreSQL 自带。
 
+### 升级到包含知识库的版本
+
+知识库版本包含数据库迁移 `00066` 至 `00072`，并要求数据库提供上一节列出的扩展。除上面的通用步骤外，还需要：
+
+1. **准备数据库扩展**：按上一节更换 Compose 数据库镜像，或在外部数据库安装 pgvector 与 pg_bigm。缺少扩展时新版本 Backend 会在迁移前报错退出，不会修改数据库。
+2. **预留迁移时间**：`00069` 用 `CREATE INDEX CONCURRENTLY` 为 `usage_record` 新建按知识库查询的索引，不锁表，但用量记录很多时耗时较长。迁移中断后可以重新执行。
+3. **同时替换 Backend 和 Admin Web**：模型管理接口删除了 `outputModalities` 字段（不兼容变更），旧客户端或脚本继续传入该字段时返回 `400`；模型新增了 `modelType`、`embeddingDimensions`、`supportsCustomDimensions` 和 `maxInputTokens`。已有模型自动设为对话模型，网关行为不变。
+4. **检查原件目录**：PDF 原件默认保存在 `KNOWLEDGE_FILE_DIR=data/knowledge`。Compose 和容器部署已位于 `zentrola_data` 卷中，无需修改；二进制部署按 Backend 工作目录解析，请确认该目录可写并纳入备份；多实例部署必须改为共享目录。见[知识库文件存储](#知识库文件存储)。
+5. **更新反向代理**：经过 Nginx 时，参照 [`nginx-multi-instance.conf`](nginx-multi-instance.conf) 为知识库上传路径增加单独的 `location`，放宽请求体上限与超时。
+6. **更新备份范围**：之后的恢复集需要包含 `KNOWLEDGE_FILE_DIR`，并与 PostgreSQL 使用同一时间点的备份。
+
+其余 `KNOWLEDGE_*` 配置项都有默认值，不填即可启动；需要调整时参照 `.env.example`。升级后验证时，除上面的检查项外，可以确认管理后台出现“知识库”菜单，并用一个向量模型创建知识库、上传文件、完成一次检索测试，见[知识库](knowledge-base.zh-CN.md)。
+
+如需回滚到旧版本，请使用升级前的备份恢复。为避免丢失数据，这些迁移的 Down Migration 在已有相关数据时会拒绝执行，例如已创建向量或重排序模型、已有向量化或知识库用量记录、已创建知识库或已记录知识库操作日志。
+
 ## 备份与恢复
 
 Master Key 仅保存在所选通用配置中。二进制部署默认为：

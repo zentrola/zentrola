@@ -8,6 +8,7 @@ This directory contains user-facing documentation for installing, configuring, a
 
 - [Getting Started](getting-started.md): install a release bundle, configure dependencies, and create the first administrator.
 - [Client configuration](client-configuration.md): connect Codex, Claude Code, or another compatible client.
+- [Knowledge base](knowledge-base.md): configure embedding models, maintain knowledge bases, articles, and files, and test hybrid search.
 - [Deployment and operations](operations.md): run processes, check health, back up data, and configure logs.
 - [Environment variables](../.env.example): complete configuration template and defaults.
 
