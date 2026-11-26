@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
@@ -52,6 +53,26 @@ func TestMarkdownTitle(t *testing.T) {
 		title, body := MarkdownTitle(tc.content)
 		if title != tc.title || body != tc.body {
 			t.Errorf("%s: got title=%q body=%q, want title=%q body=%q", tc.name, title, body, tc.title, tc.body)
+		}
+	}
+}
+
+func TestDecodeTextRejectsOtherLegacyEncodings(t *testing.T) {
+	gbk, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte("员工请假制度：请假需要提前三天申请，病假需提供证明。"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, err := DecodeText(gbk); err != nil || !strings.Contains(text, "请假") {
+		t.Fatalf("gbk text = %q err=%v", text, err)
+	}
+	for name, raw := range map[string][]byte{
+		// Windows-1252：弯引号 0x93/0x94、é 0xE9。
+		"windows-1252": []byte("\x93Hello\x94 said the caf\xe9 owner. It\x92s a \x93test\x94 file."),
+		// Shift-JIS：「テスト」。
+		"shift-jis": []byte("\x83\x65\x83\x58\x83\x67 file"),
+	} {
+		if _, err := DecodeText(raw); !errors.Is(err, ErrUnsupportedEncoding) {
+			t.Errorf("%s: error = %v, want ErrUnsupportedEncoding", name, err)
 		}
 	}
 }

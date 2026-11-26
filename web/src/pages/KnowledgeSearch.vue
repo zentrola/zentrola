@@ -29,12 +29,15 @@ function search() {
   if (utf8Bytes(text) > maxSearchQueryBytes)
     return showErrorToast(t('knowledge.search.queryTooLong'))
   const id = selectedId.value
+  const category = categoryId.value
   void run(async () => {
-    result.value = await knowledgeApi.search(id, {
+    const response = await knowledgeApi.search(id, {
       query: text,
-      categoryId: categoryId.value || null,
+      categoryId: category || null,
       topK: topK.value,
     })
+    // 检索期间切换了知识库或分类时丢弃这次结果，避免在新的条件下显示旧结果。
+    if (selectedId.value === id && categoryId.value === category) result.value = response
   })
 }
 function location(hit: SearchHit) {

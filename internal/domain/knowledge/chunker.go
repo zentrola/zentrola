@@ -8,7 +8,7 @@ import (
 )
 
 // ChunkerVersion 是切块规则的版本。规则变化后递增，据此找出需要重新切块的文章和文件。
-const ChunkerVersion = 2
+const ChunkerVersion = 3
 
 // Format 是待切块正文的格式。
 type Format int
@@ -92,7 +92,8 @@ func Split(content string, format Format, config ChunkConfig) ([]Chunk, error) {
 	switch format {
 	case FormatMarkdown:
 		for _, s := range parseMarkdown(content) {
-			drafts = append(drafts, packSection(s.path, s.group, expandBlocks(s.blocks, config, pathTokens(s.path)), config, pathTokens(s.path))...)
+			path := fitHeadingPath(s.path, config)
+			drafts = append(drafts, packSection(path, s.group, expandBlocks(s.blocks, config, pathTokens(path)), config, pathTokens(path))...)
 		}
 	case FormatText:
 		drafts = packSection(nil, 0, proseUnits(content, 0, config), config, 0)
@@ -106,6 +107,30 @@ func Split(content string, format Format, config ChunkConfig) ([]Chunk, error) {
 		return nil, ErrInvalidChunkConfig
 	}
 	return finish(mergeSmall(drafts, config)), nil
+}
+
+// fitHeadingPath 把标题路径限制在最大长度的四分之一以内，保证“标题路径 + 正文”不超过最大长度。
+// 段落下一行紧跟 --- 时整段会成为 Setext 标题，标题可能很长。超出时先去掉外层标题、保留离正文最近的几级，
+// 只剩一级仍超出时按字符截断这一级。
+func fitHeadingPath(path []string, config ChunkConfig) []string {
+	limit := max(config.MaxTokens/4, 1)
+	if pathTokens(path) <= limit {
+		return path
+	}
+	for len(path) > 1 && pathTokens(path) > limit {
+		path = path[1:]
+	}
+	if pathTokens(path) <= limit {
+		return path
+	}
+	runes := []rune(path[0])
+	for len(runes) > 0 && pathTokens([]string{string(runes)}) > limit {
+		runes = runes[:len(runes)-1]
+	}
+	if title := strings.TrimSpace(string(runes)); title != "" {
+		return []string{title}
+	}
+	return nil
 }
 
 func pathTokens(path []string) int {

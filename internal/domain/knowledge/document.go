@@ -34,6 +34,9 @@ func DecodeText(raw []byte) (string, error) {
 	if utf8.Valid(raw) {
 		text = string(raw)
 	} else {
+		if !looksLikeGBK(raw) {
+			return "", ErrUnsupportedEncoding
+		}
 		decoded, err := simplifiedchinese.GB18030.NewDecoder().Bytes(raw)
 		if err != nil || !utf8.Valid(decoded) || bytes.ContainsRune(decoded, utf8.RuneError) {
 			return "", ErrUnsupportedEncoding
@@ -45,6 +48,42 @@ func DecodeText(raw []byte) (string, error) {
 		return "", ErrEmptyContent
 	}
 	return text, nil
+}
+
+// minGB2312Percent 是双字节字符中落在 GB2312 常用区的最低比例。
+const minGB2312Percent = 80
+
+// looksLikeGBK 判断非 UTF-8 的字节是否像 GBK 编码的中文。GB18030 几乎能解码任意字节，Windows-1252、Latin-1、
+// Shift-JIS、Big5 等其他编码会被解成乱码中文；而真实的简体中文文本绝大多数字符都在 GB2312 常用区
+// （首字节 0xA1～0xF7、尾字节 0xA1～0xFE）。双字节字符里常用区的比例过低时视为其他编码。
+func looksLikeGBK(raw []byte) bool {
+	common, other := 0, 0
+	for index := 0; index < len(raw); {
+		lead := raw[index]
+		if lead < 0x80 {
+			index++
+			continue
+		}
+		if index+1 >= len(raw) {
+			other++
+			break
+		}
+		trail := raw[index+1]
+		if trail >= 0x30 && trail <= 0x39 {
+			// GB18030 四字节字符（扩展区），中文文本里很少见。
+			other++
+			index += 4
+			continue
+		}
+		if lead >= 0xA1 && lead <= 0xF7 && trail >= 0xA1 && trail <= 0xFE {
+			common++
+		} else {
+			other++
+		}
+		index += 2
+	}
+	total := common + other
+	return total == 0 || common*100 >= total*minGB2312Percent
 }
 
 func normalizeText(text string) string {
