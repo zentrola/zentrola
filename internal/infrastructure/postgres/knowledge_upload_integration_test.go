@@ -342,6 +342,18 @@ VALUES (5102,$1,$2,0,3,4,'第三页','第三页',repeat('d',64),5,now(),now())`,
 	if len(result.Items) != 4 || result.Items[3].Error == nil || result.Items[3].Error.Code != "KNOWLEDGE_UPLOAD_TOO_MANY_FILES" {
 		t.Fatalf("too many files = %+v", result.Items)
 	}
+	// 超出的文件把请求体撑过上限（单个 1 MiB × 3 个 + 1 MiB）：已保存的文件照常返回，出错处记为文件过多，不再整体失败。
+	big := bytes.Repeat([]byte("a"), 900<<10)
+	result, _ = upload("", []uploadPart{
+		{"files", "5.md", []byte("五")}, {"files", "6.md", []byte("六")}, {"files", "7.md", []byte("七")},
+		{"files", "8.md", big}, {"files", "9.md", big}, {"files", "10.md", big}, {"files", "11.md", big}, {"files", "12.md", big},
+	}, 200)
+	if len(result.Items) < 4 || result.Items[0].Outcome != "CREATED" || result.Items[2].Outcome != "CREATED" {
+		t.Fatalf("saved files missing from partial result: %+v", result.Items)
+	}
+	if last := result.Items[len(result.Items)-1]; last.Outcome != "REJECTED" || last.Error == nil || last.Error.Code != "KNOWLEDGE_UPLOAD_TOO_MANY_FILES" {
+		t.Fatalf("body limit result = %+v", last)
+	}
 	// 整个请求失败的情况。
 	if _, e := upload("?categoryId=404404", []uploadPart{{"files", "x.md", []byte("x")}}, 404); e.Code != "KNOWLEDGE_CATEGORY_NOT_FOUND" {
 		t.Fatalf("missing category code = %s", e.Code)
@@ -352,8 +364,9 @@ VALUES (5102,$1,$2,0,3,4,'第三页','第三页',repeat('d',64),5,now(),now())`,
 	send("POST", basePath+"/files", "application/json", []byte(`{}`), 400)
 	send("POST", "/api/v1/knowledge-bases/404404/files", "multipart/form-data; boundary=x", []byte("--x\r\nContent-Disposition: form-data; name=\"files\"; filename=\"a.md\"\r\n\r\na\r\n--x--\r\n"), 404)
 
+	// 之前 7 次成功上传，加上部分成功的那次请求里保存的 3 个文件。
 	var audits int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM operation_log WHERE operation_type='KNOWLEDGE_FILE_UPLOAD'`).Scan(&audits); err != nil || audits != 7 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM operation_log WHERE operation_type='KNOWLEDGE_FILE_UPLOAD'`).Scan(&audits); err != nil || audits != 10 {
 		t.Fatalf("upload audit rows = %d err=%v", audits, err)
 	}
 	// 删除知识库后清理原件。
