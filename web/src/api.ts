@@ -262,6 +262,55 @@ export async function api<T>(
   }
 }
 
+// 以 multipart/form-data 提交表单（如上传文件）；浏览器自动生成 boundary，不能手动设置 Content-Type。
+export async function upload<T>(
+  path: string,
+  form: FormData,
+  options: RequestOptions = {},
+): Promise<T> {
+  const controller = new AbortController()
+  pending.add(controller)
+  const epoch = generation
+  const unfollow = followSignal(controller, options.signal)
+  const timeout = setTimeout(
+    () => controller.abort('timeout'),
+    options.timeoutMs ?? defaultTimeoutMs,
+  )
+  try {
+    const response = await fetch(`${apiBaseUrl}/api/v1${path}`, {
+      method: 'POST',
+      signal: controller.signal,
+      cache: 'no-store',
+      credentials: 'omit',
+      redirect: 'error',
+      headers: token.value ? { Authorization: `Bearer ${token.value}` } : {},
+      body: form,
+    })
+    const data = await readEnvelope(response)
+    if (epoch !== generation) throw new ApiError('UNAUTHENTICATED')
+    if (controller.signal.aborted) throw requestFailure(controller)
+    if (!data || !response.ok || data.code !== 'OK') {
+      if (response.status === 401 && token.value) clearSession(true)
+      const details = errorDetails(data?.data)
+      throw new ApiError(
+        data?.code || responseErrorCode(response.status),
+        data?.requestId || response.headers.get('X-Request-ID') || '',
+        details.retryAfterSeconds,
+        details.field,
+      )
+    }
+    return data.data as T
+  } catch (error) {
+    if (epoch !== generation) throw new ApiError('UNAUTHENTICATED')
+    if (error instanceof ApiError) throw error
+    throw requestFailure(controller)
+  } finally {
+    clearTimeout(timeout)
+    unfollow()
+    pending.delete(controller)
+  }
+}
+
 export async function download(path: string, options: RequestOptions = {}): Promise<Blob> {
   const controller = new AbortController()
   pending.add(controller)

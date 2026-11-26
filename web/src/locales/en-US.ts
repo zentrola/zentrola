@@ -1,3 +1,5 @@
+import knowledgeEn from './knowledge.en-US'
+
 export default {
   brand: 'Zentrola',
   meta: { title: 'Zentrola · Admin Console' },
@@ -11,6 +13,8 @@ export default {
   communityRepository: 'Open the Zentrola GitHub repository in a new tab',
   appVersion: 'Application version',
   governance: 'Basic configuration',
+  knowledgeSection: 'Knowledge base',
+  knowledge: knowledgeEn,
   records: 'Records',
   admin: 'Administrator',
   menu: 'Open navigation',
@@ -71,6 +75,10 @@ export default {
     retryIn: 'Try again in {time}',
   },
   nav: {
+    knowledgeBases: 'Knowledge bases',
+    knowledgeArticles: 'Articles',
+    knowledgeFiles: 'Files',
+    knowledgeSearch: 'Search test',
     home: 'Home',
     members: 'Users',
     applications: 'Applications',
@@ -83,6 +91,14 @@ export default {
     operations: 'Operation logs',
   },
   desc: {
+    knowledgeBases:
+      'Manage embedding models, chunking, and status of knowledge bases, and watch content counts and reprocessing progress.',
+    knowledgeArticles:
+      'Write and maintain Markdown articles. They are chunked and embedded automatically after saving.',
+    knowledgeFiles:
+      'Upload Markdown, plain text, and PDF files. File content is read-only; parsed text can be previewed.',
+    knowledgeSearch:
+      'Test hybrid retrieval with a question and see how each search path ranks the results.',
     home: 'Monitor this month’s model availability, token usage, and team activity.',
     members: 'Manage users and access keys. Group membership determines model access.',
     applications: 'Manage applications and App Keys. Group membership determines model access.',
@@ -1250,6 +1266,33 @@ export default {
     },
   },
   errors: {
+    KNOWLEDGE_BASE_NAME_EXISTS: 'A knowledge base with this name already exists.',
+    KNOWLEDGE_EMBEDDING_MODEL_UNAVAILABLE:
+      'Choose an active embedding model that is served by exactly one provider.',
+    KNOWLEDGE_BASE_STATE_CONFLICT:
+      'The knowledge base status does not allow this: a disabled one cannot be reconfigured, and one that is reprocessing cannot be disabled.',
+    KNOWLEDGE_CATEGORY_NOT_FOUND:
+      'The category does not exist in this knowledge base. Refresh and try again.',
+    KNOWLEDGE_CATEGORY_NAME_EXISTS:
+      'A category with this name already exists under the same parent.',
+    KNOWLEDGE_CATEGORY_NOT_EMPTY:
+      'Remove the subcategories, articles, and files in this category first.',
+    KNOWLEDGE_CATEGORY_TOO_DEEP: 'Categories can be nested at most 3 levels deep.',
+    KNOWLEDGE_CATEGORY_CYCLE: 'A category cannot be moved into itself or its subcategories.',
+    KNOWLEDGE_NOT_RETRYABLE: 'Only failed items can be retried.',
+    KNOWLEDGE_FILE_NAME_INVALID:
+      'The file name is empty, too long, or contains control characters.',
+    KNOWLEDGE_FILE_TYPE_UNSUPPORTED: 'Only .md, .markdown, .txt, and .pdf files are supported.',
+    KNOWLEDGE_FILE_TOO_LARGE: 'The file exceeds the upload size limit.',
+    KNOWLEDGE_FILE_EMPTY: 'The file has no content.',
+    KNOWLEDGE_FILE_INVALID_PDF: 'The file is not a valid PDF.',
+    KNOWLEDGE_FILE_ENCODING_UNSUPPORTED: 'Text files must be encoded in UTF-8 or GBK.',
+    KNOWLEDGE_UPLOAD_TOO_MANY_FILES:
+      'Too many files in one upload; the extra files were not processed.',
+    KNOWLEDGE_ORIGINAL_FILE_MISSING:
+      'The original file is missing. Check that KNOWLEDGE_FILE_DIR is shared by all instances.',
+    KNOWLEDGE_SEARCH_UNAVAILABLE:
+      'The embedding model is unavailable and the question has no usable keywords. Try again later.',
     CURRENT_PASSWORD_INCORRECT:
       'The current password is incorrect. Repeated failures may lock the account.',
     ALREADY_INITIALIZED: 'An administrator already exists. Sign in with the existing account.',

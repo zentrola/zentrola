@@ -188,10 +188,21 @@ const navigation = [
   'groups',
   'models',
   'providers',
+  'knowledgeBases',
+  'knowledgeArticles',
+  'knowledgeFiles',
+  'knowledgeSearch',
   'usage',
   'billing',
   'operations',
 ]
+// 导航分组的小标题：键为分组的第一个菜单项。
+const navSections: Record<string, string> = {
+  home: '',
+  members: 'governance',
+  knowledgeBases: 'knowledgeSection',
+  usage: 'records',
+}
 watch(
   () => route.path,
   () => {
@@ -409,7 +420,7 @@ async function signOut() {
       </button>
       <nav id="primary-navigation" :aria-label="t('console')">
         <template v-for="item in navigation" :key="item"
-          ><p v-if="item === 'home' || item === 'members' || item === 'usage'" class="nav-section">
+          ><p v-if="item in navSections" class="nav-section">
             <a
               v-if="item === 'home'"
               class="community-source-link"
@@ -422,12 +433,10 @@ async function signOut() {
               {{ t('communityRepositoryLabel') }}
               <Icon name="external" :size="12" />
             </a>
-            <template v-if="item !== 'home'">{{
-              t(item === 'members' ? 'governance' : 'records')
-            }}</template>
+            <template v-if="item !== 'home'">{{ t(navSections[item]) }}</template>
           </p>
           <RouterLink
-            :to="`/${item}`"
+            :to="{ name: item }"
             :aria-label="t(`nav.${item}`)"
             :data-label="t(`nav.${item}`)"
             :id="'nav-' + item"

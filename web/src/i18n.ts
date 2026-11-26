@@ -1,5 +1,6 @@
 import { createI18n } from 'vue-i18n'
 import enUS from './locales/en-US'
+import knowledgeZh from './locales/knowledge.zh-CN'
 
 export const localeKey = 'zentrola.ui.locale'
 export const supportedLocales = ['zh-CN', 'en-US'] as const
@@ -42,6 +43,8 @@ export const i18n = createI18n({
       communityRepository: '在新页面打开 Zentrola GitHub 仓库',
       appVersion: '应用版本',
       governance: '基础配置',
+      knowledgeSection: '知识库',
+      knowledge: knowledgeZh,
       records: '使用记录',
       admin: '管理员',
       menu: '打开导航',
@@ -102,6 +105,10 @@ export const i18n = createI18n({
         retryIn: '{time} 后重试',
       },
       nav: {
+        knowledgeBases: '知识库',
+        knowledgeArticles: '文章管理',
+        knowledgeFiles: '文件管理',
+        knowledgeSearch: '检索测试',
         home: '仪表盘',
         members: '用户管理',
         applications: '应用管理',
@@ -114,6 +121,10 @@ export const i18n = createI18n({
         operations: '操作日志',
       },
       desc: {
+        knowledgeBases: '管理知识库的向量模型、切块参数与启停，查看内容数量和重新处理进度。',
+        knowledgeArticles: '在后台编写和维护 Markdown 文章，保存后自动切块并向量化。',
+        knowledgeFiles: '上传 Markdown、纯文本和 PDF 文件，文件内容只读，可预览解析出的文字。',
+        knowledgeSearch: '用问题测试知识库的混合检索效果，查看两路检索各自的名次。',
         home: '掌握本月模型服务状态、Token 消耗与团队使用趋势。',
         members: '管理用户及其访问密钥。模型权限由所属分组决定。',
         applications: '管理应用和 App Key。模型权限由应用所属分组决定。',
@@ -1234,6 +1245,26 @@ export const i18n = createI18n({
         },
       },
       errors: {
+        KNOWLEDGE_BASE_NAME_EXISTS: '已存在同名的知识库。',
+        KNOWLEDGE_EMBEDDING_MODEL_UNAVAILABLE: '请选择已启用、且只由一个服务商提供的向量模型。',
+        KNOWLEDGE_BASE_STATE_CONFLICT:
+          '知识库当前状态不允许该操作：停用的知识库不能修改配置，重新处理中不能停用。',
+        KNOWLEDGE_CATEGORY_NOT_FOUND: '分类不存在或不属于该知识库，请刷新后重试。',
+        KNOWLEDGE_CATEGORY_NAME_EXISTS: '同一上级分类下已有同名分类。',
+        KNOWLEDGE_CATEGORY_NOT_EMPTY: '分类下还有子分类、文章或文件，不能删除。',
+        KNOWLEDGE_CATEGORY_TOO_DEEP: '分类最多 3 级。',
+        KNOWLEDGE_CATEGORY_CYCLE: '不能把分类移到自身或其子分类下。',
+        KNOWLEDGE_NOT_RETRYABLE: '只有处理失败的内容可以重试。',
+        KNOWLEDGE_FILE_NAME_INVALID: '文件名为空、过长或包含控制字符。',
+        KNOWLEDGE_FILE_TYPE_UNSUPPORTED: '只支持 .md、.markdown、.txt 和 .pdf 文件。',
+        KNOWLEDGE_FILE_TOO_LARGE: '文件超过上传大小上限。',
+        KNOWLEDGE_FILE_EMPTY: '文件没有内容。',
+        KNOWLEDGE_FILE_INVALID_PDF: '不是有效的 PDF 文件。',
+        KNOWLEDGE_FILE_ENCODING_UNSUPPORTED: '文本文件只支持 UTF-8 或 GBK 编码。',
+        KNOWLEDGE_UPLOAD_TOO_MANY_FILES: '一次上传的文件数超过上限，超出的文件未处理。',
+        KNOWLEDGE_ORIGINAL_FILE_MISSING:
+          '原件不存在，请检查 KNOWLEDGE_FILE_DIR 是否为所有实例共享的目录。',
+        KNOWLEDGE_SEARCH_UNAVAILABLE: '向量模型暂不可用，且问题中没有可用的关键词，请稍后重试。',
         CURRENT_PASSWORD_INCORRECT: '当前密码不正确，请重新输入。多次失败可能触发临时锁定。',
         ALREADY_INITIALIZED: '系统已完成管理员初始化，请使用已有账号登录。',
         UNAUTHENTICATED: '账号或密码错误，或登录已失效。多次失败可能触发临时锁定。',

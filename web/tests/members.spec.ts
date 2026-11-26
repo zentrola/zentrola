@@ -770,7 +770,12 @@ test.describe('用户与应用', () => {
     await expect(page.getByRole('columnheader', { name: '激活状态', exact: true })).toBeVisible()
     await expect(page.locator('.workspace-square')).toHaveCount(0)
     await expect(page.locator('.workspace-label')).toHaveCount(0)
-    await expect(page.locator('.nav-section')).toHaveText(['GitHub 仓库', '基础配置', '使用记录'])
+    await expect(page.locator('.nav-section')).toHaveText([
+      'GitHub 仓库',
+      '基础配置',
+      '知识库',
+      '使用记录',
+    ])
     const communityRepository = page.locator('.community-source-link')
     await expect(communityRepository).toHaveText('GitHub 仓库')
     await expect(communityRepository).toHaveAttribute(
