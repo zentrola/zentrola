@@ -94,8 +94,8 @@ func (m *memoryFiles) Delete(_ context.Context, key string) error {
 func uploadService(t *testing.T, options ...Option) (*Service, *fakeStore, *memoryFiles, int64) {
 	t.Helper()
 	store, files := newFakeStore(), &memoryFiles{objects: map[string][]byte{}}
-	service, kbID := createdBase(t, store, &fakeIndexes{})
-	*service = *New(store, &fakeIDs{next: 500}, &fakeIndexes{}, append([]Option{WithFileStore(files)}, options...)...)
+	_, kbID := createdBase(t, store, &fakeIndexes{})
+	service := New(store, &fakeIDs{next: 500}, &fakeIndexes{}, append([]Option{WithFileStore(files), syncIndexTasks}, options...)...)
 	return service, store, files, kbID
 }
 

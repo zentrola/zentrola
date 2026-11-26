@@ -32,6 +32,16 @@ type fakeProcessingStore struct {
 	claimArgs []bool
 	parsed    []ParsedPDF
 	saveOK    bool
+	// lockLost 为 true 时续期报告该项已不由本实例持有；extended 记录续期次数。
+	lockLost bool
+	extended int
+}
+
+func (f *fakeProcessingStore) ExtendLock(context.Context, string, WorkItem, time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.extended++
+	return !f.lockLost, nil
 }
 
 func (f *fakeProcessingStore) SaveParsedPDF(_ context.Context, _ string, _ WorkItem, parsed ParsedPDF, _ time.Time) (bool, error) {
@@ -44,6 +54,8 @@ func (f *fakeProcessingStore) SaveParsedPDF(_ context.Context, _ string, _ WorkI
 func (f *fakeProcessingStore) FailStale(context.Context, time.Time, int, string) error { return nil }
 
 func (f *fakeProcessingStore) Claim(_ context.Context, _ string, limit int, includeUnparsed bool, _, _ time.Time) ([]WorkItem, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.claimArgs = append(f.claimArgs, includeUnparsed)
 	items := f.items
 	if len(items) > limit {
@@ -83,6 +95,8 @@ func (f *fakeProcessingStore) Release(_ context.Context, _ string, item WorkItem
 }
 
 func (f *fakeProcessingStore) FinishReindexing(context.Context) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.finished++
 	return 0, nil
 }

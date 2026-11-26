@@ -23,6 +23,9 @@ func (e knowledgeEmbedder) Embed(ctx context.Context, input knowledgeapp.EmbedIn
 		ModelID: input.ModelID, Inputs: input.Inputs, Dimensions: input.Dimensions, KnowledgeBaseID: input.KnowledgeBaseID,
 	})
 	if err != nil {
+		if errors.Is(err, gateway.ErrEmbedRejected) {
+			return nil, &knowledgeapp.EmbedError{Message: "向量化失败：" + gateway.ErrEmbedRejected.Code, Err: knowledgeapp.ErrEmbedInputRejected}
+		}
 		var failure *gateway.Failure
 		if errors.As(err, &failure) {
 			return nil, &knowledgeapp.EmbedError{Message: "向量化失败：" + failure.Code, Err: err}

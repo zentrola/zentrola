@@ -228,6 +228,45 @@ func (q *Queries) DeleteKnowledgeFileChunks(ctx context.Context, knowledgeFileID
 	return err
 }
 
+const extendKnowledgeArticleLock = `-- name: ExtendKnowledgeArticleLock :execrows
+UPDATE knowledge_article SET locked_until=$1
+WHERE id=$2 AND status='PROCESSING' AND locked_by=$3
+`
+
+type ExtendKnowledgeArticleLockParams struct {
+	LockedUntil pgtype.Timestamptz
+	ID          int64
+	Owner       *string
+}
+
+// 处理中定期续期处理锁；记录已不由本实例持有（被编辑、重新处理、删除或锁过期后被接手）时不更新。
+func (q *Queries) ExtendKnowledgeArticleLock(ctx context.Context, arg ExtendKnowledgeArticleLockParams) (int64, error) {
+	result, err := q.db.Exec(ctx, extendKnowledgeArticleLock, arg.LockedUntil, arg.ID, arg.Owner)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const extendKnowledgeFileLock = `-- name: ExtendKnowledgeFileLock :execrows
+UPDATE knowledge_file SET locked_until=$1
+WHERE id=$2 AND status='PROCESSING' AND locked_by=$3
+`
+
+type ExtendKnowledgeFileLockParams struct {
+	LockedUntil pgtype.Timestamptz
+	ID          int64
+	Owner       *string
+}
+
+func (q *Queries) ExtendKnowledgeFileLock(ctx context.Context, arg ExtendKnowledgeFileLockParams) (int64, error) {
+	result, err := q.db.Exec(ctx, extendKnowledgeFileLock, arg.LockedUntil, arg.ID, arg.Owner)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const failStaleKnowledgeArticles = `-- name: FailStaleKnowledgeArticles :exec
 
 UPDATE knowledge_article SET status='FAILED',locked_by=NULL,locked_until=NULL,last_error=$1

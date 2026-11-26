@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"math"
-	"net/http"
 	"strconv"
 	"time"
 
@@ -25,7 +24,8 @@ const MaxEmbedInputs = 32
 const maxEmbedResponseBytes = 64 << 20
 
 var (
-	// ErrEmbedRejected 表示上游以 4xx（429 除外）拒绝了输入，例如输入过长；调用方可以拆分后重试，不应原样重试。
+	// ErrEmbedRejected 表示上游以请求错误类的 4xx 拒绝了输入（不含 401/402/403/404/429），例如输入过长；
+	// 调用方可以拆分后重试，不应原样重试。
 	ErrEmbedRejected = &Failure{"UPSTREAM_REJECTED_INPUT", "invalid_request_error", "The embedding provider rejected the input.", 422}
 	// ErrEmbedInvalidResponse 表示上游返回的向量个数、序号或维度与请求不符，结果不能入库。
 	ErrEmbedInvalidResponse = &Failure{"UPSTREAM_INVALID_RESPONSE", "api_error", "The embedding provider returned an invalid response.", 502}
@@ -157,7 +157,8 @@ func (s *Service) Embed(ctx context.Context, request EmbedRequest) (EmbedResult,
 			code = "UPSTREAM_HTTP_" + strconv.Itoa(response.Status)
 		}
 		finishEmbedAttempt(event, usage.Failed, code, nil)
-		if response.Status >= 400 && response.Status < 500 && response.Status != http.StatusTooManyRequests {
+		// 只有请求本身的错误（如输入过长）才算拒绝输入；401/402/403/404/429 是凭证或额度问题，拆分输入也无济于事。
+		if clientRequestError(response.Status) {
 			return EmbedResult{}, ErrEmbedRejected
 		}
 		return EmbedResult{}, ErrUpstream

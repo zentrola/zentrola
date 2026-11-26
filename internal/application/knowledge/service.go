@@ -2,9 +2,11 @@ package knowledge
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -29,6 +31,11 @@ type Service struct {
 
 	search   SearchStore
 	embedder Embedder
+
+	// runIndexTask 在后台执行向量索引维护；indexTasks 让 Close 等待进行中的任务，indexMu 让任务串行执行。
+	runIndexTask func(func())
+	indexTasks   sync.WaitGroup
+	indexMu      sync.Mutex
 }
 
 type Option func(*Service)
@@ -42,11 +49,21 @@ func WithLogger(logger *slog.Logger) Option { return func(s *Service) { s.logger
 // 未注入时删除操作不清理原件，需要读写原件的用例返回 appsec.ErrUnavailable。
 func WithFileStore(files FileStore) Option { return func(s *Service) { s.files = files } }
 
+// WithIndexTaskRunner 替换向量索引维护任务的执行方式，供测试同步执行；默认在后台 goroutine 中执行。
+func WithIndexTaskRunner(run func(func())) Option {
+	return func(s *Service) {
+		if run != nil {
+			s.runIndexTask = run
+		}
+	}
+}
+
 func New(store Store, ids shared.IDGenerator, indexes VectorIndexes, options ...Option) *Service {
 	service := &Service{
 		store: store, ids: ids, indexes: indexes, logger: slog.Default(), now: time.Now,
 		uploadMaxBytes: DefaultUploadMaxBytes, uploadMaxFiles: DefaultUploadMaxFiles,
 	}
+
 	for _, option := range options {
 		if option != nil {
 			option(service)
@@ -166,11 +183,69 @@ func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity,
 	if err != nil {
 		return KnowledgeBase{}, err
 	}
-	s.ensureIndex(ctx, id, 1, input.EmbeddingDimensions)
+	s.scheduleIndexes(ctx, actor, id)
 	return created, nil
 }
 
-// ensureIndex 在事务提交后创建向量索引。失败只记录日志：没有索引时向量检索仍然正确，只是更慢；
+// Close 等待进行中的向量索引维护任务结束；超过 ctx 期限时返回 ctx 的错误。中断的 CONCURRENTLY 建索引会留下
+// 无效索引，下次维护或后台处理任务补建时会删除重建。
+func (s *Service) Close(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		s.indexTasks.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// scheduleIndexes 在事务提交后安排后台维护知识库的向量索引，不阻塞管理请求：CONCURRENTLY 建索引要扫描整张切块表，
+// 数据量大时需要几分钟。
+func (s *Service) scheduleIndexes(ctx context.Context, actor admin.Identity, id int64) {
+	if s.indexes == nil {
+		return
+	}
+	taskCtx := context.WithoutCancel(ctx)
+	task := func() { s.reconcileIndexes(taskCtx, actor, id) }
+	if s.runIndexTask != nil {
+		s.runIndexTask(task)
+		return
+	}
+	s.indexTasks.Add(1)
+	go func() {
+		defer s.indexTasks.Done()
+		task()
+	}()
+}
+
+// reconcileIndexes 按知识库的当前状态对齐向量索引：保留并补建当前代次的索引、删除其他代次；知识库已删除时全部删除。
+// 每次都读取最新状态，多个任务的执行顺序与提交顺序不同也不会留下旧代次的索引；任务串行执行，避免并发建同一个索引。
+func (s *Service) reconcileIndexes(ctx context.Context, actor admin.Identity, id int64) {
+	s.indexMu.Lock()
+	defer s.indexMu.Unlock()
+	var base KnowledgeBase
+	err := s.store.Read(ctx, actor, func(r Reader) error {
+		var err error
+		base, err = r.KnowledgeBase(ctx, id)
+		return err
+	})
+	switch {
+	case errors.Is(err, appsec.ErrNotFound):
+		s.dropIndexes(ctx, id, 0)
+	case err != nil:
+		s.logger.WarnContext(ctx, "knowledge vector index maintenance skipped", "knowledge_base_id", id,
+			"error_code", "KNOWLEDGE_VECTOR_INDEX_FAILED")
+	default:
+		s.dropIndexes(ctx, id, base.EmbeddingVersion)
+		s.ensureIndex(ctx, id, base.EmbeddingVersion, base.EmbeddingDimensions)
+	}
+}
+
+// ensureIndex 创建向量索引。失败只记录日志：没有索引时向量检索仍然正确，只是更慢；
 // 后台任务处理该知识库时会再次补建。
 func (s *Service) ensureIndex(ctx context.Context, id int64, version, dimensions int) {
 	if s.indexes == nil {
@@ -314,8 +389,7 @@ func (s *Service) Reconfigure(ctx context.Context, actor admin.Identity, id int6
 	if err != nil || !changed {
 		return result, err
 	}
-	s.dropIndexes(ctx, id, next.EmbeddingVersion)
-	s.ensureIndex(ctx, id, next.EmbeddingVersion, next.EmbeddingDimensions)
+	s.scheduleIndexes(ctx, actor, id)
 	return result, nil
 }
 
@@ -387,7 +461,7 @@ func (s *Service) DeleteKnowledgeBase(ctx context.Context, actor admin.Identity,
 	if err != nil {
 		return err
 	}
-	s.dropIndexes(ctx, id, 0)
+	s.scheduleIndexes(ctx, actor, id)
 	s.removeFiles(ctx, storageKeys)
 	return nil
 }

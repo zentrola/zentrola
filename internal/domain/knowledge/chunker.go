@@ -8,7 +8,7 @@ import (
 )
 
 // ChunkerVersion 是切块规则的版本。规则变化后递增，据此找出需要重新切块的文章和文件。
-const ChunkerVersion = 1
+const ChunkerVersion = 2
 
 // Format 是待切块正文的格式。
 type Format int

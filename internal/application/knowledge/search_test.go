@@ -51,8 +51,8 @@ func (f *fakeSearchStore) SearchChunks(_ context.Context, ids []int64) ([]Search
 func searchService(t *testing.T, embedder *fakeEmbedder) (*Service, *fakeStore, *fakeSearchStore, int64) {
 	t.Helper()
 	store, search := newFakeStore(), &fakeSearchStore{chunks: map[int64]SearchChunk{}}
-	service, kbID := createdBase(t, store, &fakeIndexes{})
-	*service = *New(store, &fakeIDs{next: 500}, &fakeIndexes{}, WithSearch(search, embedder))
+	_, kbID := createdBase(t, store, &fakeIndexes{})
+	service := New(store, &fakeIDs{next: 500}, &fakeIndexes{}, WithSearch(search, embedder), syncIndexTasks)
 	parent := &CategoryRecord{ID: 201, KnowledgeBaseID: kbID, Path: "/201/", Depth: 1, Name: "产品"}
 	child := &CategoryRecord{ID: 202, KnowledgeBaseID: kbID, ParentID: ptr(201), Path: "/201/202/", Depth: 2, Name: "概览"}
 	store.categories[201], store.categories[202] = parent, child

@@ -53,10 +53,12 @@ func TestEstimateTokens(t *testing.T) {
 		want int
 	}{
 		{"", 0},
-		{"请假", 3},                    // 2 × 1.1 = 2.2
-		{"leave policy", 3},          // 2.6 × 1.1 = 2.86
-		{"请假 leave policy 2024。", 8}, // (2 + 3.9 + 0.5) × 1.1 = 7.04
-		{"a_b", 4},                   // 1.3 + 0.5 + 1.3 = 3.1 × 1.1 = 3.41
+		{"请假", 3},                     // 2 × 1.1 = 2.2
+		{"leave policy", 3},           // 2.6 × 1.1 = 2.86
+		{"请假 leave policy 2024。", 8},  // (2 + 3.9 + 0.5) × 1.1 = 7.04
+		{"a_b", 4},                    // 1.3 + 0.5 + 1.3 = 3.1 × 1.1 = 3.41
+		{"internationalization", 6},   // 20 个字符：1.3 + 8 × 0.5 = 5.3 × 1.1 = 5.83
+		{strings.Repeat("f", 64), 31}, // 64 位十六进制哈希：1.3 + 52 × 0.5 = 27.3 × 1.1 = 30.03
 		{"   \n\t", 0},
 	} {
 		if got := EstimateTokens(tc.text); got != tc.want {
@@ -349,5 +351,32 @@ func TestOverlapTail(t *testing.T) {
 	// 单句超出预算时按字符取尾部，从词边界开始。
 	if got := overlapTail("this is one very long english sentence without stops", 5); got == "" || strings.HasPrefix(got, "s ") || EstimateTokens(got) > 5 {
 		t.Fatalf("rune tail overlap = %q", got)
+	}
+}
+
+func TestSplitCutsLongWords(t *testing.T) {
+	// 证书、base64 数据或压缩代码是一个超长的“词”，必须按长度估算并按字符切开，不能整段当作几个 Token。
+	// Markdown 图片语法会被替换成替代文字，内嵌的 base64 图片不会进入切块。
+	config := ChunkConfig{TargetTokens: 400, MaxTokens: 800, OverlapTokens: 50}
+	long := strings.Repeat("MIIBIjANBgkqhkiG9w0BAQEFAAOC", 4000)
+	for name, tc := range map[string]struct {
+		content string
+		format  Format
+	}{
+		"text":     {"证书内容：" + long, FormatText},
+		"markdown": {"# 证书\n\n```\n" + long + "\n```", FormatMarkdown},
+	} {
+		chunks, err := Split(tc.content, tc.format, config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(chunks) < 50 {
+			t.Fatalf("%s: long word produced only %d chunks", name, len(chunks))
+		}
+		for index, chunk := range chunks {
+			if chunk.TokenCount > config.MaxTokens || len(chunk.Content) > config.MaxTokens*3 {
+				t.Fatalf("%s chunk %d: %d tokens, %d bytes", name, index, chunk.TokenCount, len(chunk.Content))
+			}
+		}
 	}
 }

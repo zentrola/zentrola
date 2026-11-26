@@ -400,6 +400,14 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		knowledgeapp.WithUploadLimits(cfg.Knowledge.UploadMaxBytes, cfg.Knowledge.UploadMaxFiles),
 		knowledgeapp.WithSearch(postgres.NewKnowledgeSearchStore(pool, logger), knowledgeEmbedder{gatewayService}),
 	)
+	// 建索引在后台执行，退出时在期限内等待；中断留下的无效索引会在下次维护或处理时重建，不影响退出结果。
+	defer func() {
+		indexShutdown, indexCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		defer indexCancel()
+		if err := knowledgeService.Close(indexShutdown); err != nil {
+			logger.Warn("knowledge vector index maintenance interrupted by shutdown", "error_code", "KNOWLEDGE_VECTOR_INDEX_FAILED")
+		}
+	}()
 	// PDF 引擎在第一次解析时加载；实例数与每轮领取数一致。处理任务先关闭，引擎后关闭。
 	pdfExtractor := pdftext.New(cfg.Knowledge.WorkerBatch, logger)
 	defer pdfExtractor.Close()

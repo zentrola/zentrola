@@ -6,11 +6,20 @@ import (
 	"unicode"
 )
 
-// tokenCounter 按规则估算 Token，不引入分词器：中日韩字符每个算 1，英文和数字每个词算 1.3，
-// 其他标点符号算 0.5，最后留 10% 余量。向量化的实际用量以上游返回为准。
+// 普通单词按 1 个词计；超过 longWordRunes 个字符的“词”多半是 URL、哈希、base64 或压缩代码，
+// 分词器会把它们拆成很多 Token，超出部分按每个字符 longWordRuneTokens 计，避免严重低估。
+const (
+	longWordRunes      = 12
+	longWordRuneTokens = 0.5
+)
+
+// tokenCounter 按规则估算 Token，不引入分词器：中日韩字符每个算 1，英文和数字每个词算 1.3
+// （超长的词再按长度追加），其他标点符号算 0.5，最后留 10% 余量。向量化的实际用量以上游返回为准。
+// 每加一个字符估算值只增不减，hardCut 依赖这一点逐字符截断。
 type tokenCounter struct {
-	units  float64
-	inWord bool
+	units   float64
+	inWord  bool
+	wordLen int
 }
 
 func (c *tokenCounter) add(r rune) {
@@ -21,7 +30,11 @@ func (c *tokenCounter) add(r rune) {
 	case unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r):
 		if !c.inWord {
 			c.units += 1.3
-			c.inWord = true
+			c.inWord, c.wordLen = true, 0
+		}
+		c.wordLen++
+		if c.wordLen > longWordRunes {
+			c.units += longWordRuneTokens
 		}
 	case unicode.IsSpace(r):
 		c.inWord = false
