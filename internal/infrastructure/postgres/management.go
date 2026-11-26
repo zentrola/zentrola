@@ -640,6 +640,9 @@ func (s *managementSession) ModelProviderMappings(ctx context.Context, modelID i
 	}
 	return result, nil
 }
+func (s *managementSession) KnowledgeBasesUsingModel(ctx context.Context, modelID int64) (int64, error) {
+	return s.q.ManageCountKnowledgeBasesUsingModel(ctx, modelID)
+}
 func (s *managementSession) UpdateModelMappingPriority(ctx context.Context, mappingID int64, priority int32, at time.Time) error {
 	count, err := s.q.ManageUpdateModelMappingPriority(ctx, dbgen.ManageUpdateModelMappingPriorityParams{
 		ID: mappingID, Priority: priority, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(at),

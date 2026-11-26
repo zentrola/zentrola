@@ -29,6 +29,9 @@ var (
 	ErrQuotaRefreshUnsupported      = errors.New("quota refresh unsupported")
 	// 向量模型生成的向量要长期入库，换服务商会混入不一致的向量，因此只允许一个服务商映射、不做故障转移。
 	ErrEmbeddingModelSingleProvider = errors.New("embedding model allows only one provider mapping")
+	// 知识库的向量要与生成它们的模型保持一致，因此被知识库引用的向量模型不能停用、删除，
+	// 不能修改编码、类型与向量规格，也不能修改或移除服务商映射；要换模型请在知识库里切换。
+	ErrEmbeddingModelInUse = errors.New("embedding model is used by knowledge bases")
 )
 
 var publicErrors = []error{
@@ -46,6 +49,7 @@ var publicErrors = []error{
 	ErrResetCreditUnsupported,
 	ErrQuotaRefreshUnsupported,
 	ErrEmbeddingModelSingleProvider,
+	ErrEmbeddingModelInUse,
 }
 
 // PublicErrors 返回允许跨 adapter/transport 边界传播的稳定业务错误。
@@ -411,6 +415,11 @@ type ModelReader interface {
 	ModelProviderMappings(context.Context, int64) ([]ModelProviderMapping, error)
 }
 
+// KnowledgeModelReader 统计引用某个模型的未删除知识库，用于保护知识库正在使用的向量模型。
+type KnowledgeModelReader interface {
+	KnowledgeBasesUsingModel(context.Context, int64) (int64, error)
+}
+
 type ProviderReader interface {
 	Providers(context.Context, Page, string) ([]Provider, error)
 	CountProviders(context.Context, string) (int64, error)
@@ -438,6 +447,7 @@ type Reader interface {
 	MemberReader
 	GroupReader
 	ModelReader
+	KnowledgeModelReader
 	ProviderReader
 	ResourceReader
 	OperationReader

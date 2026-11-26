@@ -604,6 +604,17 @@ func (q *Queries) ManageClearPrincipalTokenQuota(ctx context.Context, arg Manage
 	return err
 }
 
+const manageCountKnowledgeBasesUsingModel = `-- name: ManageCountKnowledgeBasesUsingModel :one
+SELECT count(*) FROM knowledge_base WHERE embedding_model_id=$1 AND NOT is_deleted
+`
+
+func (q *Queries) ManageCountKnowledgeBasesUsingModel(ctx context.Context, embeddingModelID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, manageCountKnowledgeBasesUsingModel, embeddingModelID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const manageCreateApplication = `-- name: ManageCreateApplication :exec
 INSERT INTO principal(id,principal_type,name,remark,status,created_by,updated_by,created_at,updated_at)
 VALUES($1,'APPLICATION',$2,$3,'DISABLED',$4,$4,$5,$5)

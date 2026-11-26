@@ -1319,6 +1319,8 @@ export default {
       'Add or enable a provider credential before synchronizing models.',
     EMBEDDING_MODEL_SINGLE_PROVIDER:
       'An embedding model can be served by only one provider. Remove its mappings on other providers first.',
+    EMBEDDING_MODEL_IN_USE:
+      'This embedding model is used by a knowledge base. It cannot be disabled or deleted, and its code, type, vector specifications, and provider mappings cannot be changed. Switch the knowledge base to another model in its vector settings first.',
     PROXY_CONFIGURATION_UNRECOVERABLE:
       'The proxy configuration cannot be decrypted. Save the provider proxy configuration again.',
     PROXY_AUTH_REJECTED:
