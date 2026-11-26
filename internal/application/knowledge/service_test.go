@@ -67,6 +67,14 @@ func newFakeStore() *fakeStore {
 	}
 }
 
+func (f *fakeStore) IndexState(_ context.Context, id int64) (IndexState, error) {
+	r, ok := f.bases[id]
+	if !ok {
+		return IndexState{}, appsec.ErrNotFound
+	}
+	return IndexState{EmbeddingVersion: r.EmbeddingVersion, EmbeddingDimensions: r.EmbeddingDimensions}, nil
+}
+
 func (f *fakeStore) Read(_ context.Context, _ admin.Identity, fn func(Reader) error) error {
 	f.reads++
 	return fn(f)

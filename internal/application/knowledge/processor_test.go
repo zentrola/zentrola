@@ -336,7 +336,7 @@ func TestProcessorParsesPDF(t *testing.T) {
 	if !store.claimArgs[0] {
 		t.Fatal("processor with a PDF parser did not claim unparsed PDFs")
 	}
-	if len(store.parsed) != 1 || store.parsed[0].PageCount != 2 || store.parsed[0].ParserVersion != 1 ||
+	if len(store.parsed) != 1 || store.parsed[0].PageCount != 2 || store.parsed[0].ParserVersion != domain.PDFParserVersion ||
 		store.parsed[0].Content != page+"\f"+page || store.parsed[0].ContentHash != contentHash(page+"\f"+page) {
 		t.Fatalf("parsed = %+v", store.parsed)
 	}

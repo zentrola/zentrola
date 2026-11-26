@@ -18,12 +18,18 @@ const (
 	longCJKRunes = 4
 )
 
-// stopwords 是常见的疑问词、助词与客套词；长的放前面，切分时优先匹配。
+// stopwords 是常见的疑问词、客套词等多字停用词，出现在哪里都断开；长的放前面，切分时优先匹配。
 var stopwords = []string{
 	"是什么", "为什么", "怎么样", "怎么办", "有没有", "是不是", "能不能", "可不可以", "请问", "什么", "怎么", "如何",
-	"哪些", "哪个", "多少", "可以", "能否", "是否", "一下", "我们", "你们", "他们", "这个", "那个",
-	"的", "了", "吗", "呢", "吧", "啊", "是", "在", "和", "与", "及", "或", "也", "就", "都", "要", "有", "我", "你",
+	"哪些", "哪个", "多少", "可以", "能否", "是否", "一下", "我们", "你们", "他们", "这个", "那个", "需要",
 }
+
+// singleStopwords 是单字的助词、连词与代词。它们常出现在词语内部（“要求”“现在”“有效”），只在片段首尾去掉，
+// 或在两侧都还剩至少两个字时断开（“年假有几天” → “年假”“几天”），避免把词拆坏。
+var singleStopwords = "的了吗呢吧啊是在和与及或也就都要有我你"
+
+// wordInitialStopwords 是常作为词首的单字停用词（“有效”“要求”“是非”“在线”），出现在片段开头时不去掉。
+var wordInitialStopwords = "有要是在"
 
 var englishStopwords = map[string]bool{
 	"a": true, "an": true, "the": true, "is": true, "are": true, "was": true, "be": true, "to": true, "of": true,
@@ -98,7 +104,7 @@ func splitScripts(text string) []string {
 	return tokens
 }
 
-// splitStopwords 在停用词出现的位置断开中文片段。
+// splitStopwords 在多字停用词处断开中文片段，再按单字停用词的规则处理每一段。
 func splitStopwords(text string) []string {
 	var segments []string
 	start := 0
@@ -116,15 +122,35 @@ func splitStopwords(text string) []string {
 			continue
 		}
 		if index > start {
-			segments = append(segments, text[start:index])
+			segments = append(segments, splitSingleStopwords([]rune(text[start:index]))...)
 		}
 		index += len(matched)
 		start = index
 	}
 	if start < len(text) {
-		segments = append(segments, text[start:])
+		segments = append(segments, splitSingleStopwords([]rune(text[start:]))...)
 	}
 	return segments
+}
+
+// splitSingleStopwords 去掉片段首尾的单字停用词（剩下至少两个字时），并在左右两侧都至少还有两个字的单字停用词处断开。
+func splitSingleStopwords(runes []rune) []string {
+	isStop := func(r rune) bool { return strings.ContainsRune(singleStopwords, r) }
+	for len(runes) > 2 && isStop(runes[0]) && !strings.ContainsRune(wordInitialStopwords, runes[0]) {
+		runes = runes[1:]
+	}
+	for len(runes) > 2 && isStop(runes[len(runes)-1]) {
+		runes = runes[:len(runes)-1]
+	}
+	var segments []string
+	start := 0
+	for index := 2; index < len(runes)-2; index++ {
+		if isStop(runes[index]) && index-start >= 2 {
+			segments = append(segments, string(runes[start:index]))
+			start = index + 1
+		}
+	}
+	return append(segments, string(runes[start:]))
 }
 
 // Fused 是融合后的一条结果；某一路没有命中时对应名次为 0。

@@ -580,12 +580,41 @@ func (p *Processor) ensureIndex(ctx context.Context, config ProcessingConfig) {
 	}
 	indexCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
+	// 这一项读到的配置可能已经过期（期间确认了重新处理或删除了知识库）：建之前核对一次，代次不同就不建；
+	// 建好之后再核对一次，期间代次变了就按当前状态清理，免得留下没人删除的旧代次索引。
+	if !p.indexCurrent(indexCtx, config) {
+		return
+	}
 	if err := p.indexes.Ensure(indexCtx, config.KnowledgeBaseID, int32(config.EmbeddingVersion), config.Dimensions); err != nil {
 		p.logger.WarnContext(ctx, "knowledge vector index creation failed; it will be retried", "knowledge_base_id", config.KnowledgeBaseID,
 			"embedding_version", config.EmbeddingVersion, "error_code", "KNOWLEDGE_VECTOR_INDEX_FAILED")
 		return
 	}
+	if !p.indexCurrent(indexCtx, config) {
+		return
+	}
 	p.ensured.Store(config.KnowledgeBaseID, config.EmbeddingVersion)
+}
+
+// indexCurrent 判断 config 的代次是否仍是知识库的当前代次；不是时删除除当前代次以外的索引（知识库已删除时全部删除）。
+// 读取失败时按“仍是当前代次”处理，由后续处理或索引维护再核对。
+func (p *Processor) indexCurrent(ctx context.Context, config ProcessingConfig) bool {
+	current, err := p.store.ProcessingConfig(ctx, config.KnowledgeBaseID)
+	keep := 0
+	switch {
+	case errors.Is(err, appsec.ErrNotFound):
+	case err != nil:
+		return true
+	case current.EmbeddingVersion == config.EmbeddingVersion:
+		return true
+	default:
+		keep = current.EmbeddingVersion
+	}
+	if err := p.indexes.DropExcept(ctx, config.KnowledgeBaseID, int32(keep)); err != nil {
+		p.logger.WarnContext(ctx, "knowledge vector index cleanup failed", "knowledge_base_id", config.KnowledgeBaseID,
+			"keep_version", keep, "error_code", "KNOWLEDGE_VECTOR_INDEX_CLEANUP_FAILED")
+	}
+	return false
 }
 
 // parsePDF 读取原件、提取文字并规范化后写回正文。返回 applied=false 表示文件已被其他实例接手或删除，本次作废。
