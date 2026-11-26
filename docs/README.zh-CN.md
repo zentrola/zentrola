@@ -8,6 +8,7 @@
 
 - [快速开始](getting-started.zh-CN.md)：安装发布包、配置依赖并创建首位管理员。
 - [客户端接入](client-configuration.zh-CN.md)：接入 Codex、Claude Code 或其他兼容客户端。
+- [知识库](knowledge-base.zh-CN.md)：配置向量模型，维护知识库、文章和文件，测试混合检索。
 - [部署与运维](operations.zh-CN.md)：管理进程、检查健康状态、备份数据和配置日志。
 - [环境变量](../.env.example)：完整配置模板和默认值。
 

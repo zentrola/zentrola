@@ -4,6 +4,51 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [Unreleased]
+
+### Added / 新增
+
+- Add a built-in knowledge base. Administrators maintain knowledge bases, a shared category tree of up to 3 levels, Markdown articles written in the Admin Web, and uploaded `.md`, `.markdown`, `.txt`, and `.pdf` files under the new Knowledge base menu. Content is chunked by structure and embedded by a background worker on every Backend instance, and the Search test page runs hybrid search that fuses pgvector HNSW vector search and pg_bigm keyword search with RRF, with category filters, page ranges for PDFs, and automatic fallback to a single path. See [Knowledge base](docs/knowledge-base.md).
+- 新增内置知识库。管理员在新的“知识库”菜单中维护知识库、最多 3 级且文章与文件共用的分类树、在后台编写的 Markdown 文章，以及上传的 `.md`、`.markdown`、`.txt`、`.pdf` 文件。内容按结构切块，由每个 Backend 实例上的后台任务向量化；“检索测试”页提供混合检索，用 RRF 融合 pgvector HNSW 向量检索与 pg_bigm 关键词检索，支持按分类过滤、PDF 结果带页码，任一路不可用时自动降级。见[知识库](docs/knowledge-base.zh-CN.md)。
+- Extract text from PDFs with the built-in pdfium engine running as WebAssembly, so no system libraries are required. PDF originals are stored in `KNOWLEDGE_FILE_DIR`; scanned PDFs without a text layer are not supported yet and fail with a clear reason.
+- PDF 文字由内置的 pdfium 引擎（以 WebAssembly 运行）提取，无需安装系统库。PDF 原件保存在 `KNOWLEDGE_FILE_DIR`；暂不支持没有文字层的扫描件，这类文件会直接失败并给出原因。
+- Changing a knowledge base's embedding model, dimensions, or chunking parameters shows an impact estimate first. After confirmation, all existing chunks are deleted and every article and file is reprocessed; search keeps working with incomplete results and reports progress.
+- 修改知识库的向量模型、维度或切块参数时先预估影响；确认后删除全部现有切块，所有文章和文件重新处理，期间检索照常可用但结果不完整，并显示处理进度。
+- Add model types `CHAT`, `EMBEDDING`, and `RERANK`, with dimensions, custom-dimension support, and max input tokens for embedding models. Existing models become chat models.
+- 模型新增类型 `CHAT`、`EMBEDDING`、`RERANK`，向量模型可配置维度、是否支持自定义维度和最大输入长度；已有模型自动设为对话模型。
+- Add `POST /v1/embeddings` to the gateway. It accepts embedding models only, does not support streaming, routes to the first OpenAI-compatible provider mapping served by an API key, and records input tokens. Chat and image endpoints accept chat models only, and `GET /v1/models` lists chat models only.
+- 网关新增 `POST /v1/embeddings`：只接受向量模型，不支持流式，路由到排序最前、以 API Key 接入的 OpenAI 兼容服务商映射，并记录输入 Token。对话与图片接口只接受对话模型，`GET /v1/models` 只列出对话模型。
+- Embedding usage from knowledge base processing and search is recorded under a built-in system principal and shown as "System (knowledge base)" in usage analytics and cost management.
+- 知识库后台处理与检索产生的向量化用量记在内置的系统主体名下，在用量分析和成本管理中显示为“系统（知识库）”。
+- Add `KNOWLEDGE_STORAGE_DRIVER`, `KNOWLEDGE_FILE_DIR`, `KNOWLEDGE_UPLOAD_MAX_BYTES`, `KNOWLEDGE_UPLOAD_MAX_FILES`, `KNOWLEDGE_UPLOAD_READ_TIMEOUT`, `KNOWLEDGE_WORKER_INTERVAL`, `KNOWLEDGE_WORKER_BATCH`, `KNOWLEDGE_WORKER_LOCK_TTL`, `KNOWLEDGE_EMBED_TIMEOUT`, `KNOWLEDGE_PDF_MAX_PAGES`, and `KNOWLEDGE_PDF_PARSE_TIMEOUT`. All have defaults; see [Knowledge base file storage](docs/operations.md#knowledge-base-file-storage).
+- 新增配置项 `KNOWLEDGE_STORAGE_DRIVER`、`KNOWLEDGE_FILE_DIR`、`KNOWLEDGE_UPLOAD_MAX_BYTES`、`KNOWLEDGE_UPLOAD_MAX_FILES`、`KNOWLEDGE_UPLOAD_READ_TIMEOUT`、`KNOWLEDGE_WORKER_INTERVAL`、`KNOWLEDGE_WORKER_BATCH`、`KNOWLEDGE_WORKER_LOCK_TTL`、`KNOWLEDGE_EMBED_TIMEOUT`、`KNOWLEDGE_PDF_MAX_PAGES`、`KNOWLEDGE_PDF_PARSE_TIMEOUT`，均有默认值，见[知识库文件存储](docs/operations.zh-CN.md#知识库文件存储)。
+
+### Changed / 变更
+
+- **Breaking:** the model management API removes `outputModalities`; requests that still send it return `400`.
+- **不兼容变更**：模型管理接口删除 `outputModalities` 字段，继续传入时返回 `400`。
+- An embedding model can be mapped to only one provider and has no failover. Adding a mapping for an embedding model already served by another provider returns `409 EMBEDDING_MODEL_SINGLE_PROVIDER`, and a model served by multiple providers cannot become an embedding model. Chat and rerank models keep multi-provider failover.
+- 向量模型只能映射到一个服务商，不做故障转移：为已由其他服务商提供的向量模型添加映射时返回 `409 EMBEDDING_MODEL_SINGLE_PROVIDER`，已由多个服务商提供的模型不能改为向量模型。对话与重排序模型仍支持多服务商故障转移。
+- The Backend now requires the `vector` (pgvector 0.8 or later), `pg_bigm`, and `btree_gin` extensions and checks them before applying migrations, stopping with an error that lists missing extensions.
+- Backend 现在依赖 `vector`（pgvector 0.8 及以上）、`pg_bigm` 和 `btree_gin` 扩展，执行迁移前会检查，缺少时报错退出并列出缺少的扩展。
+- Add a separate `location` for knowledge base uploads to the Nginx example, raising the body size limit and timeouts for that path.
+- Nginx 示例为知识库上传路径增加单独的 `location`，放宽该路径的请求体上限与超时。
+- Add the go-pdfium and wazero dependencies and update the third-party license notices.
+- 新增 go-pdfium 与 wazero 依赖，并同步第三方许可证声明。
+
+### Upgrade notes / 升级说明
+
+- Migrations `00066` to `00072` are applied at startup when `MIGRATIONS_AUTO_APPLY=true`; otherwise run `zentrola migrate` before starting the new version. `00069` builds an index on `usage_record` with `CREATE INDEX CONCURRENTLY` outside a transaction; it takes longer on large tables, and can be run again if interrupted.
+- 升级需执行迁移 `00066` 至 `00072`：`MIGRATIONS_AUTO_APPLY=true` 时 Backend 启动会自动执行，否则请在启动新版本前运行 `zentrola migrate`。`00069` 在事务外以 `CREATE INDEX CONCURRENTLY` 为 `usage_record` 建索引，数据量大时耗时较长，中断后重新执行迁移即可。
+- Before upgrading, provide the required extensions: Compose deployments use `longjianghu/postgres:17.11-alpine3.24` (introduced in 1.3.3); external databases need pgvector and pg_bigm installed, and an account allowed to create extensions or a DBA running `CREATE EXTENSION vector; CREATE EXTENSION pg_bigm; CREATE EXTENSION btree_gin;`.
+- 升级前先准备扩展：Compose 部署使用 `longjianghu/postgres:17.11-alpine3.24`（1.3.3 起提供）；外部数据库需安装 pgvector 与 pg_bigm，并使用有权创建扩展的账号，或由 DBA 执行 `CREATE EXTENSION vector; CREATE EXTENSION pg_bigm; CREATE EXTENSION btree_gin;`。
+- Replace Backend and Admin Web together, and update scripts that still send `outputModalities`.
+- Backend 与 Admin Web 需同时替换，仍传入 `outputModalities` 的脚本需同步修改。
+- PDF originals default to `data/knowledge`, inside the `zentrola_data` volume for Compose and container deployments. Binary deployments must make sure the directory is writable; multi-instance deployments must share it across all Backend instances. Back up this directory at the same point in time as PostgreSQL.
+- PDF 原件默认保存在 `data/knowledge`，Compose 与容器部署中位于 `zentrola_data` 卷内；二进制部署需确认该目录可写，多实例部署必须让所有 Backend 实例共享该目录。备份时需与 PostgreSQL 使用同一时间点备份该目录。
+- Down migrations refuse to run once related data exists; to roll back, restore the pre-upgrade backup. See [Upgrading to the knowledge base release](docs/operations.md#upgrading-to-the-knowledge-base-release).
+- 已有相关数据时 Down Migration 会拒绝执行，回滚请使用升级前的备份恢复。见[升级到包含知识库的版本](docs/operations.zh-CN.md#升级到包含知识库的版本)。
+
 ## [1.3.5] - 2026-11-25
 
 ### Documentation / 文档
