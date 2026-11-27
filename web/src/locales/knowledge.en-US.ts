@@ -23,6 +23,7 @@ export default {
   fileType: { MARKDOWN: 'Markdown', TEXT: 'Plain text', PDF: 'PDF' },
   base: {
     name: 'Knowledge base name',
+    searchPlaceholder: 'Enter a knowledge base name',
     description: 'Description',
     model: 'Embedding model',
     modelPlaceholder: 'Select an embedding model',
@@ -41,8 +42,7 @@ export default {
       'In tokens, {min} to {max}. The target cannot exceed the maximum, and the overlap must be less than the target',
     create: 'New knowledge base',
     edit: 'Edit knowledge base',
-    editHint:
-      'Only the name and description are edited here. Use Vector settings to change the model or chunking.',
+    editDisabledHint: 'Enable the knowledge base to change its vector settings.',
     editAction: 'Edit',
     content: 'Content',
     reindexingLocked: 'Reprocessing; it can be disabled when finished',
@@ -53,8 +53,7 @@ export default {
     contentValue: '{articles} articles · {files} files',
     chunkCount: '{value} chunks',
     failedCount: '{value} failed',
-    manageArticles: 'Manage articles',
-    manageFiles: 'Manage files',
+    deleteAction: 'Delete',
     delete: 'Delete knowledge base',
     deleted: 'Knowledge base deleted',
     empty: 'No knowledge bases yet',

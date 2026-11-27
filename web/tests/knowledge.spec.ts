@@ -21,6 +21,82 @@ const embeddingModel = {
 }
 
 test.describe('知识库', () => {
+  test('知识库名称与状态共同筛选，翻页保留条件，重置恢复完整列表', async ({ page }) => {
+    const state = await fixture(page)
+    const seed = state.knowledge.bases[0]
+    for (let index = 1; index <= 21; index++) {
+      state.knowledge.bases.push({ ...seed, id: String(4100 + index), name: `PDF_${index}` })
+    }
+    state.knowledge.bases.push({ ...seed, id: '4200', name: 'PDF_停用', status: 'DISABLED' })
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    const filters = page.getByRole('search')
+    const name = filters.getByRole('searchbox', { name: '知识库名称' })
+    const status = filters.getByRole('combobox', { name: '状态' })
+    const pagination = page.getByRole('navigation', { name: '列表分页' })
+    await name.fill('  pdf_  ')
+    await status.selectOption('READY')
+    await filters.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(pagination).toContainText('共 21 条')
+    await expect(page.getByText('PDF_停用', { exact: true })).toHaveCount(0)
+    await pagination.getByRole('button', { name: '下一页' }).click()
+    await expect(pagination).toContainText('第 2 / 2 页')
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+    await expect(page.getByText('PDF_1', { exact: true })).toBeVisible()
+    expect(Object.fromEntries(state.knowledge.requests.at(-1)!.query)).toMatchObject({
+      keyword: 'pdf_',
+      status: 'READY',
+      after: '4102',
+    })
+    await filters.getByRole('button', { name: '重置', exact: true }).click()
+    await expect(name).toHaveValue('')
+    await expect(status).toHaveValue('')
+    await expect(pagination).toContainText('第 1 / 2 页')
+    await expect(pagination).toContainText('共 23 条')
+    await expect(page.getByText('PDF_停用', { exact: true })).toBeVisible()
+  })
+
+  test('编辑包含新建的全部配置，确认后一起保存，并可从行内删除', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push(embeddingModel)
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    const row = page.getByRole('row').filter({ hasText: '产品手册' })
+    await expect(row.locator('.row-actions button')).toHaveText(['编辑', '向量配置', '删除'])
+    await row.getByRole('button', { name: '编辑', exact: true }).click()
+    const dialog = modal(page)
+    await expect(dialog.getByLabel('知识库名称')).toHaveValue('产品手册')
+    await expect(dialog.getByLabel('说明')).toHaveValue('对外产品资料')
+    await expect(dialog.getByLabel('向量模型')).toHaveValue('91')
+    await expect(dialog.getByLabel('向量维度')).toHaveValue('1024')
+    const chunks = dialog.getByRole('group', { name: '切块参数' })
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('800')
+    await expect(chunks.getByLabel('重叠长度')).toHaveValue('50')
+    await dialog.getByLabel('知识库名称').fill('新版手册')
+    await dialog.getByLabel('说明').fill('更新后的说明')
+    await chunks.getByLabel('目标长度').fill('300')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog.getByRole('status')).toContainText('切块参数变化')
+    expect(state.knowledge.bases[0]).toMatchObject({ name: '产品手册', chunkTargetTokens: 400 })
+    await dialog.getByRole('button', { name: '确认并重新处理' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(state.knowledge.bases[0]).toMatchObject({
+      name: '新版手册',
+      description: '更新后的说明',
+      chunkTargetTokens: 300,
+      status: 'REINDEXING',
+    })
+
+    await page
+      .getByRole('row')
+      .filter({ hasText: '新版手册' })
+      .getByRole('button', { name: '删除', exact: true })
+      .click()
+    await expect(dialog).toContainText('删除知识库“新版手册”')
+    await dialog.getByRole('button', { name: '删除知识库', exact: true }).click()
+    await expect(page.getByText('新版手册', { exact: true })).toHaveCount(0)
+  })
+
   test('高维模型仅在支持自定义维度时可选，默认使用知识库上限', async ({ page }) => {
     const state = await fixture(page)
     state.models.push(

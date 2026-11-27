@@ -185,7 +185,15 @@ function multipartFiles(raw: string) {
 
 const pageOf = (ctx: MockContext, items: any[]) => {
   const sorted = [...items].sort((a, b) => (BigInt(a.id) > BigInt(b.id) ? -1 : 1))
-  return ctx.reply({ items: sorted, nextCursor: null, total: sorted.length })
+  const after = ctx.url.searchParams.get('after')
+  const limit = Number(ctx.url.searchParams.get('limit') ?? 50)
+  const remaining = after ? sorted.filter((item) => BigInt(item.id) < BigInt(after)) : sorted
+  const page = remaining.slice(0, limit)
+  return ctx.reply({
+    items: page,
+    nextCursor: remaining.length > limit ? page.at(-1)?.id : null,
+    total: sorted.length,
+  })
 }
 
 export function handleKnowledge(ctx: MockContext): MockResult {
@@ -204,10 +212,14 @@ export function handleKnowledge(ctx: MockContext): MockResult {
   if (resource === 'knowledge-bases' && !id) {
     if (method === 'GET') {
       const status = url.searchParams.get('status')
+      const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase()
       return pageOf(
         ctx,
         state.bases
-          .filter((base) => !status || base.status === status)
+          .filter(
+            (base) =>
+              (!status || base.status === status) && base.name.toLowerCase().includes(keyword),
+          )
           .map((base) => baseView(state, base)),
       )
     }
@@ -276,10 +288,14 @@ export function handleKnowledge(ctx: MockContext): MockResult {
       })
     }
     if (action === 'reconfigure' && method === 'POST') {
+      if (body.info && state.bases.some((item) => item !== base && item.name === body.info.name))
+        return reply(null, 409, 'KNOWLEDGE_BASE_NAME_EXISTS')
       Object.assign(base, {
+        ...body.info,
         status: 'REINDEXING',
         reindexStartedAt: stamp,
         embeddingVersion: base.embeddingVersion + 1,
+        embeddingModelId: body.embeddingModelId,
         embeddingDimensions: body.embeddingDimensions,
         chunkTargetTokens: body.chunkTargetTokens,
         chunkMaxTokens: body.chunkMaxTokens,

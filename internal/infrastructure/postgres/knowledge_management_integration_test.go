@@ -173,10 +173,22 @@ WHERE n.nspname=current_schema() AND c.relname=$1)`, knowledgeVectorIndexName(cr
 	}
 	request("POST", path+"/reindex-estimate", map[string]any{"embeddingModelId": "701", "embeddingDimensions": 512, "chunkTargetTokens": 400, "chunkMaxTokens": 800}, 400)
 
+	create("名称冲突库", "701", 1024, 201)
+	newConfig["info"] = map[string]string{"name": "名称冲突库", "description": "不能部分保存"}
+	if e := request("POST", path+"/reconfigure", newConfig, 409); e.Code != "KNOWLEDGE_BASE_NAME_EXISTS" {
+		t.Fatalf("combined update duplicate name code = %s", e.Code)
+	}
+	var unchanged kb.KnowledgeBase
+	decode(request("GET", path, nil, 200), &unchanged)
+	if unchanged.Name != updated.Name || unchanged.EmbeddingVersion != 1 || unchanged.ChunkCount != 1 || unchanged.Status != "READY" {
+		t.Fatalf("failed combined update did not roll back: %+v", unchanged)
+	}
+	newConfig["info"] = map[string]string{"name": "更新后的人事制度库", "description": "更新后的说明"}
 	var reconfigured kb.KnowledgeBase
 	decode(request("POST", path+"/reconfigure", newConfig, 200), &reconfigured)
 	if reconfigured.Status != "REINDEXING" || reconfigured.EmbeddingVersion != 2 || reconfigured.ChunkConfigVersion != 1 ||
-		reconfigured.EmbeddingDimensions != 512 || reconfigured.ReindexStartedAt == nil || reconfigured.ChunkCount != 0 || reconfigured.PendingCount != 1 {
+		reconfigured.EmbeddingDimensions != 512 || reconfigured.ReindexStartedAt == nil || reconfigured.ChunkCount != 0 || reconfigured.PendingCount != 1 ||
+		reconfigured.Name != "更新后的人事制度库" || reconfigured.Description != "更新后的说明" {
 		t.Fatalf("reconfigured = %+v", reconfigured)
 	}
 	var articleStatus string
@@ -206,7 +218,7 @@ WHERE n.nspname=current_schema() AND c.relname=$1)`, knowledgeVectorIndexName(cr
 	}
 
 	var audits int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM operation_log WHERE module='KNOWLEDGE' AND target_type='KNOWLEDGE_BASE' AND target_id=$1`, created.ID).Scan(&audits); err != nil || audits != 4 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM operation_log WHERE module='KNOWLEDGE' AND target_type='KNOWLEDGE_BASE' AND target_id=$1`, created.ID).Scan(&audits); err != nil || audits != 5 {
 		t.Fatalf("knowledge audit rows = %d err=%v", audits, err)
 	}
 
@@ -222,4 +234,29 @@ WHERE n.nspname=current_schema() AND c.relname=$1)`, knowledgeVectorIndexName(cr
 	}
 	// 删除后名称可以复用。
 	create("制度库", "701", 1024, 201)
+
+	t.Run("name and status filter across pages", func(t *testing.T) {
+		var first, second, inactive kb.KnowledgeBase
+		decode(create("pdf_入门", "701", 1024, 201), &first)
+		decode(create("PDF_进阶", "701", 1024, 201), &second)
+		create("PDFX不匹配", "701", 1024, 201)
+		decode(create("PDF_已停用", "701", 1024, 201), &inactive)
+		request("POST", "/api/v1/knowledge-bases/"+strconv.FormatInt(inactive.ID, 10)+"/status", map[string]string{"status": "DISABLED"}, 200)
+
+		var result struct {
+			Items      []kb.KnowledgeBase `json:"items"`
+			Total      int64              `json:"total"`
+			NextCursor *string            `json:"nextCursor"`
+		}
+		query := "/api/v1/knowledge-bases?keyword=+pDf_+&status=READY&limit=1"
+		decode(request("GET", query, nil, 200), &result)
+		if result.Total != 2 || len(result.Items) != 1 || result.Items[0].ID != second.ID ||
+			result.NextCursor == nil || *result.NextCursor != strconv.FormatInt(second.ID, 10) {
+			t.Fatalf("first page = %+v", result)
+		}
+		decode(request("GET", query+"&after="+*result.NextCursor, nil, 200), &result)
+		if result.Total != 2 || len(result.Items) != 1 || result.Items[0].ID != first.ID || result.NextCursor != nil {
+			t.Fatalf("second page = %+v", result)
+		}
+	})
 }

@@ -120,17 +120,19 @@ func checkEmbeddingModel(model EmbeddingModel, c VectorConfig) error {
 	return nil
 }
 
-func (s *Service) KnowledgeBases(ctx context.Context, actor admin.Identity, page Page, status string) (PageData[KnowledgeBase], error) {
-	if page.After < 0 || page.Limit < 1 || !validStatusFilter(status) {
+func (s *Service) KnowledgeBases(ctx context.Context, actor admin.Identity, page Page, filter BaseFilter) (PageData[KnowledgeBase], error) {
+	filter.Keyword = strings.TrimSpace(filter.Keyword)
+	if page.After < 0 || page.Limit < 1 || !validStatusFilter(filter.Status) ||
+		(filter.Keyword != "" && !validText(filter.Keyword, 512)) {
 		return PageData[KnowledgeBase]{}, appsec.ErrInvalidArgument
 	}
 	var result PageData[KnowledgeBase]
 	err := s.store.Read(ctx, actor, func(r Reader) error {
 		var err error
-		if result.Items, err = r.KnowledgeBases(ctx, page, status); err != nil {
+		if result.Items, err = r.KnowledgeBases(ctx, page, filter); err != nil {
 			return err
 		}
-		result.Total, err = r.CountKnowledgeBases(ctx, status)
+		result.Total, err = r.CountKnowledgeBases(ctx, filter)
 		return err
 	})
 	return result, err
@@ -278,23 +280,27 @@ func (s *Service) UpdateKnowledgeBase(ctx context.Context, actor admin.Identity,
 		if err != nil {
 			return err
 		}
-		if current.Name == name && current.Description == description {
-			result, err = w.KnowledgeBase(ctx, id)
+		if err := s.updateBaseInfo(ctx, w, current, BaseInfo{Name: name, Description: description}, meta); err != nil {
 			return err
 		}
-		if err := w.UpdateKnowledgeBaseInfo(ctx, id, name, description, s.businessTime()); err != nil {
-			return err
-		}
-		if result, err = w.KnowledgeBase(ctx, id); err != nil {
-			return err
-		}
-		return w.Audit(ctx, Audit{
-			Event: operation.KnowledgeBaseUpdate, Target: TargetKnowledgeBase, ID: id, Name: name,
-			Before: map[string]string{"name": current.Name, "description": current.Description},
-			After:  map[string]string{"name": name, "description": description},
-		}, meta)
+		result, err = w.KnowledgeBase(ctx, id)
+		return err
 	})
 	return result, err
+}
+
+func (s *Service) updateBaseInfo(ctx context.Context, w Writer, current KnowledgeBaseRecord, info BaseInfo, meta appsec.RequestMeta) error {
+	if current.Name == info.Name && current.Description == info.Description {
+		return nil
+	}
+	if err := w.UpdateKnowledgeBaseInfo(ctx, current.ID, info.Name, info.Description, s.businessTime()); err != nil {
+		return err
+	}
+	return w.Audit(ctx, Audit{
+		Event: operation.KnowledgeBaseUpdate, Target: TargetKnowledgeBase, ID: current.ID, Name: info.Name,
+		Before: map[string]string{"name": current.Name, "description": current.Description},
+		After:  map[string]string{"name": info.Name, "description": info.Description},
+	}, meta)
 }
 
 // changes 判断新配置会让哪些代次递增：换模型或维度只需重新向量化；改切块参数还要重新切块。
@@ -336,7 +342,12 @@ func (s *Service) EstimateReindex(ctx context.Context, actor admin.Identity, id 
 // 文章和文件全部重新排队，库里任何时刻只有一代切块。配置没有变化时不做任何事。
 // 事务提交后删除旧代次索引并创建新索引。
 func (s *Service) Reconfigure(ctx context.Context, actor admin.Identity, id int64, config VectorConfig, meta appsec.RequestMeta) (KnowledgeBase, error) {
-	if id <= 0 || !validVectorConfig(config) {
+	return s.ReconfigureWithInfo(ctx, actor, id, config, nil, meta)
+}
+
+// ReconfigureWithInfo 在确认重新处理时，可在同一事务中保存名称与说明。
+func (s *Service) ReconfigureWithInfo(ctx context.Context, actor admin.Identity, id int64, config VectorConfig, info *BaseInfo, meta appsec.RequestMeta) (KnowledgeBase, error) {
+	if id <= 0 || !validVectorConfig(config) || (info != nil && (!validText(info.Name, 128) || !validDescription(info.Description))) {
 		return KnowledgeBase{}, appsec.ErrInvalidArgument
 	}
 	var result KnowledgeBase
@@ -352,6 +363,11 @@ func (s *Service) Reconfigure(ctx context.Context, actor admin.Identity, id int6
 		}
 		embedding, chunking := changes(current, config)
 		if !embedding {
+			if info != nil {
+				if err := s.updateBaseInfo(ctx, w, current, *info, meta); err != nil {
+					return err
+				}
+			}
 			result, err = w.KnowledgeBase(ctx, id)
 			return err
 		}
@@ -373,12 +389,18 @@ func (s *Service) Reconfigure(ctx context.Context, actor admin.Identity, id int6
 		if err := w.ReconfigureKnowledgeBase(ctx, next, s.businessTime()); err != nil {
 			return err
 		}
+		if info != nil {
+			if err := s.updateBaseInfo(ctx, w, current, *info, meta); err != nil {
+				return err
+			}
+			next.Name, next.Description = info.Name, info.Description
+		}
 		if result, err = w.KnowledgeBase(ctx, id); err != nil {
 			return err
 		}
 		changed = true
 		return w.Audit(ctx, Audit{
-			Event: operation.KnowledgeBaseReconfigure, Target: TargetKnowledgeBase, ID: id, Name: current.Name,
+			Event: operation.KnowledgeBaseReconfigure, Target: TargetKnowledgeBase, ID: id, Name: next.Name,
 			Before: auditVectorConfig(current), After: auditVectorConfig(next),
 		}, meta)
 	})
