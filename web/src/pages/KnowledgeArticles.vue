@@ -17,7 +17,7 @@ import KnowledgeArticleTable from '../components/knowledge/KnowledgeArticleTable
 import KnowledgeArticleEditor from '../components/knowledge/KnowledgeArticleEditor.vue'
 import KnowledgeChunksModal from '../components/knowledge/KnowledgeChunksModal.vue'
 
-const selection = useKnowledgeBaseSelection()
+const selection = useKnowledgeBaseSelection({ excludeDisabled: true })
 const { bases, selectedId, categories } = selection
 const categoryId = ref('')
 const keyword = ref('')
