@@ -2,13 +2,15 @@
 import { computed } from 'vue'
 import { t } from '../i18n'
 const props = defineProps<{
-  cursor: string | null
+  // 省略游标时只根据页数翻页。服务端返回 null 表示没有下一页。
+  cursor?: string | null
   page: number
   pageSize: number
   total: number
   loading: boolean
 }>()
 const totalPages = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)))
+const hasNextPage = computed(() => props.cursor === undefined || Boolean(props.cursor))
 const emit = defineEmits<{ first: []; previous: []; more: []; pageSize: [value: number] }>()
 function changePageSize(event: Event) {
   emit('pageSize', Number((event.target as HTMLSelectElement).value))
@@ -48,7 +50,7 @@ function changePageSize(event: Event) {
         </button>
         <button
           class="pagination-button"
-          :disabled="loading || page >= totalPages || !cursor"
+          :disabled="loading || page >= totalPages || !hasNextPage"
           @click="$emit('more')"
         >
           {{ t('common.nextPage') }}
