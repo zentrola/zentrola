@@ -5,6 +5,92 @@ import { fixture } from './mock/fixture'
 import { signIn, modal, expectOnlyModalBodyScrolls } from './mock/helpers'
 
 test.describe('模型', () => {
+  test('模型搜索结果保留分页并按筛选结果计算总数', async ({ page }) => {
+    const state = await fixture(page)
+    for (let index = 1; index <= 43; index++) {
+      state.models.push({
+        ...state.models[0],
+        id: String(100 + index),
+        code: `paged-model-${index}`,
+        name: `分页模型 ${index}`,
+      })
+    }
+    await signIn(page)
+    await page.getByRole('link', { name: '模型', exact: true }).click()
+    const pagination = page.getByRole('navigation', { name: '列表分页' })
+    await page.getByRole('searchbox', { name: '模型名称' }).fill('分页模型')
+    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(pagination).toContainText('第 1 / 3 页')
+    await expect(pagination).toContainText('共 43 条')
+    await expect(page.locator('tbody tr')).toHaveCount(20)
+
+    const requestsAfterSearch = state.modelQueries.length
+    await pagination.getByRole('button', { name: '下一页' }).click()
+    await expect(pagination).toContainText('第 2 / 3 页')
+    await expect(page.locator('tbody tr')).toHaveCount(20)
+    await pagination.getByRole('button', { name: '下一页' }).click()
+    await expect(pagination).toContainText('第 3 / 3 页')
+    await expect(page.locator('tbody tr')).toHaveCount(3)
+    await expect(pagination.getByRole('button', { name: '下一页' })).toBeDisabled()
+    expect(state.modelQueries).toHaveLength(requestsAfterSearch)
+
+    await pagination.getByRole('button', { name: '上一页' }).click()
+    await expect(pagination).toContainText('第 2 / 3 页')
+    await pagination.getByRole('button', { name: '首页' }).click()
+    await expect(pagination).toContainText('第 1 / 3 页')
+    await pagination.getByRole('combobox', { name: '每页' }).selectOption('50')
+    await expect(pagination).toContainText('第 1 / 1 页')
+    await expect(page.locator('tbody tr')).toHaveCount(43)
+    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(pagination.getByRole('combobox', { name: '每页' })).toHaveValue('50')
+    await page.getByRole('searchbox', { name: '模型名称' }).clear()
+    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(pagination.getByRole('combobox', { name: '每页' })).toHaveValue('50')
+    await expect(pagination).toContainText('共 45 条')
+  })
+
+  test('只筛选模型厂商时保留分页并按匹配模型翻页', async ({ page }) => {
+    const state = await fixture(page)
+    for (let index = 1; index <= 20; index++) {
+      state.models.push({
+        ...state.models[0],
+        id: String(100 + index),
+        code: `deepseek-filter-${index}`,
+        name: `厂商测试模型 ${index}`,
+      })
+    }
+    let releaseModelSearch = () => {}
+    const modelSearchResponse = new Promise<void>((resolve) => {
+      releaseModelSearch = resolve
+    })
+    await page.route('**/api/v1/models?**', async (route) => {
+      if (new URL(route.request().url()).searchParams.get('limit') === '100') {
+        await modelSearchResponse
+      }
+      await route.fallback()
+    })
+    await signIn(page)
+    await page.getByRole('link', { name: '模型', exact: true }).click()
+    await page.getByRole('combobox', { name: '模型厂商' }).selectOption('81')
+    await expect(page.getByRole('searchbox', { name: '模型名称' })).toHaveValue('')
+    const pagination = page.getByRole('navigation', { name: '列表分页' })
+    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    try {
+      await expect(pagination).toBeVisible()
+      await expect(pagination.getByRole('combobox', { name: '每页' })).toBeDisabled()
+    } finally {
+      releaseModelSearch()
+    }
+    await expect(pagination).toContainText('共 21 条')
+    await expect(pagination).toContainText('第 1 / 2 页')
+    await expect(page.locator('tbody tr')).toHaveCount(20)
+    await expect(page.getByText('Claude Sonnet', { exact: true })).toHaveCount(0)
+    await pagination.getByRole('button', { name: '下一页' }).click()
+    await expect(pagination).toContainText('第 2 / 2 页')
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+    await expect(page.getByText('厂商测试模型 20', { exact: true })).toBeVisible()
+  })
+
   test('模型新增编辑、模态校验、冲突恢复和窄屏表单', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page)
