@@ -98,6 +98,23 @@ export type BaseConfigForm = {
   chunkOverlapTokens: string
 }
 
+// 模型默认维度可以高于知识库索引上限；只有支持自定义维度时才能降维使用。
+export function knowledgeModelCompatible(model: Model) {
+  const dimensions = model.embeddingDimensions
+  return (
+    model.modelType === 'EMBEDDING' &&
+    dimensions !== null &&
+    dimensions >= 1 &&
+    (dimensions <= maxVectorDimensions || model.supportsCustomDimensions)
+  )
+}
+
+export function defaultKnowledgeDimensions(model: Model) {
+  return knowledgeModelCompatible(model)
+    ? String(Math.min(model.embeddingDimensions!, maxVectorDimensions))
+    : ''
+}
+
 function integer(value: string) {
   return /^\d{1,6}$/.test(value.trim()) ? Number(value) : NaN
 }
@@ -142,7 +159,7 @@ export function configForm(base: KnowledgeBase | null, model?: Model): BaseConfi
       }
     : {
         embeddingModelId: model?.id ?? '',
-        embeddingDimensions: model?.embeddingDimensions ? String(model.embeddingDimensions) : '',
+        embeddingDimensions: model ? defaultKnowledgeDimensions(model) : '',
         chunkTargetTokens: String(defaultChunkConfig.target),
         chunkMaxTokens: String(defaultChunkConfig.max),
         chunkOverlapTokens: String(defaultChunkConfig.overlap),

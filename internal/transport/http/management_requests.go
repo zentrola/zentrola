@@ -17,8 +17,8 @@ type ModelRequest struct {
 	ModelType string `json:"modelType" enums:"CHAT,EMBEDDING,RERANK"`
 	// InputModalities 不传或为空数组时默认为 ["TEXT"]。
 	InputModalities []string `json:"inputModalities" enums:"TEXT,IMAGE,AUDIO,VIDEO"`
-	// 向量模型必须填写维度（1～4000）和单次输入上限；其他类型维度留空、不支持自定义维度。
-	EmbeddingDimensions      *int32 `json:"embeddingDimensions" minimum:"1" maximum:"4000"`
+	// 向量模型必须填写维度（1～2000）和单次输入上限；其他类型维度留空、不支持自定义维度。
+	EmbeddingDimensions      *int32 `json:"embeddingDimensions" minimum:"1" maximum:"2000"`
 	SupportsCustomDimensions bool   `json:"supportsCustomDimensions"`
 	MaxInputTokens           *int32 `json:"maxInputTokens" minimum:"1"`
 	Remark                   string `json:"remark"`

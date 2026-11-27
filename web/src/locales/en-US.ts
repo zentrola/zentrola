@@ -684,7 +684,8 @@ export default {
     RERANK: 'Rerank',
     spec: 'Specs',
     dimensions: 'Dimensions',
-    dimensionsHint: 'Default output vector dimensions from the official model details.',
+    dimensionsHint:
+      'Vector dimensions used by this platform, up to {max}. Models with larger defaults must accept the dimensions parameter.',
     customDimensions: 'Supports custom dimensions',
     customDimensionsHint: 'Select when the model accepts the dimensions parameter.',
     maxInputTokens: 'Max input tokens',
@@ -692,6 +693,7 @@ export default {
       'Maximum tokens per input. Required for embedding models; knowledge base chunks cannot exceed this value.',
     dimensionsTag: '{value} dimensions',
     customDimensionsTag: 'Custom dimensions',
+    knowledgeUnavailableTag: 'Unavailable for knowledge bases (limit {max})',
     dimensionsInvalid: 'Dimensions must be an integer from 1 to {max}.',
     maxInputTokensInvalid: 'Max input tokens must be a positive integer.',
     TEXT: 'Text',

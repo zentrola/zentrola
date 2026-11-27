@@ -20,7 +20,7 @@ import (
 // MaxEmbedInputs 是单次内部向量化的最大输入条数，由调用方（知识库 worker）负责分批。
 const MaxEmbedInputs = 32
 
-// maxEmbedResponseBytes 限制读取的上游响应大小：32 条 × 4000 维的 JSON 浮点数远小于该值。
+// maxEmbedResponseBytes 限制读取的上游响应大小：32 条 × 2000 维的 JSON 浮点数远小于该值。
 const maxEmbedResponseBytes = 64 << 20
 
 var (

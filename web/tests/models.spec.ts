@@ -281,11 +281,11 @@ test.describe('模型', () => {
     await dialog.getByLabel('模型类型', { exact: true }).selectOption('EMBEDDING')
     await expect(dialog.getByRole('group', { name: '输入类型' })).toHaveCount(0)
     // 空值由浏览器必填校验拦截，这里验证填写了但不合法的值。
-    await dialog.getByLabel('向量维度', { exact: true }).fill('4001')
+    await dialog.getByLabel('向量维度', { exact: true }).fill('2001')
     await dialog.getByLabel('最大输入长度', { exact: true }).fill('0')
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    await expect(page.locator('.toast').last()).toContainText('向量维度必须是 1 到 4000 的整数')
-    await dialog.getByLabel('向量维度', { exact: true }).fill('1024')
+    await expect(page.locator('.toast').last()).toContainText('向量维度必须是 1 到 2000 的整数')
+    await dialog.getByLabel('向量维度', { exact: true }).fill('2000')
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page.locator('.toast').last()).toContainText('最大输入长度必须是正整数')
     await dialog.getByLabel('最大输入长度', { exact: true }).fill('8192')
@@ -296,15 +296,15 @@ test.describe('模型', () => {
     expect(created).toMatchObject({
       modelType: 'EMBEDDING',
       inputModalities: ['TEXT'],
-      embeddingDimensions: 1024,
+      embeddingDimensions: 2000,
       supportsCustomDimensions: true,
       maxInputTokens: 8192,
     })
     const row = page.getByRole('row').filter({ hasText: 'text-embedding-v4' })
     await expect(row.getByText('向量', { exact: true })).toBeVisible()
-    await expect(row.locator('.modality-tag')).toHaveText(['1024 维', '可自定义维度'])
+    await expect(row.locator('.modality-tag')).toHaveText(['2000 维', '可自定义维度'])
     await row.getByRole('button', { name: '编辑', exact: true }).click()
-    await expect(dialog.getByLabel('向量维度', { exact: true })).toHaveValue('1024')
+    await expect(dialog.getByLabel('向量维度', { exact: true })).toHaveValue('2000')
     await dialog.getByLabel('模型类型', { exact: true }).selectOption('RERANK')
     await expect(dialog.getByLabel('向量维度', { exact: true })).toHaveCount(0)
     // 最大输入长度对所有类型可见，切换类型后保留已填写的值，可以清空。

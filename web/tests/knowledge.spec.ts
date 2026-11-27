@@ -21,6 +21,59 @@ const embeddingModel = {
 }
 
 test.describe('知识库', () => {
+  test('高维模型仅在支持自定义维度时可选，默认使用知识库上限', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push(
+      {
+        ...embeddingModel,
+        id: '92',
+        code: 'text-embedding-3-large',
+        name: 'Text embedding 3 large',
+        embeddingDimensions: 3072,
+      },
+      {
+        ...embeddingModel,
+        id: '93',
+        code: 'fixed-embedding-3072',
+        name: '固定 3072 维',
+        embeddingDimensions: 3072,
+        supportsCustomDimensions: false,
+      },
+    )
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '模型', exact: true }).click()
+    await expect(page.getByRole('row').filter({ hasText: '固定 3072 维' })).toContainText(
+      '知识库不可用（上限 2000 维）',
+    )
+    await page
+      .getByRole('row')
+      .filter({ hasText: 'Text embedding 3 large' })
+      .getByRole('button', {
+        name: '编辑',
+      })
+      .click()
+    await expect(modal(page)).toContainText('本平台使用的向量维度，最多 2000 维')
+    await modal(page).getByRole('button', { name: '取消' }).click()
+
+    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    await page.getByRole('button', { name: '新建知识库' }).click()
+    const dialog = modal(page)
+    await expect(dialog.getByLabel('向量模型').locator('option[value="93"]')).toHaveCount(0)
+    await dialog.getByLabel('向量模型').selectOption('92')
+    await expect(dialog.getByLabel('向量维度')).toHaveValue('2000')
+    await dialog.getByLabel('知识库名称').fill('高维模型知识库')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(
+      state.knowledge.requests.find(
+        (request) => request.method === 'POST' && request.path === '/knowledge-bases',
+      )?.body,
+    ).toMatchObject({
+      embeddingModelId: '92',
+      embeddingDimensions: 2000,
+    })
+  })
+
   test('新建知识库、修改向量配置并确认重新处理', async ({ page }) => {
     const state = await fixture(page)
     state.models.push(embeddingModel)

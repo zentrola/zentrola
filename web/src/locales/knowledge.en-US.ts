@@ -26,9 +26,10 @@ export default {
     description: 'Description',
     model: 'Embedding model',
     modelPlaceholder: 'Select an embedding model',
-    modelHint: 'Only active embedding models served by exactly one provider can be used',
+    modelHint:
+      'Only active embedding models within the knowledge base dimension limit and served by exactly one provider can be used',
     noModels:
-      'No embedding model is available. Add an embedding model on the Models page and map it to a provider first.',
+      'No embedding model is available for knowledge bases. Check its dimensions, custom dimension support, and provider mapping.',
     dimensions: 'Dimensions',
     dimensionsFixed: 'This model does not support custom dimensions; its default is used',
     dimensionsHint: '1 to {max}. Fewer dimensions save storage and may slightly reduce accuracy',

@@ -14,7 +14,7 @@ func TestModelSpecValid(t *testing.T) {
 		{"chat with input limit", ModelSpec{Type: ModelTypeChat, MaxInputTokens: int32Ptr(128000)}, true},
 		{"rerank", ModelSpec{Type: ModelTypeRerank}, true},
 		{"embedding", ModelSpec{Type: ModelTypeEmbedding, EmbeddingDimensions: int32Ptr(1024), SupportsCustomDimensions: true, MaxInputTokens: int32Ptr(8192)}, true},
-		{"embedding max dimensions", ModelSpec{Type: ModelTypeEmbedding, EmbeddingDimensions: int32Ptr(4000), MaxInputTokens: int32Ptr(1)}, true},
+		{"embedding max dimensions", ModelSpec{Type: ModelTypeEmbedding, EmbeddingDimensions: int32Ptr(2000), MaxInputTokens: int32Ptr(1)}, true},
 		{"unknown type", ModelSpec{Type: "IMAGE"}, false},
 		{"empty type", ModelSpec{}, false},
 		{"chat with dimensions", ModelSpec{Type: ModelTypeChat, EmbeddingDimensions: int32Ptr(1024)}, false},
@@ -23,7 +23,7 @@ func TestModelSpecValid(t *testing.T) {
 		{"embedding without dimensions", ModelSpec{Type: ModelTypeEmbedding, MaxInputTokens: int32Ptr(8192)}, false},
 		{"embedding without input limit", ModelSpec{Type: ModelTypeEmbedding, EmbeddingDimensions: int32Ptr(1024)}, false},
 		{"embedding zero dimensions", ModelSpec{Type: ModelTypeEmbedding, EmbeddingDimensions: int32Ptr(0), MaxInputTokens: int32Ptr(8192)}, false},
-		{"embedding too many dimensions", ModelSpec{Type: ModelTypeEmbedding, EmbeddingDimensions: int32Ptr(4001), MaxInputTokens: int32Ptr(8192)}, false},
+		{"embedding too many dimensions", ModelSpec{Type: ModelTypeEmbedding, EmbeddingDimensions: int32Ptr(2001), MaxInputTokens: int32Ptr(8192)}, false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -44,6 +44,7 @@ func TestGuessModelSpec(t *testing.T) {
 		{"gpt-5.1", true, ModelTypeChat, 0},
 		{"claude-sonnet-4-5", true, ModelTypeChat, 0},
 		{"text-embedding-3-small", true, ModelTypeEmbedding, 1536},
+		{"text-embedding-3-large", true, ModelTypeEmbedding, 2000},
 		{"TEXT-EMBEDDING-V4", true, ModelTypeEmbedding, 1024},
 		{"BAAI/bge-m3", true, ModelTypeEmbedding, 1024},
 		{"gte-rerank-v2", true, ModelTypeRerank, 0},

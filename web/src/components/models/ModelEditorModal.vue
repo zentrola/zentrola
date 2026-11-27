@@ -113,7 +113,9 @@ const emit = defineEmits<{ close: []; submit: [] }>()
               required
               :disabled="busy"
             />
-            <small class="model-field-hint">{{ t('models.dimensionsHint') }}</small>
+            <small class="model-field-hint">{{
+              t('models.dimensionsHint', { max: maxEmbeddingDimensions })
+            }}</small>
           </div>
         </div>
         <div class="model-form-row">

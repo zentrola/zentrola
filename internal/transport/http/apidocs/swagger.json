@@ -13568,9 +13568,9 @@
                     "type": "string"
                 },
                 "embeddingDimensions": {
-                    "description": "向量模型必须填写维度（1～4000）和单次输入上限；其他类型维度留空、不支持自定义维度。",
+                    "description": "向量模型必须填写维度（1～2000）和单次输入上限；其他类型维度留空、不支持自定义维度。",
                     "type": "integer",
-                    "maximum": 4000,
+                    "maximum": 2000,
                     "minimum": 1
                 },
                 "inputModalities": {
