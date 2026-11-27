@@ -44,10 +44,16 @@ func (q *Queries) CountKnowledgeArticles(ctx context.Context, arg CountKnowledge
 const countKnowledgeBases = `-- name: CountKnowledgeBases :one
 SELECT count(*)::bigint FROM knowledge_base
 WHERE NOT is_deleted AND ($1::text = '' OR status = $1::text)
+  AND ($2::text = '' OR name ILIKE $2::text ESCAPE '\')
 `
 
-func (q *Queries) CountKnowledgeBases(ctx context.Context, status string) (int64, error) {
-	row := q.db.QueryRow(ctx, countKnowledgeBases, status)
+type CountKnowledgeBasesParams struct {
+	Status      string
+	NamePattern string
+}
+
+func (q *Queries) CountKnowledgeBases(ctx context.Context, arg CountKnowledgeBasesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countKnowledgeBases, arg.Status, arg.NamePattern)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -610,15 +616,17 @@ FROM knowledge_base kb
 JOIN model m ON m.id=kb.embedding_model_id
 WHERE NOT kb.is_deleted
   AND ($1::text = '' OR kb.status = $1::text)
-  AND (kb.id < $2 OR $2 = 0)
+  AND ($2::text = '' OR kb.name ILIKE $2::text ESCAPE '\')
+  AND (kb.id < $3 OR $3 = 0)
 ORDER BY kb.id DESC
-LIMIT $3
+LIMIT $4
 `
 
 type KnowledgeBasesParams struct {
-	Status    string
-	AfterID   int64
-	PageLimit int32
+	Status      string
+	NamePattern string
+	AfterID     int64
+	PageLimit   int32
 }
 
 type KnowledgeBasesRow struct {
@@ -646,7 +654,12 @@ type KnowledgeBasesRow struct {
 }
 
 func (q *Queries) KnowledgeBases(ctx context.Context, arg KnowledgeBasesParams) ([]KnowledgeBasesRow, error) {
-	rows, err := q.db.Query(ctx, knowledgeBases, arg.Status, arg.AfterID, arg.PageLimit)
+	rows, err := q.db.Query(ctx, knowledgeBases,
+		arg.Status,
+		arg.NamePattern,
+		arg.AfterID,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

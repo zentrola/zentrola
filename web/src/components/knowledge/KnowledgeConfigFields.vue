@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { t } from '../../i18n'
+import type { KnowledgeBase } from '../../knowledge'
 import {
   defaultKnowledgeDimensions,
   maxChunkTokens,
@@ -13,6 +14,7 @@ import type { Model } from '../../types'
 // 向量模型、维度与切块参数；创建知识库与修改向量配置共用。form 由父组件持有。
 const props = defineProps<{
   form: BaseConfigForm
+  current?: KnowledgeBase | null
   models: Model[]
   busy: boolean
   modelsLoading: boolean
@@ -20,6 +22,12 @@ const props = defineProps<{
 const selectedModel = computed(() =>
   props.models.find((model) => model.id === props.form.embeddingModelId),
 )
+const unavailableModel = computed(() => {
+  const current = props.current
+  return current && !props.models.some((model) => model.id === current.embeddingModelId)
+    ? current
+    : null
+})
 function chooseModel() {
   const model = selectedModel.value
   props.form.embeddingDimensions = model ? defaultKnowledgeDimensions(model) : ''
@@ -43,6 +51,9 @@ function chooseModel() {
         </option>
         <option v-for="model in models" :key="model.id" :value="model.id">
           {{ model.name }} ({{ model.code }})
+        </option>
+        <option v-if="unavailableModel" :value="unavailableModel.embeddingModelId" disabled>
+          {{ unavailableModel.embeddingModelName }} ({{ unavailableModel.embeddingModelCode }})
         </option>
       </select>
       <small class="kb-hint">{{

@@ -26,18 +26,21 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 	k := s.Knowledge
 	// @Summary 知识库列表
 	// @Tags 知识库
-	// @Description 按 ID 倒序分页，含文章数、文件数、切块数，以及待处理与失败的数量（用于展示重新处理进度）。
+	// @Description 按 ID 倒序分页，含文章数、文件数、切块数，以及待处理与失败的数量。状态与名称筛选同时作用于列表和总数。
 	// @Produce json
 	// @Security AdminBearer
 	// @Param status query string false "状态" Enums(READY,REINDEXING,DISABLED)
+	// @Param keyword query string false "按知识库名称包含匹配，不区分大小写，最多 512 字节"
 	// @Param after query string false "上一页最后一条的 ID"
 	// @Param limit query int false "每页条数，1～100，默认 50"
 	// @Success 200 {object} response{data=PageResponse[kb.KnowledgeBase]}
 	// @Failure 400,401,503 {object} response
 	// @Router /api/v1/knowledge-bases [get]
 	r.Get("/knowledge-bases", listEndpoint(func(req *http.Request, page mgmt.Page) (mgmt.PageData[kb.KnowledgeBase], error) {
-		return knowledgePageData(k.KnowledgeBases(req.Context(), adminFrom(req), knowledgePage(page), strings.TrimSpace(req.URL.Query().Get("status"))))
-	}, func(value kb.KnowledgeBase) int64 { return value.ID }, "status"))
+		query := req.URL.Query()
+		filter := kb.BaseFilter{Status: strings.TrimSpace(query.Get("status")), Keyword: query.Get("keyword")}
+		return knowledgePageData(k.KnowledgeBases(req.Context(), adminFrom(req), knowledgePage(page), filter))
+	}, func(value kb.KnowledgeBase) int64 { return value.ID }, "status", "keyword"))
 	// @Summary 创建知识库
 	// @Tags 知识库
 	// @Description 向量模型必须是已启用、只由一个服务商提供的向量模型；维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50。
@@ -123,17 +126,17 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 	})
 	// @Summary 修改向量配置并重新处理
 	// @Tags 知识库
-	// @Description 修改向量模型、维度或切块参数：同一事务删除该库全部切块，文章和文件全部重新排队，知识库进入 REINDEXING；处理期间照常检索，但结果不完整。配置没有变化时不做任何事。停用的知识库不能修改。
+	// @Description 修改向量模型、维度或切块参数时，删除该库全部切块并重新排队。知识库进入 REINDEXING，处理期间可检索，但结果不完整。可用 info 在同一事务中更新名称与说明。停用的知识库不能修改向量配置。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
 	// @Param id path string true "知识库 ID"
-	// @Param body body KnowledgeVectorConfigRequest true "新配置"
+	// @Param body body KnowledgeReconfigureRequest true "新配置和可选基本信息"
 	// @Success 200 {object} response{data=kb.KnowledgeBase}
 	// @Failure 400,401,404,409,503 {object} response
 	// @Router /api/v1/knowledge-bases/{id}/reconfigure [post]
 	r.Post("/knowledge-bases/{id}/reconfigure", func(w http.ResponseWriter, req *http.Request) {
-		input, ok := decodeRequest[KnowledgeVectorConfigRequest](w, req)
+		input, ok := decodeRequest[KnowledgeReconfigureRequest](w, req)
 		if !ok {
 			return
 		}
@@ -142,7 +145,11 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 			securityError(w, req, err)
 			return
 		}
-		data, err := k.Reconfigure(req.Context(), adminFrom(req), id, input.config(), requestMeta(req))
+		var info *kb.BaseInfo
+		if input.Info != nil {
+			info = &kb.BaseInfo{Name: input.Info.Name, Description: input.Info.Description}
+		}
+		data, err := k.ReconfigureWithInfo(req.Context(), adminFrom(req), id, input.config(), info, requestMeta(req))
 		adminResult(w, req, http.StatusOK, data, err)
 	})
 	// @Summary 启用或停用知识库
@@ -256,6 +263,17 @@ func (r KnowledgeVectorConfigRequest) config() kb.VectorConfig {
 	}
 }
 
+type KnowledgeReconfigureRequest struct {
+	KnowledgeVectorConfigRequest
+	Info *KnowledgeBaseInfoRequest `json:"info,omitempty"`
+}
+
+func (r *KnowledgeReconfigureRequest) Normalize() {
+	if r.Info != nil {
+		r.Info.Normalize()
+	}
+}
+
 var knowledgeErrorMappings = []applicationErrorMapping{
 	{kb.ErrConflict, http.StatusConflict, "CONFLICT", "The request conflicts with the current state."},
 	{kb.ErrNameExists, http.StatusConflict, "KNOWLEDGE_BASE_NAME_EXISTS", "A knowledge base with this name already exists."},
@@ -270,3 +288,4 @@ var knowledgeMappings = append(append(append([]applicationErrorMapping(nil), man
 var _ requestPayload = (*KnowledgeBaseRequest)(nil)
 var _ requestPayload = (*KnowledgeBaseInfoRequest)(nil)
 var _ requestPayload = (*KnowledgeVectorConfigRequest)(nil)
+var _ requestPayload = (*KnowledgeReconfigureRequest)(nil)

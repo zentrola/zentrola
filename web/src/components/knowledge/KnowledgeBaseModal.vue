@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import type { KnowledgeBase } from '../../knowledge'
+import type { KnowledgeBase, ReindexEstimate } from '../../knowledge'
 import type { BaseConfigForm } from '../../knowledgeRules'
 import type { Model } from '../../types'
 import Modal from '../Modal.vue'
 import KnowledgeConfigFields from './KnowledgeConfigFields.vue'
+import KnowledgeReindexImpact from './KnowledgeReindexImpact.vue'
 
-// 新建知识库（名称、说明与向量配置）或修改名称与说明；表单由父组件持有。
+// 新建和编辑共用输入项；编辑引起重新处理时先展示影响。
 defineProps<{
   editTarget: KnowledgeBase | null
   info: { name: string; description: string }
@@ -14,8 +15,9 @@ defineProps<{
   models: Model[]
   modelsLoading: boolean
   busy: boolean
+  estimate?: ReindexEstimate
 }>()
-const emit = defineEmits<{ close: []; submit: [] }>()
+const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
 </script>
 <template>
   <Modal
@@ -24,7 +26,7 @@ const emit = defineEmits<{ close: []; submit: [] }>()
     medium
     @close="emit('close')"
   >
-    <form id="kb-base-form" class="kb-form" @submit.prevent="emit('submit')">
+    <form v-if="!estimate" id="kb-base-form" class="kb-form" @submit.prevent="emit('submit')">
       <div class="kb-form-row">
         <label class="kb-form-label required-label" for="kb-name-input">{{
           t('knowledge.base.name')
@@ -47,21 +49,34 @@ const emit = defineEmits<{ close: []; submit: [] }>()
         </div>
       </div>
       <KnowledgeConfigFields
-        v-if="!editTarget"
         :form="config"
+        :current="editTarget"
         :models="models"
         :models-loading="modelsLoading"
-        :busy="busy"
+        :busy="busy || editTarget?.status === 'DISABLED'"
       />
-      <p v-else class="kb-hint kb-form-note">{{ t('knowledge.base.editHint') }}</p>
+      <p v-if="editTarget?.status === 'DISABLED'" class="kb-hint kb-form-note">
+        {{ t('knowledge.base.editDisabledHint') }}
+      </p>
     </form>
+    <KnowledgeReindexImpact v-else :estimate="estimate" />
     <template #footer>
-      <button type="button" class="button" :disabled="busy" @click="emit('close')">
-        {{ t('common.cancel') }}
-      </button>
-      <button type="submit" form="kb-base-form" class="button primary" :disabled="busy">
-        {{ t(busy ? 'common.working' : 'common.save') }}
-      </button>
+      <template v-if="estimate">
+        <button type="button" class="button" :disabled="busy" @click="emit('back')">
+          {{ t('knowledge.config.back') }}
+        </button>
+        <button type="button" class="button primary" :disabled="busy" @click="emit('confirm')">
+          {{ t(busy ? 'common.working' : 'knowledge.config.confirm') }}
+        </button>
+      </template>
+      <template v-else>
+        <button type="button" class="button" :disabled="busy" @click="emit('close')">
+          {{ t('common.cancel') }}
+        </button>
+        <button type="submit" form="kb-base-form" class="button primary" :disabled="busy">
+          {{ t(busy ? 'common.working' : 'common.save') }}
+        </button>
+      </template>
     </template>
   </Modal>
 </template>

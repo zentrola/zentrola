@@ -4374,7 +4374,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "按 ID 倒序分页，含文章数、文件数、切块数，以及待处理与失败的数量（用于展示重新处理进度）。",
+                "description": "按 ID 倒序分页，含文章数、文件数、切块数，以及待处理与失败的数量。状态与名称筛选同时作用于列表和总数。",
                 "produces": [
                     "application/json"
                 ],
@@ -4392,6 +4392,12 @@
                         "type": "string",
                         "description": "状态",
                         "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "按知识库名称包含匹配，不区分大小写，最多 512 字节",
+                        "name": "keyword",
                         "in": "query"
                     },
                     {
@@ -5308,7 +5314,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "修改向量模型、维度或切块参数：同一事务删除该库全部切块，文章和文件全部重新排队，知识库进入 REINDEXING；处理期间照常检索，但结果不完整。配置没有变化时不做任何事。停用的知识库不能修改。",
+                "description": "修改向量模型、维度或切块参数时，删除该库全部切块并重新排队。知识库进入 REINDEXING，处理期间可检索，但结果不完整。可用 info 在同一事务中更新名称与说明。停用的知识库不能修改向量配置。",
                 "consumes": [
                     "application/json"
                 ],
@@ -5328,12 +5334,12 @@
                         "required": true
                     },
                     {
-                        "description": "新配置",
+                        "description": "新配置和可选基本信息",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/http.KnowledgeVectorConfigRequest"
+                            "$ref": "#/definitions/http.KnowledgeReconfigureRequest"
                         }
                     }
                 ],
@@ -13385,6 +13391,44 @@
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "http.KnowledgeReconfigureRequest": {
+            "type": "object",
+            "required": [
+                "chunkMaxTokens",
+                "chunkOverlapTokens",
+                "chunkTargetTokens",
+                "embeddingDimensions",
+                "embeddingModelId"
+            ],
+            "properties": {
+                "chunkMaxTokens": {
+                    "type": "integer",
+                    "maximum": 8000,
+                    "minimum": 50
+                },
+                "chunkOverlapTokens": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "chunkTargetTokens": {
+                    "type": "integer",
+                    "maximum": 8000,
+                    "minimum": 50
+                },
+                "embeddingDimensions": {
+                    "type": "integer",
+                    "maximum": 2000,
+                    "minimum": 1
+                },
+                "embeddingModelId": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "info": {
+                    "$ref": "#/definitions/http.KnowledgeBaseInfoRequest"
                 }
             }
         },

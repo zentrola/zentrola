@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { count } from '../../composables'
 import { t } from '../../i18n'
 import type { KnowledgeBase, ReindexEstimate } from '../../knowledge'
 import type { BaseConfigForm } from '../../knowledgeRules'
 import type { Model } from '../../types'
 import Modal from '../Modal.vue'
 import KnowledgeConfigFields from './KnowledgeConfigFields.vue'
+import KnowledgeReindexImpact from './KnowledgeReindexImpact.vue'
 
 // 修改向量模型、维度或切块参数：先预估影响，确认后才重新处理。estimate 不为空时展示确认步骤。
 defineProps<{
@@ -29,31 +29,13 @@ const emit = defineEmits<{ close: []; estimate: []; confirm: []; back: [] }>()
       <p class="kb-hint kb-form-note">{{ t('knowledge.config.hint') }}</p>
       <KnowledgeConfigFields
         :form="config"
+        :current="base"
         :models="models"
         :models-loading="modelsLoading"
         :busy="busy"
       />
     </form>
-    <div v-else class="kb-estimate" role="status">
-      <p v-if="!estimate.embeddingChanged">{{ t('knowledge.config.unchanged') }}</p>
-      <template v-else>
-        <p class="alert">
-          {{
-            t('knowledge.config.consequence', {
-              chunks: count(estimate.chunkCount),
-              articles: count(estimate.articleCount),
-              files: count(estimate.fileCount),
-              tokens: count(estimate.estimatedTokens),
-            })
-          }}
-        </p>
-        <p class="kb-hint">
-          {{
-            t(estimate.chunkingChanged ? 'knowledge.config.rechunk' : 'knowledge.config.reembed')
-          }}
-        </p>
-      </template>
-    </div>
+    <KnowledgeReindexImpact v-else :estimate="estimate" />
     <template #footer>
       <template v-if="!estimate">
         <button type="button" class="button" :disabled="busy" @click="emit('close')">

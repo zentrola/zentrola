@@ -93,14 +93,14 @@ func (f *fakeStore) view(r KnowledgeBaseRecord) KnowledgeBase {
 	}
 }
 
-func (f *fakeStore) KnowledgeBases(context.Context, Page, string) ([]KnowledgeBase, error) {
+func (f *fakeStore) KnowledgeBases(context.Context, Page, BaseFilter) ([]KnowledgeBase, error) {
 	result := make([]KnowledgeBase, 0)
 	for _, r := range f.bases {
 		result = append(result, f.view(*r))
 	}
 	return result, nil
 }
-func (f *fakeStore) CountKnowledgeBases(context.Context, string) (int64, error) {
+func (f *fakeStore) CountKnowledgeBases(context.Context, BaseFilter) (int64, error) {
 	return int64(len(f.bases)), nil
 }
 func (f *fakeStore) KnowledgeBase(_ context.Context, id int64) (KnowledgeBase, error) {
@@ -439,10 +439,12 @@ func TestDeleteKnowledgeBaseDropsIndexesAndFiles(t *testing.T) {
 	}
 }
 
-func TestListRejectsInvalidStatusFilter(t *testing.T) {
-	store := newFakeStore()
-	service := newTestService(store, &fakeIndexes{})
-	if _, err := service.KnowledgeBases(context.Background(), actor, Page{Limit: 10}, "UNKNOWN"); !errors.Is(err, appsec.ErrInvalidArgument) || store.reads != 0 {
-		t.Fatalf("invalid status filter error = %v reads=%d", err, store.reads)
+func TestListRejectsInvalidBaseFilter(t *testing.T) {
+	for _, filter := range []BaseFilter{{Status: "UNKNOWN"}, {Keyword: strings.Repeat("x", 513)}, {Keyword: "a\x00b"}} {
+		store := newFakeStore()
+		service := newTestService(store, &fakeIndexes{})
+		if _, err := service.KnowledgeBases(context.Background(), actor, Page{Limit: 10}, filter); !errors.Is(err, appsec.ErrInvalidArgument) || store.reads != 0 {
+			t.Fatalf("invalid filter error = %v reads=%d", err, store.reads)
+		}
 	}
 }

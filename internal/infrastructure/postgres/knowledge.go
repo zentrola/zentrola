@@ -159,8 +159,10 @@ func knowledgeBaseView(id int64, status, name, description string, modelID int64
 	return view
 }
 
-func (s *knowledgeSession) KnowledgeBases(ctx context.Context, page kb.Page, status string) ([]kb.KnowledgeBase, error) {
-	rows, err := s.q.KnowledgeBases(ctx, dbgen.KnowledgeBasesParams{Status: status, AfterID: page.After, PageLimit: page.Limit})
+func (s *knowledgeSession) KnowledgeBases(ctx context.Context, page kb.Page, filter kb.BaseFilter) ([]kb.KnowledgeBase, error) {
+	rows, err := s.q.KnowledgeBases(ctx, dbgen.KnowledgeBasesParams{
+		Status: filter.Status, NamePattern: likeContainsPattern(filter.Keyword), AfterID: page.After, PageLimit: page.Limit,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -174,8 +176,10 @@ func (s *knowledgeSession) KnowledgeBases(ctx context.Context, page kb.Page, sta
 	return result, nil
 }
 
-func (s *knowledgeSession) CountKnowledgeBases(ctx context.Context, status string) (int64, error) {
-	return s.q.CountKnowledgeBases(ctx, status)
+func (s *knowledgeSession) CountKnowledgeBases(ctx context.Context, filter kb.BaseFilter) (int64, error) {
+	return s.q.CountKnowledgeBases(ctx, dbgen.CountKnowledgeBasesParams{
+		Status: filter.Status, NamePattern: likeContainsPattern(filter.Keyword),
+	})
 }
 
 func (s *knowledgeSession) KnowledgeBase(ctx context.Context, id int64) (kb.KnowledgeBase, error) {

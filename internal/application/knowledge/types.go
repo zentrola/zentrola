@@ -70,6 +70,16 @@ type PageData[T any] struct {
 	Total int64
 }
 
+type BaseFilter struct {
+	Status  string
+	Keyword string
+}
+
+type BaseInfo struct {
+	Name        string
+	Description string
+}
+
 type KnowledgeBase struct {
 	ID                  int64      `json:"id,string"`
 	Status              string     `json:"status"`
@@ -173,8 +183,8 @@ const (
 )
 
 type Reader interface {
-	KnowledgeBases(context.Context, Page, string) ([]KnowledgeBase, error)
-	CountKnowledgeBases(context.Context, string) (int64, error)
+	KnowledgeBases(context.Context, Page, BaseFilter) ([]KnowledgeBase, error)
+	CountKnowledgeBases(context.Context, BaseFilter) (int64, error)
 	KnowledgeBase(context.Context, int64) (KnowledgeBase, error)
 	EmbeddingModel(context.Context, int64) (EmbeddingModel, error)
 	ReindexEstimate(context.Context, int64) (ReindexEstimate, error)

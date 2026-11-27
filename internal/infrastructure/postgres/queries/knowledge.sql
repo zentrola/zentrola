@@ -14,13 +14,15 @@ FROM knowledge_base kb
 JOIN model m ON m.id=kb.embedding_model_id
 WHERE NOT kb.is_deleted
   AND (sqlc.arg(status)::text = '' OR kb.status = sqlc.arg(status)::text)
+  AND (sqlc.arg(name_pattern)::text = '' OR kb.name ILIKE sqlc.arg(name_pattern)::text ESCAPE '\')
   AND (kb.id < sqlc.arg(after_id) OR sqlc.arg(after_id) = 0)
 ORDER BY kb.id DESC
 LIMIT sqlc.arg(page_limit);
 
 -- name: CountKnowledgeBases :one
 SELECT count(*)::bigint FROM knowledge_base
-WHERE NOT is_deleted AND (sqlc.arg(status)::text = '' OR status = sqlc.arg(status)::text);
+WHERE NOT is_deleted AND (sqlc.arg(status)::text = '' OR status = sqlc.arg(status)::text)
+  AND (sqlc.arg(name_pattern)::text = '' OR name ILIKE sqlc.arg(name_pattern)::text ESCAPE '\');
 
 -- name: KnowledgeBase :one
 SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code AS embedding_model_code,

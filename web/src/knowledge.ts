@@ -190,8 +190,8 @@ export const knowledgeApi = {
     api<KnowledgeBase>(base(id), 'PATCH', body),
   estimate: (id: string, body: VectorConfig) =>
     api<ReindexEstimate>(`${base(id)}/reindex-estimate`, 'POST', body),
-  reconfigure: (id: string, body: VectorConfig) =>
-    api<KnowledgeBase>(`${base(id)}/reconfigure`, 'POST', body),
+  reconfigure: (id: string, config: VectorConfig, info?: { name: string; description: string }) =>
+    api<KnowledgeBase>(`${base(id)}/reconfigure`, 'POST', { ...config, info }),
   setBaseStatus: (id: string, enabled: boolean) =>
     api<KnowledgeBase>(`${base(id)}/status`, 'POST', { status: enabled ? 'ACTIVE' : 'DISABLED' }),
   deleteBase: (id: string) => api<void>(base(id), 'DELETE'),
