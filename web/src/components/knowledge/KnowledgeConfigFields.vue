@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { t } from '../../i18n'
 import {
+  defaultKnowledgeDimensions,
   maxChunkTokens,
   maxVectorDimensions,
   minChunkTokens,
@@ -21,7 +22,7 @@ const selectedModel = computed(() =>
 )
 function chooseModel() {
   const model = selectedModel.value
-  if (model?.embeddingDimensions) props.form.embeddingDimensions = String(model.embeddingDimensions)
+  props.form.embeddingDimensions = model ? defaultKnowledgeDimensions(model) : ''
 }
 </script>
 <template>
@@ -59,7 +60,7 @@ function chooseModel() {
         v-model="form.embeddingDimensions"
         inputmode="numeric"
         required
-        :placeholder="`1-${selectedModel?.embeddingDimensions ?? maxVectorDimensions}`"
+        :placeholder="`1-${Math.min(maxVectorDimensions, selectedModel?.embeddingDimensions ?? maxVectorDimensions)}`"
         :disabled="busy || (selectedModel ? !selectedModel.supportsCustomDimensions : false)"
       />
       <small class="kb-hint">{{

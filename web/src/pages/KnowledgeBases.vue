@@ -7,6 +7,7 @@ import { t } from '../i18n'
 import { knowledgeApi, type KnowledgeBase, type ReindexEstimate } from '../knowledge'
 import {
   configForm,
+  knowledgeModelCompatible,
   vectorConfigError,
   vectorConfigPayload,
   type BaseConfigForm,
@@ -49,7 +50,7 @@ async function loadModels() {
   try {
     const list = await all<Model>('/models?status=ACTIVE')
     models.value = list.filter(
-      (model) => model.modelType === 'EMBEDDING' && model.status === 'ACTIVE',
+      (model) => model.status === 'ACTIVE' && knowledgeModelCompatible(model),
     )
   } catch (e) {
     showErrorToast(errorText(e))

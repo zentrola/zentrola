@@ -1,12 +1,13 @@
 import { validText } from './composables'
 import { t } from './i18n'
+import { knowledgeModelCompatible, maxVectorDimensions } from './knowledgeRules'
 import type { Model, ModelProviderMapping, Modality, ModelType } from './types'
 
 // 模型编辑表单与服务商优先级的校验和展示规则，均为无副作用的纯函数。
 export const modalities: Modality[] = ['TEXT', 'IMAGE', 'AUDIO', 'VIDEO']
 export const modelTypes: ModelType[] = ['CHAT', 'EMBEDDING', 'RERANK']
-// 与后端校验一致：向量维度 1～4000。
-export const maxEmbeddingDimensions = 4000
+// 与知识库索引和后端校验一致：向量维度 1～2000。
+export const maxEmbeddingDimensions = maxVectorDimensions
 
 export type ModelForm = {
   name: string
@@ -86,6 +87,8 @@ export function modelSpecTags(model: Model) {
   if (model.modelType === 'EMBEDDING') {
     const tags = [t('models.dimensionsTag', { value: model.embeddingDimensions ?? '-' })]
     if (model.supportsCustomDimensions) tags.push(t('models.customDimensionsTag'))
+    if (!knowledgeModelCompatible(model))
+      tags.push(t('models.knowledgeUnavailableTag', { max: maxVectorDimensions }))
     return tags
   }
   if (model.modelType === 'CHAT') return model.inputModalities.map((value) => t(`models.${value}`))

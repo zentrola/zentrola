@@ -153,7 +153,7 @@ func TestEmbedRejectsInvalidRequestBeforeResolving(t *testing.T) {
 		"blank input":       {ModelID: 7, Inputs: []string{" \n"}, Dimensions: 8, KnowledgeBaseID: 1},
 		"too many inputs":   {ModelID: 7, Inputs: tooMany, Dimensions: 8, KnowledgeBaseID: 1},
 		"zero dimensions":   {ModelID: 7, Inputs: []string{"x"}, KnowledgeBaseID: 1},
-		"too many dims":     {ModelID: 7, Inputs: []string{"x"}, Dimensions: 4001, KnowledgeBaseID: 1},
+		"too many dims":     {ModelID: 7, Inputs: []string{"x"}, Dimensions: 2001, KnowledgeBaseID: 1},
 	} {
 		if _, err := service.Embed(context.Background(), request); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: error = %v", name, err)

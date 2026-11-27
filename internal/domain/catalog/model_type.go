@@ -9,8 +9,8 @@ const (
 	ModelTypeRerank    = "RERANK"
 )
 
-// 向量维度上限与数据库约束一致；知识库还会进一步限制为 pgvector HNSW 支持的 2000 维。
-const MaxEmbeddingDimensions = 4000
+// 向量维度上限与知识库的 pgvector HNSW 索引上限一致。
+const MaxEmbeddingDimensions = 2000
 
 func ValidModelType(value string) bool {
 	switch value {
@@ -45,10 +45,10 @@ func (s ModelSpec) Valid() bool {
 		s.MaxInputTokens != nil
 }
 
-// knownEmbeddingSpecs 收录常见向量模型的官方规格，供模型同步创建新模型时填写默认值。
+// knownEmbeddingSpecs 收录常见向量模型的可用规格；默认输出超过索引上限的模型按可配置维度登记。
 var knownEmbeddingSpecs = map[string]ModelSpec{
 	"text-embedding-3-small": embeddingSpec(1536, true, 8191),
-	"text-embedding-3-large": embeddingSpec(3072, true, 8191),
+	"text-embedding-3-large": embeddingSpec(2000, true, 8191),
 	"text-embedding-ada-002": embeddingSpec(1536, false, 8191),
 	"text-embedding-v3":      embeddingSpec(1024, true, 8192),
 	"text-embedding-v4":      embeddingSpec(1024, true, 8192),

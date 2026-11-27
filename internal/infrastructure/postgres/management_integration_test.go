@@ -769,7 +769,7 @@ func TestStage3Integration(t *testing.T) {
 			{"modelType": "IMAGE"},
 			{"modelType": "EMBEDDING", "maxInputTokens": 8192},
 			{"modelType": "EMBEDDING", "embeddingDimensions": 1024},
-			{"modelType": "EMBEDDING", "embeddingDimensions": 4001, "maxInputTokens": 8192},
+			{"modelType": "EMBEDDING", "embeddingDimensions": 2001, "maxInputTokens": 8192},
 			{"modelType": "CHAT", "embeddingDimensions": 1024},
 			{"modelType": "RERANK", "supportsCustomDimensions": true},
 			{"modelType": "CHAT", "maxInputTokens": 0},
