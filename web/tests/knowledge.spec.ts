@@ -197,6 +197,37 @@ test.describe('知识库', () => {
     await expect(row.getByRole('switch')).toBeDisabled()
   })
 
+  test('文章管理只允许选择未停用的知识库', async ({ page }) => {
+    const state = await fixture(page)
+    const ready = state.knowledge.bases[0]
+    state.knowledge.bases.push(
+      { ...ready, id: '4002', name: '小说', status: 'DISABLED' },
+      { ...ready, id: '4000', name: '重处理中的资料', status: 'REINDEXING' },
+    )
+    await signIn(page, 'home')
+    await page.goto('/#/knowledge-articles?kb=4002')
+
+    const picker = page.getByRole('combobox', { name: '知识库', exact: true })
+    await expect(picker.locator('option')).toHaveText(['产品手册', '重处理中的资料'])
+    await expect(picker).toHaveValue('4001')
+    await expect(page).toHaveURL(/kb=4001$/)
+    await expect(page.getByText('请假制度', { exact: true })).toBeVisible()
+    expect(
+      state.knowledge.requests.some(({ path }) => path.startsWith('/knowledge-bases/4002/')),
+    ).toBe(false)
+
+    for (const base of state.knowledge.bases) base.status = 'DISABLED'
+    const requestsBeforeReload = state.knowledge.requests.length
+    await page.reload()
+    await expect(picker.locator('option')).toHaveText('暂无知识库')
+    await expect(picker).toBeDisabled()
+    await expect(page).toHaveURL(/#\/knowledge-articles$/)
+    await expect(page.getByRole('button', { name: '编写文章' })).toBeDisabled()
+    expect(state.knowledge.requests.slice(requestsBeforeReload).map(({ path }) => path)).toEqual([
+      '/knowledge-bases',
+    ])
+  })
+
   test('分类树、编写与编辑文章、重试和查看切块', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page, 'home')
