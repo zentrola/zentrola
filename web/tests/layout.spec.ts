@@ -6,6 +6,50 @@ import { fixture } from './mock/fixture'
 import { signIn, modal } from './mock/helpers'
 
 test.describe('布局与综合流程', () => {
+  test('侧边栏分组切换时只展开当前菜单', async ({ page }) => {
+    await fixture(page)
+    await signIn(page)
+
+    const governance = page.getByRole('button', { name: '基础配置', exact: true })
+    const knowledge = page.getByRole('button', { name: '知识库', exact: true })
+    const records = page.getByRole('button', { name: '使用记录', exact: true })
+    await expect(governance).toHaveAttribute('aria-expanded', 'true')
+    await expect(knowledge).toHaveAttribute('aria-expanded', 'true')
+    await expect(records).toHaveAttribute('aria-expanded', 'true')
+
+    await knowledge.click()
+    await expect(knowledge).toHaveAttribute('aria-expanded', 'true')
+    await expect(governance).toHaveAttribute('aria-expanded', 'false')
+    await expect(records).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('link', { name: '文章管理' })).toBeVisible()
+    await expect(page.getByRole('link', { name: '用户管理' })).toBeHidden()
+
+    await records.click()
+    await expect(records).toHaveAttribute('aria-expanded', 'true')
+    await expect(knowledge).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('link', { name: '用量分析' })).toBeVisible()
+
+    await records.click()
+    await expect(records).toHaveAttribute('aria-expanded', 'false')
+    await governance.click()
+    await page.getByRole('link', { name: '模型', exact: true }).click()
+    await expect(governance).toHaveAttribute('aria-expanded', 'true')
+
+    await page.setViewportSize({ width: 900, height: 768 })
+    await expect(knowledge).toBeVisible()
+    await knowledge.click()
+    await expect(knowledge).toHaveAttribute('aria-expanded', 'true')
+    await expect(governance).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('link', { name: '文章管理' })).toBeVisible()
+
+    await page.setViewportSize({ width: 700, height: 768 })
+    await page.getByRole('button', { name: '打开导航' }).click()
+    await expect(knowledge).toBeVisible()
+    await records.click()
+    await expect(records).toHaveAttribute('aria-expanded', 'true')
+    await expect(knowledge).toHaveAttribute('aria-expanded', 'false')
+  })
+
   test('超宽屏内容区填满侧边栏右侧空间', async ({ page }) => {
     await fixture(page)
     await page.setViewportSize({ width: 2560, height: 900 })
