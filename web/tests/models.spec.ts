@@ -91,6 +91,31 @@ test.describe('模型', () => {
     await expect(page.getByText('厂商测试模型 20', { exact: true })).toBeVisible()
   })
 
+  test('厂商筛选无结果时不显示可横向滚动的空表', async ({ page }) => {
+    const state = await fixture(page)
+    state.providers.push({ ...state.providers[0], id: '901', code: 'xai', name: 'xAI' })
+    await signIn(page)
+    await page.getByRole('link', { name: '模型', exact: true }).click()
+    await page.setViewportSize({ width: 900, height: 800 })
+    const tableScroll = page.locator('.models-table').locator('..')
+    await expect(tableScroll).toBeVisible()
+    await expect
+      .poll(() => tableScroll.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeGreaterThan(0)
+
+    await page.getByRole('combobox', { name: '模型厂商' }).selectOption('901')
+    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(page.getByText('没有匹配的记录', { exact: true })).toBeVisible()
+    await expect(page.getByRole('table')).toHaveCount(0)
+    await expect(page.getByRole('navigation', { name: '列表分页' })).toContainText('共 0 条')
+
+    await page.getByRole('button', { name: '重置', exact: true }).click()
+    await expect(tableScroll).toBeVisible()
+    await expect
+      .poll(() => tableScroll.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeGreaterThan(0)
+  })
+
   test('模型新增编辑、模态校验、冲突恢复和窄屏表单', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page)
