@@ -399,6 +399,7 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		knowledgeapp.WithLogger(logger), knowledgeapp.WithFileStore(knowledgeFiles),
 		knowledgeapp.WithUploadLimits(cfg.Knowledge.UploadMaxBytes, cfg.Knowledge.UploadMaxFiles),
 		knowledgeapp.WithSearch(postgres.NewKnowledgeSearchStore(pool, logger), knowledgeEmbedder{gatewayService}),
+		knowledgeapp.WithReranker(knowledgeReranker{gatewayService}),
 	)
 	// 建索引在后台执行，退出时在期限内等待；中断留下的无效索引会在下次维护或处理时重建，不影响退出结果。
 	defer func() {

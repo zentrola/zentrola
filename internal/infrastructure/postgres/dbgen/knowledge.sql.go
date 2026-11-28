@@ -131,9 +131,9 @@ func (q *Queries) CreateKnowledgeArticle(ctx context.Context, arg CreateKnowledg
 }
 
 const createKnowledgeBase = `-- name: CreateKnowledgeBase :exec
-INSERT INTO knowledge_base(id,status,name,description,embedding_model_id,embedding_dimensions,
+INSERT INTO knowledge_base(id,status,name,description,embedding_model_id,rerank_model_id,embedding_dimensions,
     chunk_target_tokens,chunk_max_tokens,chunk_overlap_tokens,created_by,updated_by,created_at,updated_at)
-VALUES($1,'READY',$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$10)
+VALUES($1,'READY',$2,$3,$4,$11,$5,$6,$7,$8,$9,$9,$10,$10)
 `
 
 type CreateKnowledgeBaseParams struct {
@@ -147,6 +147,7 @@ type CreateKnowledgeBaseParams struct {
 	ChunkOverlapTokens  int32
 	CreatedBy           string
 	CreatedAt           pgtype.Timestamptz
+	RerankModelID       *int64
 }
 
 func (q *Queries) CreateKnowledgeBase(ctx context.Context, arg CreateKnowledgeBaseParams) error {
@@ -161,6 +162,7 @@ func (q *Queries) CreateKnowledgeBase(ctx context.Context, arg CreateKnowledgeBa
 		arg.ChunkOverlapTokens,
 		arg.CreatedBy,
 		arg.CreatedAt,
+		arg.RerankModelID,
 	)
 	return err
 }
@@ -521,7 +523,9 @@ func (q *Queries) KnowledgeArticles(ctx context.Context, arg KnowledgeArticlesPa
 
 const knowledgeBase = `-- name: KnowledgeBase :one
 SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code AS embedding_model_code,
-       m.display_name AS embedding_model_name,kb.embedding_dimensions,kb.embedding_version,
+       m.display_name AS embedding_model_name,kb.rerank_model_id,
+       rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,
+       kb.embedding_dimensions,kb.embedding_version,
        kb.chunk_target_tokens,kb.chunk_max_tokens,kb.chunk_overlap_tokens,kb.chunk_config_version,
        kb.reindex_started_at,kb.created_at,kb.updated_at,
        (SELECT count(*) FROM knowledge_article a WHERE a.knowledge_base_id=kb.id)::bigint AS article_count,
@@ -533,6 +537,7 @@ SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code
         + (SELECT count(*) FROM knowledge_file f WHERE f.knowledge_base_id=kb.id AND f.status='FAILED'))::bigint AS failed_count
 FROM knowledge_base kb
 JOIN model m ON m.id=kb.embedding_model_id
+LEFT JOIN model rm ON rm.id=kb.rerank_model_id
 WHERE kb.id=$1 AND NOT kb.is_deleted
 `
 
@@ -544,6 +549,9 @@ type KnowledgeBaseRow struct {
 	EmbeddingModelID    int64
 	EmbeddingModelCode  string
 	EmbeddingModelName  string
+	RerankModelID       *int64
+	RerankModelCode     *string
+	RerankModelName     *string
 	EmbeddingDimensions int32
 	EmbeddingVersion    int32
 	ChunkTargetTokens   int32
@@ -571,6 +579,9 @@ func (q *Queries) KnowledgeBase(ctx context.Context, id int64) (KnowledgeBaseRow
 		&i.EmbeddingModelID,
 		&i.EmbeddingModelCode,
 		&i.EmbeddingModelName,
+		&i.RerankModelID,
+		&i.RerankModelCode,
+		&i.RerankModelName,
 		&i.EmbeddingDimensions,
 		&i.EmbeddingVersion,
 		&i.ChunkTargetTokens,
@@ -602,7 +613,9 @@ func (q *Queries) KnowledgeBaseExists(ctx context.Context, id int64) (bool, erro
 
 const knowledgeBases = `-- name: KnowledgeBases :many
 SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code AS embedding_model_code,
-       m.display_name AS embedding_model_name,kb.embedding_dimensions,kb.embedding_version,
+       m.display_name AS embedding_model_name,kb.rerank_model_id,
+       rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,
+       kb.embedding_dimensions,kb.embedding_version,
        kb.chunk_target_tokens,kb.chunk_max_tokens,kb.chunk_overlap_tokens,kb.chunk_config_version,
        kb.reindex_started_at,kb.created_at,kb.updated_at,
        (SELECT count(*) FROM knowledge_article a WHERE a.knowledge_base_id=kb.id)::bigint AS article_count,
@@ -614,6 +627,7 @@ SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code
         + (SELECT count(*) FROM knowledge_file f WHERE f.knowledge_base_id=kb.id AND f.status='FAILED'))::bigint AS failed_count
 FROM knowledge_base kb
 JOIN model m ON m.id=kb.embedding_model_id
+LEFT JOIN model rm ON rm.id=kb.rerank_model_id
 WHERE NOT kb.is_deleted
   AND ($1::text = '' OR kb.status = $1::text)
   AND ($2::text = '' OR kb.name ILIKE $2::text ESCAPE '\')
@@ -637,6 +651,9 @@ type KnowledgeBasesRow struct {
 	EmbeddingModelID    int64
 	EmbeddingModelCode  string
 	EmbeddingModelName  string
+	RerankModelID       *int64
+	RerankModelCode     *string
+	RerankModelName     *string
 	EmbeddingDimensions int32
 	EmbeddingVersion    int32
 	ChunkTargetTokens   int32
@@ -675,6 +692,9 @@ func (q *Queries) KnowledgeBases(ctx context.Context, arg KnowledgeBasesParams) 
 			&i.EmbeddingModelID,
 			&i.EmbeddingModelCode,
 			&i.EmbeddingModelName,
+			&i.RerankModelID,
+			&i.RerankModelCode,
+			&i.RerankModelName,
 			&i.EmbeddingDimensions,
 			&i.EmbeddingVersion,
 			&i.ChunkTargetTokens,
@@ -1300,6 +1320,33 @@ func (q *Queries) KnowledgeReindexEstimate(ctx context.Context, knowledgeBaseID 
 	return i, err
 }
 
+const knowledgeRerankModel = `-- name: KnowledgeRerankModel :one
+SELECT m.id,m.status,m.model_type,
+       (SELECT count(*) FROM provider_model pm JOIN provider p ON p.id=pm.provider_id
+        JOIN provider_endpoint pe ON pe.provider_id=p.id AND pe.protocol_type='OPENAI'
+        WHERE pm.model_id=m.id AND NOT pm.is_deleted AND NOT p.is_deleted AND p.status='ACTIVE')::bigint AS mapping_count
+FROM model m WHERE m.id=$1 AND NOT m.is_deleted
+`
+
+type KnowledgeRerankModelRow struct {
+	ID           int64
+	Status       string
+	ModelType    string
+	MappingCount int64
+}
+
+func (q *Queries) KnowledgeRerankModel(ctx context.Context, id int64) (KnowledgeRerankModelRow, error) {
+	row := q.db.QueryRow(ctx, knowledgeRerankModel, id)
+	var i KnowledgeRerankModelRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.ModelType,
+		&i.MappingCount,
+	)
+	return i, err
+}
+
 const knowledgeStorageKeyReferenced = `-- name: KnowledgeStorageKeyReferenced :one
 SELECT EXISTS(SELECT 1 FROM knowledge_file WHERE storage_key=$1::text)::boolean
 `
@@ -1345,7 +1392,7 @@ func (q *Queries) LockKnowledgeArticle(ctx context.Context, id int64) (LockKnowl
 }
 
 const lockKnowledgeBase = `-- name: LockKnowledgeBase :one
-SELECT id, is_deleted, status, name, description, embedding_model_id, embedding_dimensions, embedding_version, chunk_target_tokens, chunk_max_tokens, chunk_overlap_tokens, chunk_config_version, reindex_started_at, created_by, updated_by, created_at, updated_at FROM knowledge_base WHERE id=$1 AND NOT is_deleted FOR UPDATE
+SELECT id, is_deleted, status, name, description, embedding_model_id, embedding_dimensions, embedding_version, chunk_target_tokens, chunk_max_tokens, chunk_overlap_tokens, chunk_config_version, reindex_started_at, created_by, updated_by, created_at, updated_at, rerank_model_id FROM knowledge_base WHERE id=$1 AND NOT is_deleted FOR UPDATE
 `
 
 // 修改配置、状态或删除前锁定知识库记录，避免与 worker 的完成判定交错。
@@ -1370,6 +1417,7 @@ func (q *Queries) LockKnowledgeBase(ctx context.Context, id int64) (KnowledgeBas
 		&i.UpdatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RerankModelID,
 	)
 	return i, err
 }
@@ -1753,6 +1801,28 @@ func (q *Queries) UpdateKnowledgeBaseInfo(ctx context.Context, arg UpdateKnowled
 		arg.Description,
 		arg.UpdatedBy,
 		arg.UpdatedAt,
+	)
+	return err
+}
+
+const updateKnowledgeBaseRerank = `-- name: UpdateKnowledgeBaseRerank :exec
+UPDATE knowledge_base SET rerank_model_id=$1,updated_by=$2,updated_at=$3
+WHERE id=$4 AND NOT is_deleted
+`
+
+type UpdateKnowledgeBaseRerankParams struct {
+	RerankModelID *int64
+	UpdatedBy     string
+	UpdatedAt     pgtype.Timestamptz
+	ID            int64
+}
+
+func (q *Queries) UpdateKnowledgeBaseRerank(ctx context.Context, arg UpdateKnowledgeBaseRerankParams) error {
+	_, err := q.db.Exec(ctx, updateKnowledgeBaseRerank,
+		arg.RerankModelID,
+		arg.UpdatedBy,
+		arg.UpdatedAt,
+		arg.ID,
 	)
 	return err
 }

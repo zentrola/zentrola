@@ -20,7 +20,47 @@ const embeddingModel = {
   updatedAt: stamp,
 }
 
+const rerankModel = {
+  ...embeddingModel,
+  id: '94',
+  code: 'bge-reranker-v2-m3',
+  name: 'BGE 重排序',
+  modelType: 'RERANK',
+  embeddingDimensions: null,
+  supportsCustomDimensions: false,
+}
+
 test.describe('知识库', () => {
+  test('创建时可选重排序模型，编辑时切换不触发重新处理', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push(embeddingModel, rerankModel)
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    await page.getByRole('button', { name: '新建知识库' }).click()
+    const dialog = modal(page)
+    await dialog.getByLabel('知识库名称').fill('重排序测试库')
+    await dialog.getByLabel('向量模型').selectOption('91')
+    await expect(dialog.getByLabel('重排序模型')).toHaveValue('')
+    await dialog.getByLabel('重排序模型').selectOption('94')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toHaveCount(0)
+    const created = state.knowledge.requests.find(
+      (request) => request.method === 'POST' && request.path === '/knowledge-bases',
+    )
+    expect(created?.body.rerankModelId).toBe('94')
+    const row = page.getByRole('row').filter({ hasText: '重排序测试库' })
+    await row.getByRole('button', { name: '编辑', exact: true }).click()
+    await expect(dialog.getByLabel('重排序模型')).toHaveValue('94')
+    await dialog.getByLabel('重排序模型').selectOption('')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(state.knowledge.requests.some((request) => request.path.endsWith('/reconfigure'))).toBe(
+      false,
+    )
+    expect(
+      state.knowledge.bases.find((base) => base.name === '重排序测试库')?.rerankModelId,
+    ).toBeNull()
+  })
   test('知识库名称与状态共同筛选，翻页保留条件，重置恢复完整列表', async ({ page }) => {
     const state = await fixture(page)
     const seed = state.knowledge.bases[0]

@@ -166,5 +166,9 @@ ORDER BY m.model_code;
 SELECT id,model_code,display_name,status,model_type,embedding_dimensions,supports_custom_dimensions
 FROM model WHERE id=$1 AND NOT is_deleted;
 
+-- name: GatewayRerankModel :one
+SELECT id,model_code,display_name,status,model_type
+FROM model WHERE id=$1 AND NOT is_deleted;
+
 -- name: GatewaySystemPrincipal :one
 SELECT id FROM principal WHERE principal_type='SYSTEM' AND NOT is_deleted;

@@ -268,6 +268,7 @@ export const i18n = createI18n({
           OPENAI_RESPONSES: 'OpenAI Responses',
           OPENAI_IMAGES: 'OpenAI Images',
           OPENAI_EMBEDDINGS: 'OpenAI Embeddings',
+          OPENAI_RERANK: '重排序',
           ANTHROPIC_MESSAGES: 'Anthropic Messages',
         },
         principalTypes: { MEMBER: '用户', APPLICATION: '应用', SYSTEM: '系统（知识库）' },

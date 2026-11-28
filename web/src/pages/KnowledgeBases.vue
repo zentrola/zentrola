@@ -53,6 +53,7 @@ const {
 const { busy, run } = useAction()
 
 const models = ref<Model[]>([])
+const rerankModels = ref<Model[]>([])
 const modelsLoading = ref(false)
 async function loadModels() {
   modelsLoading.value = true
@@ -60,6 +61,9 @@ async function loadModels() {
     const list = await all<Model>('/models?status=ACTIVE')
     models.value = list.filter(
       (model) => model.status === 'ACTIVE' && knowledgeModelCompatible(model),
+    )
+    rerankModels.value = list.filter(
+      (model) => model.status === 'ACTIVE' && model.modelType === 'RERANK',
     )
   } catch (e) {
     showErrorToast(errorText(e))
@@ -74,15 +78,18 @@ const editReview = ref<{
   estimate: ReindexEstimate
   info: { name: string; description: string }
   config: VectorConfig
+  rerankModelId: string | null
 } | null>(null)
 const info = reactive({ name: '', description: '' })
 const config = reactive<BaseConfigForm>(configForm(null))
+const rerank = reactive({ modelId: '' })
 function openEdit(base: KnowledgeBase | null = null) {
   editTarget.value = base
   editReview.value = null
   info.name = base?.name ?? ''
   info.description = base?.description ?? ''
   Object.assign(config, configForm(base, models.value[0]))
+  rerank.modelId = base?.rerankModelId ?? ''
   editing.value = true
   if (!models.value.length && !modelsLoading.value) void loadModels()
 }
@@ -95,6 +102,14 @@ function save() {
   if (!validText(name, 128)) return showErrorToast(t('knowledge.errors.name'))
   if (!validText(description, 2000, false)) return showErrorToast(t('knowledge.errors.description'))
   const target = editTarget.value
+  const rerankModelId = rerank.modelId || null
+  const rerankChanged = Boolean(target && rerankModelId !== target.rerankModelId)
+  if (
+    rerankModelId &&
+    rerankChanged &&
+    !rerankModels.value.some((model) => model.id === rerankModelId)
+  )
+    return showErrorToast(t('knowledge.errors.rerankModel'))
   const nextConfig = vectorConfigPayload(config)
   const configChanged = Boolean(
     target &&
@@ -110,12 +125,19 @@ function save() {
     if (target && configChanged) {
       const estimate = await knowledgeApi.estimate(target.id, nextConfig)
       if (estimate.embeddingChanged) {
-        editReview.value = { estimate, info: { name, description }, config: nextConfig }
+        editReview.value = {
+          estimate,
+          info: { name, description },
+          config: nextConfig,
+          rerankModelId,
+        }
         return
       }
     }
-    if (target) await knowledgeApi.updateBase(target.id, { name, description })
-    else await knowledgeApi.createBase({ name, description, ...nextConfig })
+    if (target) {
+      await knowledgeApi.updateBase(target.id, { name, description })
+      if (rerankChanged) await knowledgeApi.updateRerank(target.id, rerankModelId)
+    } else await knowledgeApi.createBase({ name, description, rerankModelId, ...nextConfig })
     editing.value = false
     showSuccessToast(t('common.saved'))
     await (target ? refresh() : load())
@@ -127,6 +149,8 @@ function confirmEdit() {
   if (!target || !review) return
   void run(async () => {
     await knowledgeApi.reconfigure(target.id, review.config, review.info)
+    if (review.rerankModelId !== target.rerankModelId)
+      await knowledgeApi.updateRerank(target.id, review.rerankModelId)
     editing.value = false
     editReview.value = null
     showSuccessToast(t('knowledge.config.started'))
@@ -295,6 +319,8 @@ onMounted(() => {
     :info="info"
     :config="config"
     :models="models"
+    :rerank="rerank"
+    :rerank-models="rerankModels"
     :models-loading="modelsLoading"
     :busy="busy"
     :estimate="editReview?.estimate"

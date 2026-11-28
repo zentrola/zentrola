@@ -77,6 +77,7 @@ function protocolLabel(protocol: string) {
     OPENAI_RESPONSES: 'OpenAI Responses',
     OPENAI_IMAGES: 'OpenAI Images',
     OPENAI_EMBEDDINGS: 'OpenAI Embeddings',
+    OPENAI_RERANK: 'Rerank',
     ANTHROPIC: 'Anthropic',
     ANTHROPIC_MESSAGES: 'Anthropic',
   }

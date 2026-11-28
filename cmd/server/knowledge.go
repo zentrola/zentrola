@@ -18,6 +18,22 @@ var _ [gateway.MaxEmbedInputs - knowledgeapp.MaxEmbedBatch]struct{}
 // knowledgeEmbedder 把知识库的向量化请求转交网关内部接口：沿用凭证、代理与熔断，用量记在知识库名下。
 type knowledgeEmbedder struct{ gateway *gateway.Service }
 
+type knowledgeReranker struct{ gateway *gateway.Service }
+
+func (r knowledgeReranker) Rerank(ctx context.Context, modelID, knowledgeBaseID int64, query string, documents []string) ([]knowledgeapp.RerankResult, error) {
+	items, err := r.gateway.Rerank(ctx, gateway.RerankRequest{
+		ModelID: modelID, KnowledgeBaseID: knowledgeBaseID, Query: query, Documents: documents,
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]knowledgeapp.RerankResult, len(items))
+	for index, item := range items {
+		result[index] = knowledgeapp.RerankResult{Index: item.Index, Score: item.Score}
+	}
+	return result, nil
+}
+
 func (e knowledgeEmbedder) Embed(ctx context.Context, input knowledgeapp.EmbedInput) ([][]float32, error) {
 	result, err := e.gateway.Embed(ctx, gateway.EmbedRequest{
 		ModelID: input.ModelID, Inputs: input.Inputs, Dimensions: input.Dimensions, KnowledgeBaseID: input.KnowledgeBaseID,

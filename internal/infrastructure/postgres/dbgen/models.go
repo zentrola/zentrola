@@ -190,6 +190,8 @@ type KnowledgeBase struct {
 	CreatedAt pgtype.Timestamptz
 	// 更新时间，UTC
 	UpdatedAt pgtype.Timestamptz
+	// 可选的重排序逻辑模型；只影响检索，不触发重新向量化
+	RerankModelID *int64
 }
 
 // 知识库分类：组织文章和文件的目录树（两者共用），最多 3 级；不影响向量配置
@@ -858,7 +860,7 @@ type UsageRecord struct {
 	ModelID int64
 	// 使用场景：MODEL_GATEWAY=模型网关调用；KNOWLEDGE_BASE=知识库后台调用（主体为 SYSTEM 主体）
 	UsageScene string
-	// 客户端协议：OPENAI_CHAT=Chat Completions；OPENAI_RESPONSES=Responses；OPENAI_IMAGES=Images；OPENAI_EMBEDDINGS=Embeddings；ANTHROPIC_MESSAGES=Messages
+	// 客户端协议：OPENAI_CHAT=Chat Completions；OPENAI_RESPONSES=Responses；OPENAI_IMAGES=Images；OPENAI_EMBEDDINGS=Embeddings；OPENAI_RERANK=Rerank；ANTHROPIC_MESSAGES=Messages
 	ClientProtocol string
 	// 输入 Token 总数，包含缓存读取与缓存写入；NULL=上游未返回可靠值，0=已确认零用量
 	InputTokens *int64

@@ -36,6 +36,7 @@ var managementErrorMappings = []applicationErrorMapping{
 	{mgmt.ErrQuotaRefreshUnsupported, http.StatusConflict, "QUOTA_REFRESH_UNSUPPORTED", "Only subscription resources support quota refresh."},
 	{mgmt.ErrEmbeddingModelSingleProvider, http.StatusConflict, "EMBEDDING_MODEL_SINGLE_PROVIDER", "An embedding model can be served by only one provider. Remove its other provider mappings first."},
 	{mgmt.ErrEmbeddingModelInUse, http.StatusConflict, "EMBEDDING_MODEL_IN_USE", "The embedding model is used by a knowledge base. Switch those knowledge bases to another model first."},
+	{mgmt.ErrRerankModelInUse, http.StatusConflict, "RERANK_MODEL_IN_USE", "The rerank model is used by a knowledge base. Switch those knowledge bases to another model first."},
 }
 
 // securityError 是管理 API 的统一应用错误出口。错误语义属于 application，

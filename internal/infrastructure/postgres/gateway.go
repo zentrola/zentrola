@@ -218,6 +218,49 @@ func (s *GatewayStore) ResolveEmbeddingRoutes(ctx context.Context, modelID int64
 	}, nil
 }
 
+// ResolveRerankRoutes 解析后台检索用的重排序路由，允许不同服务商故障转移。
+func (s *GatewayStore) ResolveRerankRoutes(ctx context.Context, modelID int64) (gw.RerankTarget, error) {
+	if modelID <= 0 {
+		return gw.RerankTarget{}, gw.ErrInvalid
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return gw.RerankTarget{}, s.gatewayError(ctx, "begin_resolve_rerank", err)
+	}
+	defer tx.Rollback(context.Background())
+	q := dbgen.New(tx)
+	systemID, err := q.GatewaySystemPrincipal(ctx)
+	if err != nil {
+		return gw.RerankTarget{}, s.gatewayError(ctx, "get_system_principal", err)
+	}
+	m, err := q.GatewayRerankModel(ctx, modelID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return gw.RerankTarget{}, gw.ErrModelUnknown
+	}
+	if err != nil {
+		return gw.RerankTarget{}, s.gatewayError(ctx, "get_rerank_model", err)
+	}
+	if m.Status != "ACTIVE" {
+		return gw.RerankTarget{}, gw.ErrModelDisabled
+	}
+	if m.ModelType != catalog.ModelTypeRerank {
+		return gw.RerankTarget{}, gw.ErrModelType
+	}
+	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PreferredProtocol: gw.OpenAIEndpoint})
+	if err != nil {
+		return gw.RerankTarget{}, s.gatewayError(ctx, "query_rerank_candidates", err)
+	}
+	model := dbgen.GatewayModelRow{ID: m.ID, ModelCode: m.ModelCode, DisplayName: m.DisplayName, Status: m.Status, ModelType: m.ModelType}
+	routes := gatewayRoutes(rows, model, m.ModelCode, gw.OpenAIRerankProtocol, nil, nil)
+	if err := tx.Commit(ctx); err != nil {
+		return gw.RerankTarget{}, s.gatewayError(ctx, "commit_resolve_rerank", err)
+	}
+	if len(routes) == 0 {
+		return gw.RerankTarget{}, gw.ErrRoute
+	}
+	return gw.RerankTarget{SystemPrincipalID: systemID, ModelCode: m.ModelCode, Routes: routes}, nil
+}
+
 // gatewayRoutes 把候选行转换为路由：按协议过滤端点与订阅凭证，每个映射与凭证组合只保留排序靠前的首选协议。
 func gatewayRoutes(rows []dbgen.GatewayCandidatesRow, m dbgen.GatewayModelRow, model, protocol string, quotaScopes []domainquota.Scope, groupIDs []int64) []gw.Route {
 	// 一个服务商可以同时配置两类 Endpoint；每个映射只保留排序靠前的首选协议。
@@ -225,7 +268,7 @@ func gatewayRoutes(rows []dbgen.GatewayCandidatesRow, m dbgen.GatewayModelRow, m
 	seen := make(map[candidateKey]struct{}, len(rows))
 	routes := make([]gw.Route, 0, len(rows))
 	for _, row := range rows {
-		if (protocol == gw.OpenAIImagesProtocol || protocol == gw.OpenAIEmbeddingsProtocol) && row.ProtocolType != gw.OpenAIEndpoint {
+		if (protocol == gw.OpenAIImagesProtocol || protocol == gw.OpenAIEmbeddingsProtocol || protocol == gw.OpenAIRerankProtocol) && row.ProtocolType != gw.OpenAIEndpoint {
 			continue
 		}
 		if row.AuthType == mgmt.AuthTypeSubscription && !subscriptionSupportsProtocol(row.AuthAdapter, protocol) {

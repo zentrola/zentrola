@@ -154,6 +154,20 @@ func ensureEmbeddingModelUnused(ctx context.Context, r KnowledgeModelReader, mod
 	return nil
 }
 
+func ensureRerankModelUnused(ctx context.Context, r KnowledgeModelReader, model Model) error {
+	if model.Type != catalog.ModelTypeRerank {
+		return nil
+	}
+	count, err := r.KnowledgeBasesUsingModel(ctx, model.ID)
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return ErrRerankModelInUse
+	}
+	return nil
+}
+
 // embeddingIdentityChanged 判断修改是否会改变向量模型生成的向量：编码（映射未填上游编码时即上游编码）、
 // 类型和向量规格。名称、说明、发布方和输入类型不影响向量。
 func embeddingIdentityChanged(before, after Model) bool {
@@ -232,6 +246,11 @@ func (s *ModelService) UpdateModel(ctx context.Context, actor admin.Identity, id
 				return err
 			}
 		}
+		if before.Code != model.Code || before.Type != model.Type {
+			if err := ensureRerankModelUnused(ctx, w, before); err != nil {
+				return err
+			}
+		}
 		if model.Type == catalog.ModelTypeEmbedding {
 			mappings, err := w.ModelProviderMappings(ctx, id)
 			if err != nil {
@@ -262,6 +281,9 @@ func (s *ModelService) DeleteModel(ctx context.Context, actor admin.Identity, id
 			return err
 		}
 		if err := ensureEmbeddingModelUnused(ctx, w, model); err != nil {
+			return err
+		}
+		if err := ensureRerankModelUnused(ctx, w, model); err != nil {
 			return err
 		}
 		if err := w.DeleteModel(ctx, id, businessTime(s.now)); err != nil {
@@ -375,6 +397,9 @@ func (s *ModelService) SetModelStatus(ctx context.Context, actor admin.Identity,
 		}
 		if status != "ACTIVE" {
 			if err := ensureEmbeddingModelUnused(ctx, w, m); err != nil {
+				return err
+			}
+			if err := ensureRerankModelUnused(ctx, w, m); err != nil {
 				return err
 			}
 		}

@@ -21,15 +21,16 @@ func (f *fakeIDs) NextID(context.Context) (int64, error) {
 }
 
 type fakeStore struct {
-	bases      map[int64]*KnowledgeBaseRecord
-	models     map[int64]EmbeddingModel
-	estimate   ReindexEstimate
-	audits     []Audit
-	writes     int
-	reads      int
-	reconfigs  []KnowledgeBaseRecord
-	deleted    []int64
-	deleteKeys []string
+	bases        map[int64]*KnowledgeBaseRecord
+	models       map[int64]EmbeddingModel
+	rerankModels map[int64]RerankModel
+	estimate     ReindexEstimate
+	audits       []Audit
+	writes       int
+	reads        int
+	reconfigs    []KnowledgeBaseRecord
+	deleted      []int64
+	deleteKeys   []string
 	// 分类与文章（content_test.go）。
 	categories    map[int64]*CategoryRecord
 	articles      map[int64]*ArticleRecord
@@ -64,6 +65,7 @@ func newFakeStore() *fakeStore {
 			8: {ID: 8, Status: "ACTIVE", Type: "EMBEDDING", EmbeddingDimensions: &fixed, MappingCount: 1},
 			9: {ID: 9, Status: "ACTIVE", Type: "CHAT", MappingCount: 1},
 		},
+		rerankModels: map[int64]RerankModel{10: {ID: 10, Status: "ACTIVE", Type: "RERANK", MappingCount: 1}},
 	}
 }
 
@@ -88,6 +90,7 @@ func (f *fakeStore) Write(_ context.Context, _ admin.Identity, fn func(Writer) e
 func (f *fakeStore) view(r KnowledgeBaseRecord) KnowledgeBase {
 	return KnowledgeBase{
 		ID: r.ID, Status: r.Status, Name: r.Name, Description: r.Description, EmbeddingModelID: r.EmbeddingModelID,
+		RerankModelID:       r.RerankModelID,
 		EmbeddingDimensions: r.EmbeddingDimensions, EmbeddingVersion: r.EmbeddingVersion, ChunkTargetTokens: r.ChunkTargetTokens,
 		ChunkMaxTokens: r.ChunkMaxTokens, ChunkOverlapTokens: r.ChunkOverlapTokens, ChunkConfigVersion: r.ChunkConfigVersion,
 	}
@@ -117,6 +120,13 @@ func (f *fakeStore) EmbeddingModel(_ context.Context, id int64) (EmbeddingModel,
 	}
 	return m, nil
 }
+func (f *fakeStore) RerankModel(_ context.Context, id int64) (RerankModel, error) {
+	m, ok := f.rerankModels[id]
+	if !ok {
+		return RerankModel{}, appsec.ErrNotFound
+	}
+	return m, nil
+}
 func (f *fakeStore) ReindexEstimate(context.Context, int64) (ReindexEstimate, error) {
 	return f.estimate, nil
 }
@@ -129,6 +139,10 @@ func (f *fakeStore) LockKnowledgeBase(_ context.Context, id int64) (KnowledgeBas
 }
 func (f *fakeStore) CreateKnowledgeBase(_ context.Context, r KnowledgeBaseRecord, _ time.Time) error {
 	f.bases[r.ID] = &r
+	return nil
+}
+func (f *fakeStore) UpdateKnowledgeBaseRerank(_ context.Context, id int64, modelID *int64, _ time.Time) error {
+	f.bases[id].RerankModelID = modelID
 	return nil
 }
 func (f *fakeStore) UpdateKnowledgeBaseInfo(_ context.Context, id int64, name, description string, _ time.Time) error {
@@ -194,6 +208,31 @@ func validInput() KnowledgeBaseInput {
 	return KnowledgeBaseInput{Name: "制度库", VectorConfig: VectorConfig{
 		EmbeddingModelID: 7, EmbeddingDimensions: 1024, ChunkTargetTokens: 400, ChunkMaxTokens: 800, ChunkOverlapTokens: 50,
 	}}
+}
+
+func TestKnowledgeBaseRerankConfigDoesNotReindex(t *testing.T) {
+	store := newFakeStore()
+	service := New(store, &fakeIDs{next: 100}, &fakeIndexes{}, syncIndexTasks)
+	input := validInput()
+	input.RerankModelID = ptr(10)
+	base, err := service.CreateKnowledgeBase(context.Background(), actor, input, appsec.RequestMeta{})
+	if err != nil || base.RerankModelID == nil || *base.RerankModelID != 10 {
+		t.Fatalf("created base = %+v, %v", base, err)
+	}
+	store.bases[base.ID].Status = StatusDisabled
+	updated, err := service.UpdateKnowledgeBaseRerank(context.Background(), actor, base.ID, nil, appsec.RequestMeta{})
+	if err != nil || updated.RerankModelID != nil || updated.EmbeddingVersion != 1 || len(store.reconfigs) != 0 {
+		t.Fatalf("updated base = %+v, %v; reconfigs=%d", updated, err, len(store.reconfigs))
+	}
+	if _, err := service.UpdateKnowledgeBaseRerank(context.Background(), actor, base.ID, ptr(7), appsec.RequestMeta{}); !errors.Is(err, appsec.ErrNotFound) {
+		t.Fatalf("wrong model error = %v", err)
+	}
+	wrong := store.rerankModels[10]
+	wrong.Type = "CHAT"
+	store.rerankModels[10] = wrong
+	if _, err := service.UpdateKnowledgeBaseRerank(context.Background(), actor, base.ID, ptr(10), appsec.RequestMeta{}); !errors.Is(err, ErrRerankModelUnavailable) {
+		t.Fatalf("wrong type error = %v", err)
+	}
 }
 
 // syncIndexTasks 让索引维护任务同步执行，测试可以直接断言调用。
