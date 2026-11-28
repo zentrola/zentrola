@@ -39,9 +39,9 @@ test.describe('知识库', () => {
     await page.getByRole('button', { name: '新建知识库' }).click()
     const dialog = modal(page)
     await dialog.getByLabel('知识库名称').fill('重排序测试库')
-    await dialog.getByLabel('向量模型').selectOption('91')
-    await expect(dialog.getByLabel('重排序模型')).toHaveValue('')
-    await dialog.getByLabel('重排序模型').selectOption('94')
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('91')
+    await expect(dialog.getByLabel('重排序模型', { exact: true })).toHaveValue('')
+    await dialog.getByLabel('重排序模型', { exact: true }).selectOption('94')
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog).toHaveCount(0)
     const created = state.knowledge.requests.find(
@@ -50,8 +50,8 @@ test.describe('知识库', () => {
     expect(created?.body.rerankModelId).toBe('94')
     const row = page.getByRole('row').filter({ hasText: '重排序测试库' })
     await row.getByRole('button', { name: '编辑', exact: true }).click()
-    await expect(dialog.getByLabel('重排序模型')).toHaveValue('94')
-    await dialog.getByLabel('重排序模型').selectOption('')
+    await expect(dialog.getByLabel('重排序模型', { exact: true })).toHaveValue('94')
+    await dialog.getByLabel('重排序模型', { exact: true }).selectOption('')
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog).toHaveCount(0)
     expect(state.knowledge.requests.some((request) => request.path.endsWith('/reconfigure'))).toBe(
@@ -107,23 +107,37 @@ test.describe('知识库', () => {
     const dialog = modal(page)
     await expect(dialog.getByLabel('知识库名称')).toHaveValue('产品手册')
     await expect(dialog.getByLabel('说明')).toHaveValue('对外产品资料')
-    await expect(dialog.getByLabel('向量模型')).toHaveValue('91')
+    await expect(dialog.getByLabel('向量模型', { exact: true })).toHaveValue('91')
     await expect(dialog.getByLabel('向量维度')).toHaveValue('1024')
+    await expect(dialog.locator('.kb-form-label-with-help .field-help')).toHaveText([
+      '!',
+      '!',
+      '!',
+      '!',
+    ])
+    const chunkHelp = dialog.getByRole('img', { name: /切换模型时按输入上限自动设置/ })
+    await chunkHelp.hover()
+    await expect
+      .poll(() => chunkHelp.evaluate((element) => getComputedStyle(element, '::after').opacity))
+      .toBe('1')
     const chunks = dialog.getByRole('group', { name: '切块参数' })
     await expect(chunks.getByLabel('最大长度')).toHaveValue('800')
     await expect(chunks.getByLabel('重叠长度')).toHaveValue('50')
+    await expect(chunks.getByLabel('目标长度')).toHaveAttribute('readonly', '')
+    await expect(chunks.getByLabel('最大长度')).toHaveAttribute('readonly', '')
     await dialog.getByLabel('知识库名称').fill('新版手册')
     await dialog.getByLabel('说明').fill('更新后的说明')
-    await chunks.getByLabel('目标长度').fill('300')
+    await chunks.getByLabel('重叠长度').fill('40')
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog.getByRole('status')).toContainText('切块参数变化')
-    expect(state.knowledge.bases[0]).toMatchObject({ name: '产品手册', chunkTargetTokens: 400 })
+    expect(state.knowledge.bases[0]).toMatchObject({ name: '产品手册', chunkOverlapTokens: 50 })
     await dialog.getByRole('button', { name: '确认并重新处理' }).click()
     await expect(dialog).toHaveCount(0)
     expect(state.knowledge.bases[0]).toMatchObject({
       name: '新版手册',
       description: '更新后的说明',
-      chunkTargetTokens: 300,
+      chunkTargetTokens: 400,
+      chunkOverlapTokens: 40,
       status: 'REINDEXING',
     })
 
@@ -174,8 +188,10 @@ test.describe('知识库', () => {
     await page.getByRole('link', { name: '知识库', exact: true }).click()
     await page.getByRole('button', { name: '新建知识库' }).click()
     const dialog = modal(page)
-    await expect(dialog.getByLabel('向量模型').locator('option[value="93"]')).toHaveCount(0)
-    await dialog.getByLabel('向量模型').selectOption('92')
+    await expect(
+      dialog.getByLabel('向量模型', { exact: true }).locator('option[value="93"]'),
+    ).toHaveCount(0)
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('92')
     await expect(dialog.getByLabel('向量维度')).toHaveValue('2000')
     await dialog.getByLabel('知识库名称').fill('高维模型知识库')
     await dialog.getByRole('button', { name: '保存' }).click()
@@ -188,6 +204,61 @@ test.describe('知识库', () => {
       embeddingModelId: '92',
       embeddingDimensions: 2000,
     })
+  })
+
+  test('切块长度随模型输入上限自动设置，已有值可手动恢复为推荐值', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push(
+      embeddingModel,
+      {
+        ...embeddingModel,
+        id: '95',
+        code: 'short-embedding',
+        name: '短输入向量',
+        maxInputTokens: 512,
+      },
+      { ...embeddingModel, id: '96', code: 'too-short', name: '输入过短', maxInputTokens: 32 },
+    )
+    state.knowledge.bases[0].chunkTargetTokens = 300
+    state.knowledge.bases[0].chunkMaxTokens = 600
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    await page.getByRole('button', { name: '新建知识库' }).click()
+    const dialog = modal(page)
+    const chunks = dialog.getByRole('group', { name: '切块参数' })
+    await expect(
+      dialog.getByLabel('向量模型', { exact: true }).locator('option[value="96"]'),
+    ).toHaveCount(0)
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('95')
+    await expect(chunks.getByLabel('目标长度')).toHaveValue('256')
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('512')
+    await expect(chunks.getByLabel('重叠长度')).toHaveValue('32')
+    await chunks.getByLabel('重叠长度').fill('20')
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('91')
+    await expect(chunks.getByLabel('目标长度')).toHaveValue('400')
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('800')
+    await expect(chunks.getByLabel('重叠长度')).toHaveValue('50')
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('95')
+    await dialog.getByLabel('知识库名称').fill('短输入库')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(
+      state.knowledge.requests.find(
+        (request) => request.method === 'POST' && request.path === '/knowledge-bases',
+      )?.body,
+    ).toMatchObject({ chunkTargetTokens: 256, chunkMaxTokens: 512, chunkOverlapTokens: 32 })
+
+    const row = page.getByRole('row').filter({ hasText: '产品手册' })
+    await row.getByRole('button', { name: '编辑' }).click()
+    await expect(chunks.getByLabel('目标长度')).toHaveValue('300')
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('600')
+    await dialog.getByRole('button', { name: '使用模型推荐值' }).click()
+    await expect(chunks.getByLabel('目标长度')).toHaveValue('400')
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('800')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog.getByRole('status')).toContainText('切块参数变化')
+    await dialog.getByRole('button', { name: '返回修改' }).click()
+    await dialog.getByRole('button', { name: '取消' }).click()
   })
 
   test('新建知识库、在编辑中修改向量配置并确认重新处理', async ({ page }) => {
@@ -205,7 +276,7 @@ test.describe('知识库', () => {
     await page.getByRole('button', { name: '新建知识库' }).click()
     const dialog = modal(page)
     await dialog.getByLabel('知识库名称').fill('人事制度')
-    await dialog.getByLabel('向量模型').selectOption('91')
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('91')
     await expect(dialog.getByLabel('向量维度')).toHaveValue('1024')
     await dialog.getByLabel('向量维度').fill('4096')
     await dialog.getByRole('button', { name: '保存' }).click()
@@ -227,7 +298,7 @@ test.describe('知识库', () => {
     })
 
     await row.getByRole('button', { name: '编辑' }).click()
-    await dialog.getByRole('group', { name: '切块参数' }).getByLabel('目标长度').fill('300')
+    await dialog.getByRole('group', { name: '切块参数' }).getByLabel('重叠长度').fill('40')
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog.getByRole('status')).toContainText('将删除现有的 2 个切块')
     await expect(dialog.getByRole('status')).toContainText('切块参数变化')

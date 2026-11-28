@@ -3,6 +3,7 @@ import { t } from '../../i18n'
 import type { KnowledgeBase, ReindexEstimate } from '../../knowledge'
 import type { BaseConfigForm } from '../../knowledgeRules'
 import type { Model } from '../../types'
+import FieldHelp from '../FieldHelp.vue'
 import Modal from '../Modal.vue'
 import KnowledgeConfigFields from './KnowledgeConfigFields.vue'
 import KnowledgeReindexImpact from './KnowledgeReindexImpact.vue'
@@ -61,9 +62,10 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
         :busy="busy || editTarget?.status === 'DISABLED'"
       />
       <div class="kb-form-row">
-        <label class="kb-form-label" for="kb-rerank-model-input">{{
-          t('knowledge.base.rerankModel')
-        }}</label>
+        <div class="kb-form-label kb-form-label-with-help">
+          <label for="kb-rerank-model-input">{{ t('knowledge.base.rerankModel') }}</label>
+          <FieldHelp :text="t('knowledge.base.rerankHint')" symbol="!" />
+        </div>
         <div class="kb-form-control">
           <select
             id="kb-rerank-model-input"
@@ -85,7 +87,6 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
               {{ editTarget.rerankModelName }} ({{ editTarget.rerankModelCode }})
             </option>
           </select>
-          <small class="kb-hint">{{ t('knowledge.base.rerankHint') }}</small>
         </div>
       </div>
       <p v-if="editTarget?.status === 'DISABLED'" class="kb-hint kb-form-note">

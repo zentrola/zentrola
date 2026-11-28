@@ -5,6 +5,45 @@ import { fixture } from './mock/fixture'
 import { signIn, modal } from './mock/helpers'
 
 test.describe('用户与应用', () => {
+  test('应用管理展示可切换和复制的 API 调用文档', async ({ page }) => {
+    await fixture(page)
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '应用管理', exact: true }).click()
+
+    await page.getByRole('button', { name: 'API 调用文档' }).click()
+    const docs = page.getByRole('dialog', { name: 'API 调用文档' })
+    await expect(docs).toBeVisible()
+    await expect(docs.getByText('Authorization: Bearer <App Key>', { exact: true })).toBeVisible()
+    await expect(docs.getByText('/v1/chat/completions', { exact: true })).toBeVisible()
+    await expect(docs.getByText('/v1/embeddings', { exact: true })).toBeVisible()
+    await docs.getByRole('button', { name: '复制' }).click()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+      'Authorization: Bearer <App Key>',
+    )
+
+    await docs.getByRole('tab', { name: 'Anthropic' }).click()
+    await expect(docs.getByText('x-api-key: <App Key>', { exact: true })).toBeVisible()
+    await expect(
+      docs.getByText('/anthropic/v1/messages/count_tokens', { exact: true }),
+    ).toBeVisible()
+    await expect(docs.getByText('/v1/chat/completions', { exact: true })).toHaveCount(0)
+    await docs.getByRole('button', { name: '复制' }).click()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+      'anthropic-version: 2023-06-01',
+    )
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(docs).toBeVisible()
+    await expect(page.locator('.workspace')).toHaveCSS('margin-left', '0px')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+    await docs.press('Escape')
+    await expect(docs).toHaveCount(0)
+    await page.goto('/#/members')
+    await expect(page.getByRole('button', { name: 'API 调用文档' })).toHaveCount(0)
+  })
+
   test('应用管理签发仅展示一次的 App Key', async ({ page }) => {
     const state = await fixture(page)
     state.groups.push({

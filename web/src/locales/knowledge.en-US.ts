@@ -43,7 +43,8 @@ export default {
     chunkMax: 'Maximum',
     chunkOverlap: 'Overlap',
     chunkHint:
-      'In tokens, {min} to {max}. The target cannot exceed the maximum, and the overlap must be less than the target',
+      'Switching models sets target and maximum from the input limit; existing settings stay as they are. Only overlap can be adjusted and must stay below the target.',
+    chunkRecommend: 'Use model recommendations',
     create: 'New knowledge base',
     edit: 'Edit knowledge base',
     editDisabledHint: 'Enable the knowledge base to change its vector settings.',

@@ -19,6 +19,17 @@
   line-height: 1.4;
   text-align: right;
 }
+.kb-form-label-with-help {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+.kb-form-label-with-help > label {
+  display: inline;
+  margin: 0;
+  font: inherit;
+}
 .kb-form-control {
   min-width: 0;
 }
@@ -36,6 +47,14 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+.kb-chunk-fields input[readonly] {
+  background: var(--color-canvas);
+  cursor: default;
+}
+.kb-chunk-recommend {
+  display: block;
+  margin: 6px 0 0 auto;
 }
 .kb-chunk-fields label,
 .kb-field {
@@ -565,6 +584,9 @@
   .kb-form-label {
     padding-top: 0;
     text-align: left;
+  }
+  .kb-form-label-with-help {
+    justify-content: flex-start;
   }
   .kb-chunk-fields,
   .kb-article-meta {

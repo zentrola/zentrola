@@ -106,6 +106,28 @@ func TestSearchFusesBothPaths(t *testing.T) {
 	}
 }
 
+func TestSearchExcludesUnrelatedVectorCandidates(t *testing.T) {
+	service, store, search, kbID := searchService(t, &fakeEmbedder{})
+	store.bases[kbID].RerankModelID = ptr(10)
+	service.reranker = &fakeReranker{err: errors.New("rerank unavailable")}
+	search.vector = []VectorMatch{{ID: 11, Distance: 0.8}, {ID: 12, Distance: 0.6}}
+	result, err := service.Search(context.Background(), actor, kbID, SearchInput{Query: "ai应该如何转型"})
+	if err != nil || len(result.Results) != 0 || result.Mode != SearchHybrid {
+		t.Fatalf("unrelated result = %+v, %v", result, err)
+	}
+	search.vector = []VectorMatch{{ID: 11, Distance: 0.49}, {ID: 12, Distance: 0.51}}
+	result, err = service.Search(context.Background(), actor, kbID, SearchInput{Query: "ai应该如何转型"})
+	if err != nil || len(result.Results) != 1 || result.Results[0].ChunkID != 11 {
+		t.Fatalf("relevant vector result = %+v, %v", result, err)
+	}
+	search.keyword = []int64{12}
+	result, err = service.Search(context.Background(), actor, kbID, SearchInput{Query: "ai应该如何转型"})
+	if err != nil || len(result.Results) != 2 || result.Results[1].ChunkID != 12 || result.Results[1].KeywordRank == nil ||
+		result.RerankErrorCode != "RERANK_UNAVAILABLE" {
+		t.Fatalf("keyword result = %+v, %v", result, err)
+	}
+}
+
 func TestSearchReranksCandidatesAndFallsBack(t *testing.T) {
 	service, store, search, kbID := searchService(t, &fakeEmbedder{})
 	store.bases[kbID].RerankModelID = ptr(10)

@@ -241,6 +241,7 @@ function deleteModel() {
       }}<button class="text-button" @click="retryAll">{{ t('common.retry') }}</button>
     </p>
     <ModelTable
+      v-if="displayedModels.length"
       :models="displayedModels"
       :busy="busy"
       :loading="listLoading"
@@ -250,7 +251,7 @@ function deleteModel() {
       @edit="openEdit"
       @delete="openDelete"
     />
-    <div v-if="!visible.length" class="empty-state">
+    <div v-else class="empty-state">
       <Icon name="models" :size="32" />
       <p>
         {{

@@ -550,6 +550,28 @@ export default {
     noKeys: 'No access keys yet.',
   },
   applications: {
+    apiDocsAction: 'API reference',
+    apiDocsTitle: 'API reference',
+    apiDocsIntro:
+      'Call the gateway with an application App Key. Group membership determines model access.',
+    apiProtocol: 'API protocol',
+    apiBaseUrl: 'Base URL',
+    apiAuth: 'Authentication header',
+    apiEndpoints: 'Available endpoints',
+    apiModels: 'List authorized logical models',
+    apiChat: 'Chat completions',
+    apiResponses: 'Responses inference',
+    apiImages: 'Image generation',
+    apiEmbeddings: 'Text embeddings',
+    apiMessages: 'Messages inference',
+    apiCountTokens: 'Count input tokens',
+    apiAnthropicHeaders:
+      'Use either x-api-key or Bearer authentication for Anthropic requests, never both. Messages requests also need anthropic-version.',
+    apiOpenaiNote:
+      'Embedding models are not listed by GET /v1/models; call POST /v1/embeddings directly. Responses requests through a Codex subscription require stream: true.',
+    apiExample: 'Example request',
+    apiExampleHint:
+      'Replace <App Key> with the complete key saved at issuance and <model-code> with an authorized logical model code.',
     create: 'Create application',
     edit: 'Edit',
     editTitle: 'Edit {name}',
