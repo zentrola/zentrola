@@ -395,6 +395,12 @@ func (s *managementSession) Group(ctx context.Context, id int64) (mgmt.Group, er
 }
 func (s *managementSession) Model(ctx context.Context, id int64) (mgmt.Model, error) {
 	row, err := s.q.ManageModel(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return mgmt.Model{}, appsec.ErrNotFound
+	}
+	if err != nil {
+		return mgmt.Model{}, err
+	}
 	return modelView(row.ID, row.ModelCode, row.DisplayName, row.Status,
 		modelSpecColumns{row.ModelType, row.EmbeddingDimensions, row.SupportsCustomDimensions, row.MaxInputTokens},
 		row.InputModalities, row.Remark, row.PublisherProviderID,
