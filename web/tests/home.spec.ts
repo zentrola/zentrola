@@ -4,10 +4,11 @@ import { stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
 import { signIn, modal } from './mock/helpers'
 
-test.describe('仪表盘', () => {
-  test('仪表盘初始化向导依次高亮配置入口', async ({ page }) => {
+test.describe('首页', () => {
+  test('首页初始化向导依次高亮配置入口', async ({ page }) => {
     await fixture(page)
     await signIn(page, 'home')
+    await expect(page.getByRole('link', { name: '首页', exact: true })).toBeVisible()
 
     await page.getByRole('button', { name: '初始化向导', exact: true }).click()
     const guide = page.locator('.initialization-tour')

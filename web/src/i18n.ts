@@ -109,7 +109,7 @@ export const i18n = createI18n({
         knowledgeArticles: '文章管理',
         knowledgeFiles: '文件管理',
         knowledgeSearch: '检索测试',
-        home: '仪表盘',
+        home: '首页',
         members: '用户管理',
         applications: '应用管理',
         groups: '用户分组',
