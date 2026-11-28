@@ -34,7 +34,9 @@ export default {
     chunkTarget: '目标长度',
     chunkMax: '最大长度',
     chunkOverlap: '重叠长度',
-    chunkHint: '单位为 Token，{min} 至 {max}；目标长度不超过最大长度，重叠长度小于目标长度',
+    chunkHint:
+      '切换模型时按输入上限自动设置目标和最大长度；已有配置保留原值。仅重叠长度可调整，且必须小于目标长度。',
+    chunkRecommend: '使用模型推荐值',
     create: '新建知识库',
     edit: '编辑知识库',
     editDisabledHint: '启用知识库后可修改向量配置。',

@@ -105,7 +105,8 @@ export function knowledgeModelCompatible(model: Model) {
     model.modelType === 'EMBEDDING' &&
     dimensions !== null &&
     dimensions >= 1 &&
-    (dimensions <= maxVectorDimensions || model.supportsCustomDimensions)
+    (dimensions <= maxVectorDimensions || model.supportsCustomDimensions) &&
+    (model.maxInputTokens === null || model.maxInputTokens >= minChunkTokens)
   )
 }
 
@@ -113,6 +114,13 @@ export function defaultKnowledgeDimensions(model: Model) {
   return knowledgeModelCompatible(model)
     ? String(Math.min(model.embeddingDimensions!, maxVectorDimensions))
     : ''
+}
+
+// 模型输入上限只是硬约束；常规切块仍以 400/800 Token 为上限，避免长上下文模型产生过大的检索片段。
+export function recommendedChunkConfig(model?: Model) {
+  const max = Math.min(defaultChunkConfig.max, model?.maxInputTokens ?? defaultChunkConfig.max)
+  const target = Math.max(minChunkTokens, Math.min(defaultChunkConfig.target, Math.floor(max / 2)))
+  return { target, max, overlap: Math.min(defaultChunkConfig.overlap, Math.floor(target / 8)) }
 }
 
 function integer(value: string) {
@@ -149,6 +157,7 @@ export function vectorConfigPayload(form: BaseConfigForm) {
 }
 
 export function configForm(base: KnowledgeBase | null, model?: Model): BaseConfigForm {
+  const recommended = recommendedChunkConfig(model)
   return base
     ? {
         embeddingModelId: base.embeddingModelId,
@@ -160,9 +169,9 @@ export function configForm(base: KnowledgeBase | null, model?: Model): BaseConfi
     : {
         embeddingModelId: model?.id ?? '',
         embeddingDimensions: model ? defaultKnowledgeDimensions(model) : '',
-        chunkTargetTokens: String(defaultChunkConfig.target),
-        chunkMaxTokens: String(defaultChunkConfig.max),
-        chunkOverlapTokens: String(defaultChunkConfig.overlap),
+        chunkTargetTokens: String(recommended.target),
+        chunkMaxTokens: String(recommended.max),
+        chunkOverlapTokens: String(recommended.overlap),
       }
 }
 
