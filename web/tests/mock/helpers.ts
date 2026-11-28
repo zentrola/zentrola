@@ -118,7 +118,7 @@ export async function signIn(page: Page, destination: 'home' | 'members' = 'memb
   await page.getByLabel('管理员账号').fill('admin')
   await page.getByLabel('密码', { exact: true }).fill('fixture-password')
   await page.getByRole('button', { name: '登录控制台' }).click()
-  await expect(page.getByRole('heading', { name: '仪表盘', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '首页', exact: true })).toBeVisible()
   if (destination === 'home') return
   await navigateTo(page, '用户管理')
   await expect(page.getByRole('heading', { name: '用户管理', exact: true })).toBeVisible()
