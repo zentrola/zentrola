@@ -562,6 +562,27 @@ export const i18n = createI18n({
         noKeys: '还没有访问密钥。',
       },
       applications: {
+        apiDocsAction: 'API 调用文档',
+        apiDocsTitle: 'API 调用文档',
+        apiDocsIntro: '使用应用的 App Key 调用网关接口。模型权限由应用所属分组决定。',
+        apiProtocol: '接口协议',
+        apiBaseUrl: 'Base URL',
+        apiAuth: '认证请求头',
+        apiEndpoints: '支持的接口',
+        apiModels: '查询已授权的逻辑模型',
+        apiChat: '对话补全',
+        apiResponses: 'Responses 推理',
+        apiImages: '图片生成',
+        apiEmbeddings: '文本向量化',
+        apiMessages: '消息推理',
+        apiCountTokens: '计算输入 Token',
+        apiAnthropicHeaders:
+          'Anthropic 请求可使用 x-api-key 或 Bearer 认证，不要同时发送两种认证头。消息请求需携带 anthropic-version。',
+        apiOpenaiNote:
+          '向量模型不在 GET /v1/models 中展示；通过 POST /v1/embeddings 调用。使用 Codex 订阅调用 Responses 时，必须设置 stream: true。',
+        apiExample: '请求示例',
+        apiExampleHint:
+          '将 <App Key> 替换为签发时保存的完整密钥，将 <model-code> 替换为已授权的逻辑模型编码。',
         create: '创建应用',
         edit: '编辑',
         editTitle: '编辑 {name}',
