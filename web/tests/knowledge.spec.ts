@@ -102,7 +102,7 @@ test.describe('知识库', () => {
     await signIn(page, 'home')
     await page.getByRole('link', { name: '知识库', exact: true }).click()
     const row = page.getByRole('row').filter({ hasText: '产品手册' })
-    await expect(row.locator('.row-actions button')).toHaveText(['编辑', '向量配置', '删除'])
+    await expect(row.locator('.row-actions button')).toHaveText(['编辑', '删除'])
     await row.getByRole('button', { name: '编辑', exact: true }).click()
     const dialog = modal(page)
     await expect(dialog.getByLabel('知识库名称')).toHaveValue('产品手册')
@@ -190,7 +190,7 @@ test.describe('知识库', () => {
     })
   })
 
-  test('新建知识库、修改向量配置并确认重新处理', async ({ page }) => {
+  test('新建知识库、在编辑中修改向量配置并确认重新处理', async ({ page }) => {
     const state = await fixture(page)
     state.models.push(embeddingModel)
     await signIn(page, 'home')
@@ -226,9 +226,9 @@ test.describe('知识库', () => {
       chunkOverlapTokens: 50,
     })
 
-    await row.getByRole('button', { name: '向量配置' }).click()
+    await row.getByRole('button', { name: '编辑' }).click()
     await dialog.getByRole('group', { name: '切块参数' }).getByLabel('目标长度').fill('300')
-    await dialog.getByRole('button', { name: '预估影响' }).click()
+    await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog.getByRole('status')).toContainText('将删除现有的 2 个切块')
     await expect(dialog.getByRole('status')).toContainText('切块参数变化')
     await dialog.getByRole('button', { name: '确认并重新处理' }).click()

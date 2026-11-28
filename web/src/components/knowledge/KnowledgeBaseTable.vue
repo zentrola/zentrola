@@ -9,7 +9,6 @@ import TableScroll from '../TableScroll.vue'
 defineProps<{ bases: KnowledgeBase[]; busy: boolean; loading: boolean; statusTargetId?: string }>()
 const emit = defineEmits<{
   edit: [base: KnowledgeBase]
-  configure: [base: KnowledgeBase]
   changeStatus: [base: KnowledgeBase]
   delete: [base: KnowledgeBase]
 }>()
@@ -111,9 +110,6 @@ function percent(base: KnowledgeBase) {
               <button class="text-button" :disabled="busy" @click="emit('edit', base)">
                 {{ t('knowledge.base.editAction') }}
               </button>
-              <button class="text-button" :disabled="busy" @click="emit('configure', base)">
-                {{ t('knowledge.config.action') }}
-              </button>
               <button class="text-button danger" :disabled="busy" @click="emit('delete', base)">
                 {{ t('knowledge.base.deleteAction') }}
               </button>
@@ -148,7 +144,7 @@ function percent(base: KnowledgeBase) {
   width: 150px;
 }
 .kb-action-column {
-  width: 170px;
+  width: 120px;
 }
 .kb-progress {
   display: grid;

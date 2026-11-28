@@ -62,17 +62,14 @@ export default {
     chooseFirst: '请先选择知识库；还没有知识库时，请到“知识库”页新建。',
   },
   config: {
-    title: '向量配置：{name}',
     hint: '修改向量模型、维度或切块参数后，现有切块会全部删除，所有文章和文件重新处理。',
     unchanged: '配置没有变化，不需要重新处理。',
     consequence:
       '将删除现有的 {chunks} 个切块，重新处理 {articles} 篇文章和 {files} 个文件，预计消耗约 {tokens} Token。处理期间检索结果不完整。',
     rechunk: '切块参数变化：所有内容会重新切块并向量化。',
     reembed: '只更换向量模型或维度：所有内容会重新向量化。',
-    estimate: '预估影响',
     back: '返回修改',
     confirm: '确认并重新处理',
-    action: '向量配置',
     started: '已开始重新处理',
   },
   errors: {
