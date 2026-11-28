@@ -366,12 +366,17 @@ test.describe('模型', () => {
     await dialog.getByLabel('模型名称', { exact: true }).fill('通用向量模型')
     await dialog.getByLabel('模型类型', { exact: true }).selectOption('EMBEDDING')
     await expect(dialog.getByRole('group', { name: '输入类型' })).toHaveCount(0)
-    // 空值由浏览器必填校验拦截，这里验证填写了但不合法的值。
-    await dialog.getByLabel('向量维度', { exact: true }).fill('2001')
+    const dimensions = dialog.getByLabel('向量维度', { exact: true })
+    await expect(dimensions).toHaveAttribute('type', 'number')
+    await expect(dimensions).toHaveAttribute('max', '2000')
+    await dimensions.fill('2001')
     await dialog.getByLabel('最大输入长度', { exact: true }).fill('0')
+    expect(
+      await dimensions.evaluate((input: HTMLInputElement) => input.validity.rangeOverflow),
+    ).toBe(true)
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    await expect(page.locator('.toast').last()).toContainText('向量维度必须是 1 到 2000 的整数')
-    await dialog.getByLabel('向量维度', { exact: true }).fill('2000')
+    await expect(dimensions).toBeFocused()
+    await dimensions.fill('2000')
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page.locator('.toast').last()).toContainText('最大输入长度必须是正整数')
     await dialog.getByLabel('最大输入长度', { exact: true }).fill('8192')
