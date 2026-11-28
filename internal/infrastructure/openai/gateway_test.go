@@ -189,6 +189,22 @@ func TestEmbeddingsForwarding(t *testing.T) {
 	}
 }
 
+func TestRerankForwardingUsesConfiguredProviderBase(t *testing.T) {
+	client := NewGatewayClient(time.Second)
+	client.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://api.example.com/v2/rerank" || r.Header.Get("Authorization") != "Bearer rerank-key" {
+			t.Fatalf("unexpected rerank request: %s %s", r.URL, r.Header.Get("Authorization"))
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"results":[]}`))}, nil
+	})
+	response, err := client.Open(context.Background(), gw.Route{BaseURL: "https://api.example.com/v2", EndpointProtocol: gw.OpenAIEndpoint},
+		gw.Request{Protocol: gw.OpenAIRerankProtocol, Path: "/v1/rerank", Body: []byte(`{"model":"rerank"}`)}, []byte("rerank-key"))
+	if err != nil || response.Status != http.StatusOK {
+		t.Fatalf("rerank response = %+v, %v", response, err)
+	}
+	_ = response.Body.Close()
+}
+
 func TestCodexSubscriptionResponsesForwarding(t *testing.T) {
 	c := NewGatewayClient(time.Second)
 	var headers http.Header

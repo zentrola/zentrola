@@ -1,6 +1,8 @@
 -- name: KnowledgeBases :many
 SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code AS embedding_model_code,
-       m.display_name AS embedding_model_name,kb.embedding_dimensions,kb.embedding_version,
+       m.display_name AS embedding_model_name,kb.rerank_model_id,
+       rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,
+       kb.embedding_dimensions,kb.embedding_version,
        kb.chunk_target_tokens,kb.chunk_max_tokens,kb.chunk_overlap_tokens,kb.chunk_config_version,
        kb.reindex_started_at,kb.created_at,kb.updated_at,
        (SELECT count(*) FROM knowledge_article a WHERE a.knowledge_base_id=kb.id)::bigint AS article_count,
@@ -12,6 +14,7 @@ SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code
         + (SELECT count(*) FROM knowledge_file f WHERE f.knowledge_base_id=kb.id AND f.status='FAILED'))::bigint AS failed_count
 FROM knowledge_base kb
 JOIN model m ON m.id=kb.embedding_model_id
+LEFT JOIN model rm ON rm.id=kb.rerank_model_id
 WHERE NOT kb.is_deleted
   AND (sqlc.arg(status)::text = '' OR kb.status = sqlc.arg(status)::text)
   AND (sqlc.arg(name_pattern)::text = '' OR kb.name ILIKE sqlc.arg(name_pattern)::text ESCAPE '\')
@@ -26,7 +29,9 @@ WHERE NOT is_deleted AND (sqlc.arg(status)::text = '' OR status = sqlc.arg(statu
 
 -- name: KnowledgeBase :one
 SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code AS embedding_model_code,
-       m.display_name AS embedding_model_name,kb.embedding_dimensions,kb.embedding_version,
+       m.display_name AS embedding_model_name,kb.rerank_model_id,
+       rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,
+       kb.embedding_dimensions,kb.embedding_version,
        kb.chunk_target_tokens,kb.chunk_max_tokens,kb.chunk_overlap_tokens,kb.chunk_config_version,
        kb.reindex_started_at,kb.created_at,kb.updated_at,
        (SELECT count(*) FROM knowledge_article a WHERE a.knowledge_base_id=kb.id)::bigint AS article_count,
@@ -38,6 +43,7 @@ SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code
         + (SELECT count(*) FROM knowledge_file f WHERE f.knowledge_base_id=kb.id AND f.status='FAILED'))::bigint AS failed_count
 FROM knowledge_base kb
 JOIN model m ON m.id=kb.embedding_model_id
+LEFT JOIN model rm ON rm.id=kb.rerank_model_id
 WHERE kb.id=$1 AND NOT kb.is_deleted;
 
 -- name: LockKnowledgeBase :one
@@ -49,10 +55,21 @@ SELECT m.id,m.status,m.model_type,m.display_name,m.embedding_dimensions,m.suppor
        (SELECT count(*) FROM provider_model pm WHERE pm.model_id=m.id AND NOT pm.is_deleted)::bigint AS mapping_count
 FROM model m WHERE m.id=$1 AND NOT m.is_deleted;
 
+-- name: KnowledgeRerankModel :one
+SELECT m.id,m.status,m.model_type,
+       (SELECT count(*) FROM provider_model pm JOIN provider p ON p.id=pm.provider_id
+        JOIN provider_endpoint pe ON pe.provider_id=p.id AND pe.protocol_type='OPENAI'
+        WHERE pm.model_id=m.id AND NOT pm.is_deleted AND NOT p.is_deleted AND p.status='ACTIVE')::bigint AS mapping_count
+FROM model m WHERE m.id=$1 AND NOT m.is_deleted;
+
 -- name: CreateKnowledgeBase :exec
-INSERT INTO knowledge_base(id,status,name,description,embedding_model_id,embedding_dimensions,
+INSERT INTO knowledge_base(id,status,name,description,embedding_model_id,rerank_model_id,embedding_dimensions,
     chunk_target_tokens,chunk_max_tokens,chunk_overlap_tokens,created_by,updated_by,created_at,updated_at)
-VALUES($1,'READY',$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$10);
+VALUES($1,'READY',$2,$3,$4,sqlc.narg(rerank_model_id),$5,$6,$7,$8,$9,$9,$10,$10);
+
+-- name: UpdateKnowledgeBaseRerank :exec
+UPDATE knowledge_base SET rerank_model_id=sqlc.narg(rerank_model_id),updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
+WHERE id=sqlc.arg(id) AND NOT is_deleted;
 
 -- name: UpdateKnowledgeBaseInfo :exec
 UPDATE knowledge_base SET name=$2,description=$3,updated_by=$4,updated_at=$5 WHERE id=$1 AND NOT is_deleted;

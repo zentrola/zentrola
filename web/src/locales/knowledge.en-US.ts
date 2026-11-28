@@ -29,6 +29,10 @@ export default {
     modelPlaceholder: 'Select an embedding model',
     modelHint:
       'Only active embedding models within the knowledge base dimension limit and served by exactly one provider can be used',
+    rerankModel: 'Rerank model',
+    rerankNone: 'Do not use',
+    rerankHint:
+      'Optional. Reranks retrieved text and can use a different provider from embeddings. Changing it does not reprocess documents.',
     noModels:
       'No embedding model is available for knowledge bases. Check its dimensions, custom dimension support, and provider mapping.',
     dimensions: 'Dimensions',
@@ -93,6 +97,7 @@ export default {
     chunkOverlap: 'The overlap must be less than the target',
     name: 'Enter a name of at most 128 bytes',
     description: 'The description can be at most 2000 bytes',
+    rerankModel: 'Choose an available rerank model',
     categoryName: 'Enter a category name of at most 128 bytes',
     sortOrder: 'The sort order must be an integer',
     title: 'Enter a title of at most 512 bytes',
@@ -216,6 +221,9 @@ export default {
     keywords: 'Keywords',
     resultCount: '{count} result(s)',
     timing: '{totalMs} ms (embedding {embedMs} ms, vector {vectorMs} ms, keyword {keywordMs} ms)',
+    rerankFallback: 'Reranking is unavailable; the original order was used for this search.',
+    rerankApplied: 'Reranked ({value} ms)',
+    rerankScore: 'Rerank score {value}',
     source: { ARTICLE: 'Article', FILE: 'File' },
     score: 'Score {value}',
     vectorRank: 'Vector #{rank} (distance {distance})',

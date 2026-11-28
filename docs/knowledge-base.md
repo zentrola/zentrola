@@ -37,6 +37,7 @@ On the **Knowledge bases** page, click **New knowledge base** and fill in:
 | Name | Up to 128 bytes, unique among knowledge bases that are not deleted. |
 | Description | Optional, up to 2000 bytes. |
 | Embedding model | Only enabled embedding models served by exactly one provider can be selected. |
+| Rerank model | Optional. Select an enabled rerank model with an OpenAI-compatible provider mapping, or leave it as **None**. The embedding and rerank models may use different providers. The rerank provider must support `POST /rerank` with `model`, `query`, `documents`, and `top_n`, and return `results` with `index` and `relevance_score`. This is a provider compatibility protocol, not an OpenAI official rerank API. |
 | Dimensions | `1` to `2000`, and no more than the model's default dimensions. When the model does not support custom dimensions, only the default is allowed. Fewer dimensions use less storage and may slightly reduce search quality. |
 | Chunking | In tokens: target `400`, maximum `800`, and overlap `50` by default. Values range from `50` to `8000`; the target cannot exceed the maximum, the overlap must be less than the target, and the maximum cannot exceed the model's max input tokens. |
 
@@ -48,7 +49,7 @@ The list shows the embedding model, chunking parameters, and the number of artic
 | Reprocessing | All content is being reprocessed after a vector settings change, and the list shows progress. Search works but results are incomplete, and the knowledge base cannot be disabled. |
 | Disabled | Not searchable and new content is not processed. Existing content is kept and resumes when re-enabled. Vector settings cannot be changed while disabled. |
 
-**Edit** changes only the name and description. Deleting a knowledge base permanently removes all its categories, articles, files, chunks, and original files. Usage records and operation logs are kept.
+**Edit** changes the name, description, and optional rerank model. Changing the rerank model takes effect on the next search without reprocessing content or changing stored vectors. A rerank model used by a knowledge base cannot be disabled, deleted, or have its code or type changed until the knowledge base switches away from it. Deleting a knowledge base permanently removes all its categories, articles, files, chunks, and original files. Usage records and operation logs are kept.
 
 ## 3. Categories
 
@@ -132,7 +133,7 @@ Search runs two paths at the same time:
 - **Vector search** embeds the question and finds the most similar chunks.
 - **Keyword search** extracts up to 5 keywords from the question (common stop words are removed, and longer Chinese segments are split into adjacent two-character terms) and ranks chunks by the number of matched keywords and their similarity.
 
-The two result lists are merged with Reciprocal Rank Fusion (RRF). Each result shows the source type (article or file), category path, title, heading path or page range, chunk text, fused score, and its rank in each path. The top of the page shows the search mode and the time spent in each stage.
+The two result lists are merged with Reciprocal Rank Fusion (RRF). If a rerank model is configured, up to 50 fused candidates are sent to its provider and then ordered by relevance score; the requested number of results is returned afterward. Reranking has a 10-second timeout. If it fails or returns an invalid response, search returns the original RRF order and shows a fallback notice. Each result shows the source type (article or file), category path, title, heading path or page range, chunk text, fused score, rerank score when available, and its rank in each path. The top of the page shows the search mode and the time spent in each stage.
 
 The search mode falls back automatically in the following cases, and the page shows a notice:
 
@@ -146,11 +147,15 @@ When neither path is available, `KNOWLEDGE_SEARCH_UNAVAILABLE` is returned; try 
 
 ## 9. Usage and cost
 
-Embedding usage from background processing and search is recorded under the built-in system principal "知识库" (knowledge base), together with the knowledge base it belongs to. It appears as **System (knowledge base)** on the **Usage analytics** and **Cost management** pages, separate from users and applications. Embedding models are billed on input tokens only: configure an input price for the model in the provider credential's model prices; the output price can be 0.
+Embedding usage from background processing and search, and rerank usage from search, are recorded under the built-in system principal "知识库" (knowledge base), together with the knowledge base they belong to. They appear as **System (knowledge base)** on the **Usage analytics** and **Cost management** pages, separate from users and applications. Embedding models are billed on input tokens only: configure an input price for the model in the provider credential's model prices; the output price can be 0. Rerank cost requires a model price and token usage reported by the provider.
 
 ## 10. Troubleshooting
 
 **No embedding model can be selected when creating a knowledge base.** Make sure the model type is **Embedding**, the model is enabled, and it is mapped on exactly one provider.
+
+**No rerank model can be selected.** Make sure its model type is **Rerank**, it is enabled, and an active provider has an OpenAI-compatible endpoint and model mapping. Check that its upstream supports the `/rerank` request and response format described above.
+
+**Search shows a rerank fallback notice.** The provider failed, timed out, or returned an invalid response. Search still returns the RRF results; check the provider configuration and logs.
 
 **Disabling, deleting, or editing an embedding model reports `EMBEDDING_MODEL_IN_USE`.** A knowledge base uses the model. Switch those knowledge bases to another model in **Vector settings**, or delete them, and then try again.
 

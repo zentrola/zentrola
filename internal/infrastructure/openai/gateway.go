@@ -72,7 +72,7 @@ func (c *GatewayClient) Open(ctx context.Context, route gw.Route, input gw.Reque
 		return nil, gw.ErrRoute
 	}
 	if !gw.IsOpenAIProtocol(input.Protocol) ||
-		(input.Path != "/v1/chat/completions" && input.Path != "/v1/responses" && input.Path != "/v1/images/generations" && input.Path != "/v1/embeddings") || input.BetaQuery {
+		(input.Path != "/v1/chat/completions" && input.Path != "/v1/responses" && input.Path != "/v1/images/generations" && input.Path != "/v1/embeddings" && input.Path != "/v1/rerank") || input.BetaQuery {
 		return nil, gw.ErrInvalid
 	}
 	if !provider.ValidCredential(requestCredential) {
@@ -84,6 +84,8 @@ func (c *GatewayClient) Open(ctx context.Context, route gw.Route, input gw.Reque
 		upstreamPath = "/images/generations"
 	} else if route.AuthType != "SUBSCRIPTION" && input.Protocol == gw.OpenAIEmbeddingsProtocol {
 		upstreamPath = "/embeddings"
+	} else if route.AuthType != "SUBSCRIPTION" && input.Protocol == gw.OpenAIRerankProtocol {
+		upstreamPath = "/rerank"
 	}
 	// 请求使用独立的可取消 context，供响应体空闲超时时中断上游连接。
 	requestCtx, cancel := context.WithCancel(ctx)

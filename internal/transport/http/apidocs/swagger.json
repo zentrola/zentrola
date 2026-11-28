@@ -2413,6 +2413,7 @@
                             "OPENAI_RESPONSES",
                             "OPENAI_IMAGES",
                             "OPENAI_EMBEDDINGS",
+                            "OPENAI_RERANK",
                             "ANTHROPIC_MESSAGES"
                         ],
                         "type": "string",
@@ -4458,7 +4459,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "向量模型必须是已启用、只由一个服务商提供的向量模型；维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50。",
+                "description": "向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容的服务商映射。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50。",
                 "consumes": [
                     "application/json"
                 ],
@@ -5483,6 +5484,94 @@
                 }
             }
         },
+        "/api/v1/knowledge-bases/{id}/rerank": {
+            "post": {
+                "security": [
+                    {
+                        "AdminBearer": []
+                    }
+                ],
+                "description": "可选的重排序模型须已启用且有 OpenAI 兼容的服务商映射；null 表示不使用。修改后立即影响检索，不重新处理文档。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "知识库"
+                ],
+                "summary": "修改知识库重排序模型",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "知识库 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "重排序模型",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/http.KnowledgeRerankRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/knowledge.KnowledgeBase"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/knowledge-bases/{id}/search": {
             "post": {
                 "security": [
@@ -5490,7 +5579,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "混合检索：问题向量化后走向量检索，同时拆出关键词走 pg_bigm 关键词检索，两路结果按 RRF 融合后返回前 topK 条切块（默认 5，最多 20）。问题向量化失败时只用关键词检索（mode=KEYWORD_ONLY），拆不出关键词时只用向量检索（mode=VECTOR_ONLY）；两路都无法进行时返回 KNOWLEDGE_SEARCH_UNAVAILABLE。重新处理中照常检索，reindexing=true 并给出进度，结果只覆盖已处理完的内容。停用的知识库不能检索。问题的向量化用量记在该知识库名下。",
+                "description": "混合检索：向量与 pg_bigm 关键词两路结果按 RRF 融合；配置重排序模型时对最多 50 条候选重排，再返回前 topK 条（默认 5，最多 20）。重排失败时回退 RRF，并返回 rerankErrorCode。问题向量化失败时只用关键词检索（mode=KEYWORD_ONLY），拆不出关键词时只用向量检索（mode=VECTOR_ONLY）；两路都无法进行时返回 KNOWLEDGE_SEARCH_UNAVAILABLE。重新处理中结果只覆盖已处理完的内容。停用的知识库不能检索。",
                 "consumes": [
                     "application/json"
                 ],
@@ -13335,6 +13424,10 @@
                 },
                 "name": {
                     "type": "string"
+                },
+                "rerankModelId": {
+                    "type": "string",
+                    "example": "0"
                 }
             }
         },
@@ -13429,6 +13522,15 @@
                 },
                 "info": {
                     "$ref": "#/definitions/http.KnowledgeBaseInfoRequest"
+                }
+            }
+        },
+        "http.KnowledgeRerankRequest": {
+            "type": "object",
+            "properties": {
+                "rerankModelId": {
+                    "type": "string",
+                    "example": "0"
                 }
             }
         },
@@ -14763,6 +14865,16 @@
                 "reindexStartedAt": {
                     "type": "string"
                 },
+                "rerankModelCode": {
+                    "type": "string"
+                },
+                "rerankModelId": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "rerankModelName": {
+                    "type": "string"
+                },
                 "status": {
                     "type": "string"
                 },
@@ -14830,6 +14942,9 @@
                 "pageStart": {
                     "type": "integer"
                 },
+                "rerankScore": {
+                    "type": "number"
+                },
                 "score": {
                     "type": "number"
                 },
@@ -14889,6 +15004,12 @@
                 "reindexing": {
                     "type": "boolean"
                 },
+                "rerankApplied": {
+                    "type": "boolean"
+                },
+                "rerankErrorCode": {
+                    "type": "string"
+                },
                 "results": {
                     "type": "array",
                     "items": {
@@ -14907,6 +15028,9 @@
                     "type": "integer"
                 },
                 "keywordMs": {
+                    "type": "integer"
+                },
+                "rerankMs": {
                     "type": "integer"
                 },
                 "totalMs": {

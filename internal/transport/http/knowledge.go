@@ -43,7 +43,7 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 	}, func(value kb.KnowledgeBase) int64 { return value.ID }, "status", "keyword"))
 	// @Summary 创建知识库
 	// @Tags 知识库
-	// @Description 向量模型必须是已启用、只由一个服务商提供的向量模型；维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50。
+	// @Description 向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容的服务商映射。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
@@ -100,6 +100,21 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 		data, err := k.UpdateKnowledgeBase(req.Context(), adminFrom(req), id, input.Name, input.Description, requestMeta(req))
 		adminResult(w, req, http.StatusOK, data, err)
 	})
+	// @Summary 修改知识库重排序模型
+	// @Tags 知识库
+	// @Description 可选的重排序模型须已启用且有 OpenAI 兼容的服务商映射；null 表示不使用。修改后立即影响检索，不重新处理文档。
+	// @Accept json
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "知识库 ID"
+	// @Param body body KnowledgeRerankRequest true "重排序模型"
+	// @Success 200 {object} response{data=kb.KnowledgeBase}
+	// @Failure 400,401,404,409,503 {object} response
+	// @Router /api/v1/knowledge-bases/{id}/rerank [post]
+	r.Post("/knowledge-bases/{id}/rerank", idBodyHandler(func(w http.ResponseWriter, req *http.Request, id int64, input KnowledgeRerankRequest) {
+		data, err := k.UpdateKnowledgeBaseRerank(req.Context(), adminFrom(req), id, input.RerankModelID, requestMeta(req))
+		adminResult(w, req, http.StatusOK, data, err)
+	}))
 	// @Summary 预估重新处理的影响
 	// @Tags 知识库
 	// @Description 按新的向量模型、维度和切块参数预估影响范围，不做修改：将删除的切块数、需重新处理的文章与文件数、按现有切块估算的 Token 数。
@@ -196,6 +211,7 @@ type KnowledgeBaseRequest struct {
 	Name                string `json:"name" binding:"required"`
 	Description         string `json:"description"`
 	EmbeddingModelID    int64  `json:"embeddingModelId,string" binding:"required"`
+	RerankModelID       *int64 `json:"rerankModelId,string"`
 	EmbeddingDimensions int    `json:"embeddingDimensions" binding:"required" minimum:"1" maximum:"2000"`
 	ChunkTargetTokens   *int   `json:"chunkTargetTokens" minimum:"50" maximum:"8000" example:"400"`
 	ChunkMaxTokens      *int   `json:"chunkMaxTokens" minimum:"50" maximum:"8000" example:"800"`
@@ -207,7 +223,7 @@ func (r *KnowledgeBaseRequest) Normalize() {
 }
 
 func (r KnowledgeBaseRequest) Valid() bool {
-	return r.EmbeddingModelID > 0 && r.EmbeddingDimensions > 0
+	return r.EmbeddingModelID > 0 && r.EmbeddingDimensions > 0 && (r.RerankModelID == nil || *r.RerankModelID > 0)
 }
 
 func (r KnowledgeBaseRequest) input() kb.KnowledgeBaseInput {
@@ -218,7 +234,7 @@ func (r KnowledgeBaseRequest) input() kb.KnowledgeBaseInput {
 		return *v
 	}
 	return kb.KnowledgeBaseInput{
-		Name: r.Name, Description: r.Description,
+		Name: r.Name, Description: r.Description, RerankModelID: r.RerankModelID,
 		VectorConfig: kb.VectorConfig{
 			EmbeddingModelID: r.EmbeddingModelID, EmbeddingDimensions: r.EmbeddingDimensions,
 			ChunkTargetTokens:  value(r.ChunkTargetTokens, kb.DefaultTargetTokens),
@@ -227,6 +243,13 @@ func (r KnowledgeBaseRequest) input() kb.KnowledgeBaseInput {
 		},
 	}
 }
+
+type KnowledgeRerankRequest struct {
+	RerankModelID *int64 `json:"rerankModelId,string"`
+}
+
+func (*KnowledgeRerankRequest) Normalize()   {}
+func (r KnowledgeRerankRequest) Valid() bool { return r.RerankModelID == nil || *r.RerankModelID > 0 }
 
 type KnowledgeBaseInfoRequest struct {
 	Name        string `json:"name" binding:"required"`
@@ -278,6 +301,7 @@ var knowledgeErrorMappings = []applicationErrorMapping{
 	{kb.ErrConflict, http.StatusConflict, "CONFLICT", "The request conflicts with the current state."},
 	{kb.ErrNameExists, http.StatusConflict, "KNOWLEDGE_BASE_NAME_EXISTS", "A knowledge base with this name already exists."},
 	{kb.ErrEmbeddingModelUnavailable, http.StatusConflict, "KNOWLEDGE_EMBEDDING_MODEL_UNAVAILABLE", "Choose an active embedding model that is served by exactly one provider."},
+	{kb.ErrRerankModelUnavailable, http.StatusConflict, "KNOWLEDGE_RERANK_MODEL_UNAVAILABLE", "Choose an active rerank model with an OpenAI-compatible provider mapping."},
 	{kb.ErrStateConflict, http.StatusConflict, "KNOWLEDGE_BASE_STATE_CONFLICT", "The knowledge base status does not allow this operation."},
 }
 
@@ -286,6 +310,7 @@ var knowledgeMappings = append(append(append([]applicationErrorMapping(nil), man
 	knowledgeErrorMappings...), append(append(knowledgeContentErrorMappings, knowledgeFileErrorMappings...), knowledgeSearchErrorMappings...)...)
 
 var _ requestPayload = (*KnowledgeBaseRequest)(nil)
+var _ requestPayload = (*KnowledgeRerankRequest)(nil)
 var _ requestPayload = (*KnowledgeBaseInfoRequest)(nil)
 var _ requestPayload = (*KnowledgeVectorConfigRequest)(nil)
 var _ requestPayload = (*KnowledgeReconfigureRequest)(nil)

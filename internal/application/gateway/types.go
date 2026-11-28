@@ -80,17 +80,21 @@ const OpenAIProtocol = "OPENAI_CHAT"
 const OpenAIResponsesProtocol = "OPENAI_RESPONSES"
 const OpenAIImagesProtocol = "OPENAI_IMAGES"
 const OpenAIEmbeddingsProtocol = "OPENAI_EMBEDDINGS"
+const OpenAIRerankProtocol = "OPENAI_RERANK"
 
 // IsOpenAIProtocol 判断客户端协议是否属于 OpenAI 协议族。
 func IsOpenAIProtocol(protocol string) bool {
 	return protocol == OpenAIProtocol || protocol == OpenAIResponsesProtocol ||
-		protocol == OpenAIImagesProtocol || protocol == OpenAIEmbeddingsProtocol
+		protocol == OpenAIImagesProtocol || protocol == OpenAIEmbeddingsProtocol || protocol == OpenAIRerankProtocol
 }
 
 // RequiredModelType 返回客户端协议要求的模型类型：向量化接口只接受向量模型，其余接口只接受对话模型。
 func RequiredModelType(protocol string) string {
 	if protocol == OpenAIEmbeddingsProtocol {
 		return catalog.ModelTypeEmbedding
+	}
+	if protocol == OpenAIRerankProtocol {
+		return catalog.ModelTypeRerank
 	}
 	return catalog.ModelTypeChat
 }
@@ -375,6 +379,7 @@ func (s *Service) Forward(ctx context.Context, identity appsec.PrincipalIdentity
 		(request.Protocol == OpenAIResponsesProtocol && request.Path != "/v1/responses") ||
 		(request.Protocol == OpenAIImagesProtocol && request.Path != "/v1/images/generations") ||
 		(request.Protocol == OpenAIEmbeddingsProtocol && request.Path != "/v1/embeddings") ||
+		(request.Protocol == OpenAIRerankProtocol && request.Path != "/v1/rerank") ||
 		(request.Protocol != AnthropicProtocol && !IsOpenAIProtocol(request.Protocol)) {
 		return nil, ErrInvalid
 	}
@@ -387,7 +392,7 @@ func (s *Service) Forward(ctx context.Context, identity appsec.PrincipalIdentity
 		return nil, err
 	}
 	// 向量化接口没有流式响应。
-	if (request.Path == "/v1/messages/count_tokens" || request.Protocol == OpenAIEmbeddingsProtocol) && parsed.Stream {
+	if (request.Path == "/v1/messages/count_tokens" || request.Protocol == OpenAIEmbeddingsProtocol || request.Protocol == OpenAIRerankProtocol) && parsed.Stream {
 		return nil, ErrInvalid
 	}
 	routes, err := s.routes(ctx, identity, parsed.Model, request.Protocol)

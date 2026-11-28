@@ -31,6 +31,7 @@ type Service struct {
 
 	search   SearchStore
 	embedder Embedder
+	reranker Reranker
 
 	// runIndexTask 在后台执行向量索引维护；indexTasks 让 Close 等待进行中的任务，indexMu 让任务串行执行。
 	runIndexTask func(func())
@@ -120,6 +121,17 @@ func checkEmbeddingModel(model EmbeddingModel, c VectorConfig) error {
 	return nil
 }
 
+func checkRerankModel(model RerankModel) error {
+	if model.Type != catalog.ModelTypeRerank || model.Status != "ACTIVE" || model.MappingCount == 0 {
+		return ErrRerankModelUnavailable
+	}
+	return nil
+}
+
+func sameOptionalModel(a, b *int64) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
+}
+
 func (s *Service) KnowledgeBases(ctx context.Context, actor admin.Identity, page Page, filter BaseFilter) (PageData[KnowledgeBase], error) {
 	filter.Keyword = strings.TrimSpace(filter.Keyword)
 	if page.After < 0 || page.Limit < 1 || !validStatusFilter(filter.Status) ||
@@ -152,7 +164,8 @@ func (s *Service) KnowledgeBase(ctx context.Context, actor admin.Identity, id in
 }
 
 func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity, input KnowledgeBaseInput, meta appsec.RequestMeta) (KnowledgeBase, error) {
-	if !validText(input.Name, 128) || !validDescription(input.Description) || !validVectorConfig(input.VectorConfig) {
+	if !validText(input.Name, 128) || !validDescription(input.Description) || !validVectorConfig(input.VectorConfig) ||
+		(input.RerankModelID != nil && *input.RerankModelID <= 0) {
 		return KnowledgeBase{}, appsec.ErrInvalidArgument
 	}
 	id, err := s.nextID(ctx)
@@ -162,6 +175,7 @@ func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity,
 	record := KnowledgeBaseRecord{
 		ID: id, Status: StatusReady, Name: input.Name, Description: input.Description,
 		EmbeddingModelID: input.EmbeddingModelID, EmbeddingDimensions: input.EmbeddingDimensions, EmbeddingVersion: 1,
+		RerankModelID:     input.RerankModelID,
 		ChunkTargetTokens: input.ChunkTargetTokens, ChunkMaxTokens: input.ChunkMaxTokens,
 		ChunkOverlapTokens: input.ChunkOverlapTokens, ChunkConfigVersion: 1,
 	}
@@ -173,6 +187,15 @@ func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity,
 		}
 		if err := checkEmbeddingModel(model, input.VectorConfig); err != nil {
 			return err
+		}
+		if input.RerankModelID != nil {
+			rerank, err := w.RerankModel(ctx, *input.RerankModelID)
+			if err != nil {
+				return err
+			}
+			if err := checkRerankModel(rerank); err != nil {
+				return err
+			}
 		}
 		if err := w.CreateKnowledgeBase(ctx, record, s.businessTime()); err != nil {
 			return err
@@ -187,6 +210,42 @@ func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity,
 	}
 	s.scheduleIndexes(ctx, id)
 	return created, nil
+}
+
+// UpdateKnowledgeBaseRerank 修改检索模型，不修改向量代次或重新处理文档。
+func (s *Service) UpdateKnowledgeBaseRerank(ctx context.Context, actor admin.Identity, id int64, modelID *int64, meta appsec.RequestMeta) (KnowledgeBase, error) {
+	if id <= 0 || (modelID != nil && *modelID <= 0) {
+		return KnowledgeBase{}, appsec.ErrInvalidArgument
+	}
+	var result KnowledgeBase
+	err := s.store.Write(ctx, actor, func(w Writer) error {
+		current, err := w.LockKnowledgeBase(ctx, id)
+		if err != nil {
+			return err
+		}
+		if sameOptionalModel(current.RerankModelID, modelID) {
+			result, err = w.KnowledgeBase(ctx, id)
+			return err
+		}
+		if modelID != nil {
+			model, err := w.RerankModel(ctx, *modelID)
+			if err != nil {
+				return err
+			}
+			if err := checkRerankModel(model); err != nil {
+				return err
+			}
+		}
+		if err := w.UpdateKnowledgeBaseRerank(ctx, id, modelID, s.businessTime()); err != nil {
+			return err
+		}
+		if result, err = w.KnowledgeBase(ctx, id); err != nil {
+			return err
+		}
+		return w.Audit(ctx, Audit{Event: operation.KnowledgeBaseUpdate, Target: TargetKnowledgeBase, ID: id, Name: current.Name,
+			Before: map[string]any{"rerankModelId": current.RerankModelID}, After: map[string]any{"rerankModelId": modelID}}, meta)
+	})
+	return result, err
 }
 
 // Close 等待进行中的向量索引维护任务结束；超过 ctx 期限时返回 ctx 的错误。中断的 CONCURRENTLY 建索引会留下

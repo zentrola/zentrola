@@ -14,6 +14,9 @@ export function createKnowledgeState() {
       embeddingModelId: '91',
       embeddingModelCode: 'text-embedding-v4',
       embeddingModelName: '文本向量 V4',
+      rerankModelId: null,
+      rerankModelCode: null,
+      rerankModelName: null,
       embeddingDimensions: 1024,
       embeddingVersion: 1,
       chunkTargetTokens: 400,
@@ -227,6 +230,7 @@ export function handleKnowledge(ctx: MockContext): MockResult {
       if (state.bases.some((base) => base.name === body.name))
         return reply(null, 409, 'KNOWLEDGE_BASE_NAME_EXISTS')
       const model = ctx.state.models.find((item: any) => item.id === body.embeddingModelId)
+      const rerankModel = ctx.state.models.find((item: any) => item.id === body.rerankModelId)
       const base = {
         id: state.next(),
         status: 'READY',
@@ -235,6 +239,9 @@ export function handleKnowledge(ctx: MockContext): MockResult {
         embeddingModelId: body.embeddingModelId,
         embeddingModelCode: model?.code ?? '',
         embeddingModelName: model?.name ?? '',
+        rerankModelId: body.rerankModelId ?? null,
+        rerankModelCode: rerankModel?.code ?? null,
+        rerankModelName: rerankModel?.name ?? null,
         embeddingDimensions: body.embeddingDimensions,
         embeddingVersion: 1,
         chunkTargetTokens: body.chunkTargetTokens,
@@ -266,6 +273,15 @@ export function handleKnowledge(ctx: MockContext): MockResult {
     }
     if (action === 'status' && method === 'POST') {
       base.status = body.status === 'ACTIVE' ? 'READY' : 'DISABLED'
+      return reply(baseView(state, base))
+    }
+    if (action === 'rerank' && method === 'POST') {
+      const model = ctx.state.models.find((item: any) => item.id === body.rerankModelId)
+      Object.assign(base, {
+        rerankModelId: body.rerankModelId ?? null,
+        rerankModelCode: model?.code ?? null,
+        rerankModelName: model?.name ?? null,
+      })
       return reply(baseView(state, base))
     }
     if (action === 'reindex-estimate' && method === 'POST') {

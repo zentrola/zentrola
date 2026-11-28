@@ -274,6 +274,32 @@ func (q *Queries) GatewayModel(ctx context.Context, modelCode string) (GatewayMo
 	return i, err
 }
 
+const gatewayRerankModel = `-- name: GatewayRerankModel :one
+SELECT id,model_code,display_name,status,model_type
+FROM model WHERE id=$1 AND NOT is_deleted
+`
+
+type GatewayRerankModelRow struct {
+	ID          int64
+	ModelCode   string
+	DisplayName string
+	Status      string
+	ModelType   string
+}
+
+func (q *Queries) GatewayRerankModel(ctx context.Context, id int64) (GatewayRerankModelRow, error) {
+	row := q.db.QueryRow(ctx, gatewayRerankModel, id)
+	var i GatewayRerankModelRow
+	err := row.Scan(
+		&i.ID,
+		&i.ModelCode,
+		&i.DisplayName,
+		&i.Status,
+		&i.ModelType,
+	)
+	return i, err
+}
+
 const gatewayResourceCredential = `-- name: GatewayResourceCredential :one
 SELECT credential_ciphertext,credential_nonce,key_version
 FROM provider_credential

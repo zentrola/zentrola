@@ -34,6 +34,7 @@ var (
 	ErrNameExists = errors.New("knowledge base name already exists")
 	// ErrEmbeddingModelUnavailable 表示所选模型不是已启用、且只由一个服务商提供的向量模型。
 	ErrEmbeddingModelUnavailable = errors.New("embedding model unavailable for knowledge base")
+	ErrRerankModelUnavailable    = errors.New("rerank model unavailable for knowledge base")
 	// ErrStateConflict 表示知识库当前状态不允许该操作，例如重新处理中停用、停用状态下修改配置。
 	ErrStateConflict = errors.New("knowledge base state conflict")
 	// ErrCategoryNotFound 表示引用的分类不存在或不属于该知识库（父分类、文章分类、筛选条件）。
@@ -50,7 +51,7 @@ var (
 )
 
 var publicErrors = []error{
-	ErrConflict, ErrNameExists, ErrEmbeddingModelUnavailable, ErrStateConflict,
+	ErrConflict, ErrNameExists, ErrEmbeddingModelUnavailable, ErrRerankModelUnavailable, ErrStateConflict,
 	ErrCategoryNotFound, ErrCategoryNameExists, ErrCategoryNotEmpty, ErrCategoryTooDeep, ErrCategoryCycle, ErrNotRetryable, ErrStoredFileMissing,
 	ErrFileNameInvalid, ErrFileTypeUnsupported, ErrFileTooLarge, ErrFileEmpty, ErrFileInvalidPDF, ErrFileEncodingUnsupported,
 	ErrTooManyFiles, ErrSearchUnavailable,
@@ -88,6 +89,9 @@ type KnowledgeBase struct {
 	EmbeddingModelID    int64      `json:"embeddingModelId,string"`
 	EmbeddingModelCode  string     `json:"embeddingModelCode"`
 	EmbeddingModelName  string     `json:"embeddingModelName"`
+	RerankModelID       *int64     `json:"rerankModelId,string"`
+	RerankModelCode     *string    `json:"rerankModelCode"`
+	RerankModelName     *string    `json:"rerankModelName"`
 	EmbeddingDimensions int        `json:"embeddingDimensions"`
 	EmbeddingVersion    int        `json:"embeddingVersion"`
 	ChunkTargetTokens   int        `json:"chunkTargetTokens"`
@@ -109,6 +113,7 @@ func (b KnowledgeBase) record() KnowledgeBaseRecord {
 	return KnowledgeBaseRecord{
 		ID: b.ID, Status: b.Status, Name: b.Name, Description: b.Description,
 		EmbeddingModelID: b.EmbeddingModelID, EmbeddingDimensions: b.EmbeddingDimensions, EmbeddingVersion: b.EmbeddingVersion,
+		RerankModelID:     b.RerankModelID,
 		ChunkTargetTokens: b.ChunkTargetTokens, ChunkMaxTokens: b.ChunkMaxTokens, ChunkOverlapTokens: b.ChunkOverlapTokens,
 		ChunkConfigVersion: b.ChunkConfigVersion,
 	}
@@ -124,8 +129,9 @@ type VectorConfig struct {
 }
 
 type KnowledgeBaseInput struct {
-	Name        string
-	Description string
+	Name          string
+	Description   string
+	RerankModelID *int64
 	VectorConfig
 }
 
@@ -151,6 +157,13 @@ type EmbeddingModel struct {
 	MappingCount             int64
 }
 
+type RerankModel struct {
+	ID           int64
+	Status       string
+	Type         string
+	MappingCount int64
+}
+
 // KnowledgeBaseRecord 是写入用例需要的知识库当前配置（加锁读取）。
 type KnowledgeBaseRecord struct {
 	ID                  int64
@@ -158,6 +171,7 @@ type KnowledgeBaseRecord struct {
 	Name                string
 	Description         string
 	EmbeddingModelID    int64
+	RerankModelID       *int64
 	EmbeddingDimensions int
 	EmbeddingVersion    int
 	ChunkTargetTokens   int
@@ -187,6 +201,7 @@ type Reader interface {
 	CountKnowledgeBases(context.Context, BaseFilter) (int64, error)
 	KnowledgeBase(context.Context, int64) (KnowledgeBase, error)
 	EmbeddingModel(context.Context, int64) (EmbeddingModel, error)
+	RerankModel(context.Context, int64) (RerankModel, error)
 	ReindexEstimate(context.Context, int64) (ReindexEstimate, error)
 	KnowledgeBaseExists(context.Context, int64) (bool, error)
 	Categories(context.Context, int64) ([]Category, error)
@@ -211,6 +226,7 @@ type Writer interface {
 	Reader
 	LockKnowledgeBase(context.Context, int64) (KnowledgeBaseRecord, error)
 	CreateKnowledgeBase(context.Context, KnowledgeBaseRecord, time.Time) error
+	UpdateKnowledgeBaseRerank(context.Context, int64, *int64, time.Time) error
 	UpdateKnowledgeBaseInfo(context.Context, int64, string, string, time.Time) error
 	SetKnowledgeBaseStatus(context.Context, int64, string, time.Time) error
 	// ReconfigureKnowledgeBase 更新配置并把知识库置为重新处理中：删除全部切块，文章与文件全部重新排队。

@@ -142,11 +142,13 @@ func knowledgeError(err error) error {
 }
 
 func knowledgeBaseView(id int64, status, name, description string, modelID int64, modelCode, modelName string,
+	rerankID *int64, rerankCode, rerankName *string,
 	dimensions, embeddingVersion, target, max, overlap, chunkVersion int32, reindexStartedAt, createdAt, updatedAt time.Time,
 	reindexing bool, articles, files, chunks, pending, failed int64) kb.KnowledgeBase {
 	view := kb.KnowledgeBase{
 		ID: id, Status: status, Name: name, Description: description,
 		EmbeddingModelID: modelID, EmbeddingModelCode: modelCode, EmbeddingModelName: modelName,
+		RerankModelID: rerankID, RerankModelCode: rerankCode, RerankModelName: rerankName,
 		EmbeddingDimensions: int(dimensions), EmbeddingVersion: int(embeddingVersion),
 		ChunkTargetTokens: int(target), ChunkMaxTokens: int(max), ChunkOverlapTokens: int(overlap),
 		ChunkConfigVersion: int(chunkVersion), ArticleCount: articles, FileCount: files, ChunkCount: chunks,
@@ -169,7 +171,8 @@ func (s *knowledgeSession) KnowledgeBases(ctx context.Context, page kb.Page, fil
 	result := make([]kb.KnowledgeBase, 0, len(rows))
 	for _, r := range rows {
 		result = append(result, knowledgeBaseView(r.ID, r.Status, r.Name, r.Description, r.EmbeddingModelID, r.EmbeddingModelCode,
-			r.EmbeddingModelName, r.EmbeddingDimensions, r.EmbeddingVersion, r.ChunkTargetTokens, r.ChunkMaxTokens,
+			r.EmbeddingModelName, r.RerankModelID, r.RerankModelCode, r.RerankModelName,
+			r.EmbeddingDimensions, r.EmbeddingVersion, r.ChunkTargetTokens, r.ChunkMaxTokens,
 			r.ChunkOverlapTokens, r.ChunkConfigVersion, r.ReindexStartedAt.Time, r.CreatedAt.Time, r.UpdatedAt.Time,
 			r.ReindexStartedAt.Valid, r.ArticleCount, r.FileCount, r.ChunkCount, r.PendingCount, r.FailedCount))
 	}
@@ -188,7 +191,8 @@ func (s *knowledgeSession) KnowledgeBase(ctx context.Context, id int64) (kb.Know
 		return kb.KnowledgeBase{}, err
 	}
 	return knowledgeBaseView(r.ID, r.Status, r.Name, r.Description, r.EmbeddingModelID, r.EmbeddingModelCode,
-		r.EmbeddingModelName, r.EmbeddingDimensions, r.EmbeddingVersion, r.ChunkTargetTokens, r.ChunkMaxTokens,
+		r.EmbeddingModelName, r.RerankModelID, r.RerankModelCode, r.RerankModelName,
+		r.EmbeddingDimensions, r.EmbeddingVersion, r.ChunkTargetTokens, r.ChunkMaxTokens,
 		r.ChunkOverlapTokens, r.ChunkConfigVersion, r.ReindexStartedAt.Time, r.CreatedAt.Time, r.UpdatedAt.Time,
 		r.ReindexStartedAt.Valid, r.ArticleCount, r.FileCount, r.ChunkCount, r.PendingCount, r.FailedCount), nil
 }
@@ -202,6 +206,14 @@ func (s *knowledgeSession) EmbeddingModel(ctx context.Context, id int64) (kb.Emb
 		ID: r.ID, Status: r.Status, Type: r.ModelType, EmbeddingDimensions: r.EmbeddingDimensions,
 		SupportsCustomDimensions: r.SupportsCustomDimensions, MaxInputTokens: r.MaxInputTokens, MappingCount: r.MappingCount,
 	}, nil
+}
+
+func (s *knowledgeSession) RerankModel(ctx context.Context, id int64) (kb.RerankModel, error) {
+	r, err := s.q.KnowledgeRerankModel(ctx, id)
+	if err != nil {
+		return kb.RerankModel{}, err
+	}
+	return kb.RerankModel{ID: r.ID, Status: r.Status, Type: r.ModelType, MappingCount: r.MappingCount}, nil
 }
 
 func (s *knowledgeSession) ReindexEstimate(ctx context.Context, id int64) (kb.ReindexEstimate, error) {
@@ -219,6 +231,7 @@ func (s *knowledgeSession) LockKnowledgeBase(ctx context.Context, id int64) (kb.
 	}
 	return kb.KnowledgeBaseRecord{
 		ID: r.ID, Status: r.Status, Name: r.Name, Description: r.Description,
+		RerankModelID:    r.RerankModelID,
 		EmbeddingModelID: r.EmbeddingModelID, EmbeddingDimensions: int(r.EmbeddingDimensions), EmbeddingVersion: int(r.EmbeddingVersion),
 		ChunkTargetTokens: int(r.ChunkTargetTokens), ChunkMaxTokens: int(r.ChunkMaxTokens),
 		ChunkOverlapTokens: int(r.ChunkOverlapTokens), ChunkConfigVersion: int(r.ChunkConfigVersion),
@@ -228,9 +241,16 @@ func (s *knowledgeSession) LockKnowledgeBase(ctx context.Context, id int64) (kb.
 func (s *knowledgeSession) CreateKnowledgeBase(ctx context.Context, r kb.KnowledgeBaseRecord, at time.Time) error {
 	return s.q.CreateKnowledgeBase(ctx, dbgen.CreateKnowledgeBaseParams{
 		ID: r.ID, Name: r.Name, Description: r.Description, EmbeddingModelID: r.EmbeddingModelID,
+		RerankModelID:       r.RerankModelID,
 		EmbeddingDimensions: int32(r.EmbeddingDimensions), ChunkTargetTokens: int32(r.ChunkTargetTokens),
 		ChunkMaxTokens: int32(r.ChunkMaxTokens), ChunkOverlapTokens: int32(r.ChunkOverlapTokens),
 		CreatedBy: actorRef(s.actor.ID), CreatedAt: pgTime(at),
+	})
+}
+
+func (s *knowledgeSession) UpdateKnowledgeBaseRerank(ctx context.Context, id int64, modelID *int64, at time.Time) error {
+	return s.q.UpdateKnowledgeBaseRerank(ctx, dbgen.UpdateKnowledgeBaseRerankParams{
+		ID: id, RerankModelID: modelID, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(at),
 	})
 }
 

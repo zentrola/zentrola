@@ -13,6 +13,8 @@ defineProps<{
   info: { name: string; description: string }
   config: BaseConfigForm
   models: Model[]
+  rerank: { modelId: string }
+  rerankModels: Model[]
   modelsLoading: boolean
   busy: boolean
   estimate?: ReindexEstimate
@@ -55,6 +57,34 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
         :models-loading="modelsLoading"
         :busy="busy || editTarget?.status === 'DISABLED'"
       />
+      <div class="kb-form-row">
+        <label class="kb-form-label" for="kb-rerank-model-input">{{
+          t('knowledge.base.rerankModel')
+        }}</label>
+        <div class="kb-form-control">
+          <select
+            id="kb-rerank-model-input"
+            v-model="rerank.modelId"
+            :disabled="busy || modelsLoading || editTarget?.status === 'DISABLED'"
+          >
+            <option value="">{{ t('knowledge.base.rerankNone') }}</option>
+            <option v-for="model in rerankModels" :key="model.id" :value="model.id">
+              {{ model.name }} ({{ model.code }})
+            </option>
+            <option
+              v-if="
+                editTarget?.rerankModelId &&
+                !rerankModels.some((model) => model.id === editTarget?.rerankModelId)
+              "
+              :value="editTarget.rerankModelId"
+              disabled
+            >
+              {{ editTarget.rerankModelName }} ({{ editTarget.rerankModelCode }})
+            </option>
+          </select>
+          <small class="kb-hint">{{ t('knowledge.base.rerankHint') }}</small>
+        </div>
+      </div>
       <p v-if="editTarget?.status === 'DISABLED'" class="kb-hint kb-form-note">
         {{ t('knowledge.base.editDisabledHint') }}
       </p>

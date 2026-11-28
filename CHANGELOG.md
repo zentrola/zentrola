@@ -8,6 +8,8 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 
 ### Added / 新增
 
+- Knowledge bases can optionally select a rerank model, including one served by a different provider from the embedding model. Search reranks up to 50 RRF candidates through a compatible `/rerank` endpoint, reports the score and latency, and falls back to RRF if reranking fails. Changing the rerank model does not reprocess content.
+- 知识库可选配重排序模型，允许与向量模型使用不同服务商。检索会通过兼容 `/rerank` 接口重排最多 50 条 RRF 候选，并展示评分与耗时；重排失败时回退原 RRF 顺序。更换重排序模型无需重新处理内容。
 - Add a built-in knowledge base. Administrators maintain knowledge bases, a shared category tree of up to 3 levels, Markdown articles written in the Admin Web, and uploaded `.md`, `.markdown`, `.txt`, and `.pdf` files under the new Knowledge base menu. Content is chunked by structure and embedded by a background worker on every Backend instance, and the Search test page runs hybrid search that fuses pgvector HNSW vector search and pg_bigm keyword search with RRF, with category filters, page ranges for PDFs, and automatic fallback to a single path. See [Knowledge base](docs/knowledge-base.md).
 - 新增内置知识库。管理员在新的“知识库”菜单中维护知识库、最多 3 级且文章与文件共用的分类树、在后台编写的 Markdown 文章，以及上传的 `.md`、`.markdown`、`.txt`、`.pdf` 文件。内容按结构切块，由每个 Backend 实例上的后台任务向量化；“检索测试”页提供混合检索，用 RRF 融合 pgvector HNSW 向量检索与 pg_bigm 关键词检索，支持按分类过滤、PDF 结果带页码，任一路不可用时自动降级。见[知识库](docs/knowledge-base.zh-CN.md)。
 - Extract text from PDFs with the built-in pdfium engine running as WebAssembly, so no system libraries are required. PDF originals are stored in `KNOWLEDGE_FILE_DIR`; scanned PDFs without a text layer are not supported yet and fail with a clear reason.
@@ -40,8 +42,8 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 
 ### Upgrade notes / 升级说明
 
-- Migrations `00066` to `00072` are applied at startup when `MIGRATIONS_AUTO_APPLY=true`; otherwise run `zentrola migrate` before starting the new version. `00069` builds an index on `usage_record` with `CREATE INDEX CONCURRENTLY` outside a transaction; it takes longer on large tables, and can be run again if interrupted.
-- 升级需执行迁移 `00066` 至 `00072`：`MIGRATIONS_AUTO_APPLY=true` 时 Backend 启动会自动执行，否则请在启动新版本前运行 `zentrola migrate`。`00069` 在事务外以 `CREATE INDEX CONCURRENTLY` 为 `usage_record` 建索引，数据量大时耗时较长，中断后重新执行迁移即可。
+- Migrations `00066` to `00073` are applied at startup when `MIGRATIONS_AUTO_APPLY=true`; otherwise run `zentrola migrate` before starting the new version. `00069` builds an index on `usage_record` with `CREATE INDEX CONCURRENTLY` outside a transaction; it takes longer on large tables, and can be run again if interrupted.
+- 升级需执行迁移 `00066` 至 `00073`：`MIGRATIONS_AUTO_APPLY=true` 时 Backend 启动会自动执行，否则请在启动新版本前运行 `zentrola migrate`。`00069` 在事务外以 `CREATE INDEX CONCURRENTLY` 为 `usage_record` 建索引，数据量大时耗时较长，中断后重新执行迁移即可。
 - Before upgrading, provide the required extensions: Compose deployments use `longjianghu/postgres:17.11-alpine3.24` (introduced in 1.3.3); external databases need pgvector and pg_bigm installed, and an account allowed to create extensions or a DBA running `CREATE EXTENSION vector; CREATE EXTENSION pg_bigm; CREATE EXTENSION btree_gin;`.
 - 升级前先准备扩展：Compose 部署使用 `longjianghu/postgres:17.11-alpine3.24`（1.3.3 起提供）；外部数据库需安装 pgvector 与 pg_bigm，并使用有权创建扩展的账号，或由 DBA 执行 `CREATE EXTENSION vector; CREATE EXTENSION pg_bigm; CREATE EXTENSION btree_gin;`。
 - Replace Backend and Admin Web together, and update scripts that still send `outputModalities`.
