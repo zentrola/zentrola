@@ -27,8 +27,10 @@ const (
 	MaxSearchQueryBytes = 2000
 	// searchCandidates 是每一路检索取回的候选数，融合后再取 topK。
 	searchCandidates = 50
+	// 余弦距离超过此值的向量候选缺少足够语义证据；关键词命中的切块仍可进入融合。
+	maxRelevantVectorDistance = 0.5
 	// searchEmbedTimeout 是检索时问题向量化的超时；超时后降级为只用关键词检索。
-	searchEmbedTimeout = 15 * time.Second
+	searchEmbedTimeout  = 15 * time.Second
 	searchRerankTimeout = 10 * time.Second
 )
 
@@ -265,10 +267,14 @@ func (s *Service) Search(ctx context.Context, actor admin.Identity, knowledgeBas
 		result.Mode = SearchVectorOnly
 	}
 
-	vectorIDs := make([]int64, len(vectorMatches))
+	vectorIDs := make([]int64, 0, len(vectorMatches))
 	distances := make(map[int64]float64, len(vectorMatches))
-	for index, match := range vectorMatches {
-		vectorIDs[index], distances[match.ID] = match.ID, match.Distance
+	for _, match := range vectorMatches {
+		if match.Distance > maxRelevantVectorDistance {
+			continue
+		}
+		vectorIDs = append(vectorIDs, match.ID)
+		distances[match.ID] = match.Distance
 	}
 	candidateLimit := input.TopK
 	if base.RerankModelID != nil {
