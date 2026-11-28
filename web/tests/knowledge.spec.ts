@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
-import { signIn, modal } from './mock/helpers'
+import { signIn, modal, navigateTo } from './mock/helpers'
 
 const embeddingModel = {
   id: '91',
@@ -35,7 +35,7 @@ test.describe('知识库', () => {
     const state = await fixture(page)
     state.models.push(embeddingModel, rerankModel)
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    await navigateTo(page, '知识库')
     await page.getByRole('button', { name: '新建知识库' }).click()
     const dialog = modal(page)
     await dialog.getByLabel('知识库名称').fill('重排序测试库')
@@ -69,7 +69,7 @@ test.describe('知识库', () => {
     }
     state.knowledge.bases.push({ ...seed, id: '4200', name: 'PDF_停用', status: 'DISABLED' })
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    await navigateTo(page, '知识库')
     const filters = page.getByRole('search')
     const name = filters.getByRole('searchbox', { name: '知识库名称' })
     const status = filters.getByRole('combobox', { name: '状态' })
@@ -100,7 +100,7 @@ test.describe('知识库', () => {
     const state = await fixture(page)
     state.models.push(embeddingModel)
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    await navigateTo(page, '知识库')
     const row = page.getByRole('row').filter({ hasText: '产品手册' })
     await expect(row.locator('.row-actions button')).toHaveText(['编辑', '删除'])
     await row.getByRole('button', { name: '编辑', exact: true }).click()
@@ -171,7 +171,7 @@ test.describe('知识库', () => {
       },
     )
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '模型', exact: true }).click()
+    await navigateTo(page, '模型')
     await expect(page.getByRole('row').filter({ hasText: '固定 3072 维' })).toContainText(
       '知识库不可用（上限 2000 维）',
     )
@@ -185,7 +185,7 @@ test.describe('知识库', () => {
     await expect(modal(page)).toContainText('本平台使用的向量维度，最多 2000 维')
     await modal(page).getByRole('button', { name: '取消' }).click()
 
-    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    await navigateTo(page, '知识库')
     await page.getByRole('button', { name: '新建知识库' }).click()
     const dialog = modal(page)
     await expect(
@@ -222,7 +222,7 @@ test.describe('知识库', () => {
     state.knowledge.bases[0].chunkTargetTokens = 300
     state.knowledge.bases[0].chunkMaxTokens = 600
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    await navigateTo(page, '知识库')
     await page.getByRole('button', { name: '新建知识库' }).click()
     const dialog = modal(page)
     const chunks = dialog.getByRole('group', { name: '切块参数' })
@@ -266,7 +266,7 @@ test.describe('知识库', () => {
     state.models.push(embeddingModel)
     await signIn(page, 'home')
     await expect(page.locator('.sidebar .nav-section')).toContainText(['知识库'])
-    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    await navigateTo(page, '知识库')
     await expect(page.getByRole('heading', { name: '知识库', exact: true })).toBeVisible()
     const row = page.getByRole('row').filter({ hasText: '产品手册' })
     await expect(row).toContainText('文本向量 V4')
@@ -346,7 +346,7 @@ test.describe('知识库', () => {
   test('知识库树筛选分类、添加与编辑文章、重试和查看切块', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '文章管理', exact: true }).click()
+    await navigateTo(page, '文章管理')
     await expect(page).toHaveURL(/kb=4001/)
     const tree = page.getByRole('navigation', { name: '知识库', exact: true })
     await expect(tree.getByRole('button', { name: '折叠 产品手册' })).toBeVisible()
@@ -421,7 +421,7 @@ test.describe('知识库', () => {
       { ...base, id: '4002', name: '已停用的资料', status: 'DISABLED' },
     )
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '文件管理', exact: true }).click()
+    await navigateTo(page, '文件管理')
     await page.setViewportSize({ width: 390, height: 800 })
     const tree = page.getByRole('navigation', { name: '知识库', exact: true })
     const pdf = page.getByRole('row').filter({ hasText: '产品介绍' })
@@ -452,7 +452,7 @@ test.describe('知识库', () => {
   test('上传文件、重复确认、预览与下载', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '文件管理', exact: true }).click()
+    await navigateTo(page, '文件管理')
     const pdf = page.getByRole('row').filter({ hasText: '产品介绍' })
     await expect(pdf).toContainText('PDF')
     await expect(pdf).toContainText('2 页')
@@ -499,7 +499,7 @@ test.describe('知识库', () => {
   test('确认上传重复文件时只重传重复的那个同名文件', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '文件管理', exact: true }).click()
+    await navigateTo(page, '文件管理')
     await page.getByRole('button', { name: '上传文件' }).click()
     const dialog = modal(page)
     // 两个同名文件：第一个与已有的“产品介绍”内容相同，第二个是新内容。
@@ -530,7 +530,7 @@ test.describe('知识库', () => {
   test('检索测试展示来源、页码与两路名次', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '检索测试', exact: true }).click()
+    await navigateTo(page, '检索测试')
     await page.getByLabel('问题').fill('Zentrola')
     await page.getByLabel('返回条数').selectOption('3')
     await page.getByRole('button', { name: '检索', exact: true }).click()
@@ -556,7 +556,7 @@ test.describe('知识库', () => {
       await route.fallback()
     })
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '检索测试', exact: true }).click()
+    await navigateTo(page, '检索测试')
     await page.getByLabel('问题').fill('Zentrola')
     const response = page.waitForResponse('**/knowledge-bases/*/search')
     const picker = page.locator('select[aria-label="知识库"]')

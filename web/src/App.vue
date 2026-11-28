@@ -194,10 +194,10 @@ const navGroups = [
   },
   { key: 'records', icon: 'usage', items: ['usage', 'billing', 'operations'] },
 ]
-// 首次进入沿用现有菜单可见状态；选择分组后只展开当前分组。
-const expandedSection = ref<string | null | undefined>(undefined)
+// 首次进入时所有分组折叠；选择分组后只展开当前分组。
+const expandedSection = ref<string | null>(null)
 function sectionExpanded(key: string) {
-  return expandedSection.value === undefined || expandedSection.value === key
+  return expandedSection.value === key
 }
 function toggleSection(key: string) {
   expandedSection.value = expandedSection.value === key ? null : key
@@ -205,7 +205,6 @@ function toggleSection(key: string) {
 watch(
   () => route.name,
   (name) => {
-    if (expandedSection.value === undefined) return
     const group = navGroups.find((section) => section.items.includes(String(name)))
     if (group) expandedSection.value = group.key
   },

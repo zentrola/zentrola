@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
-import { signIn, modal } from './mock/helpers'
+import { signIn, modal, navigateTo } from './mock/helpers'
 
 test.describe('用户分组', () => {
   test('分组编辑表单与创建一致、失败恢复及停用授权限制', async ({ page }) => {
@@ -16,7 +16,7 @@ test.describe('用户分组', () => {
     })
     state.models[1].status = 'DISABLED'
     await signIn(page)
-    await page.getByRole('link', { name: '用户分组', exact: true }).click()
+    await navigateTo(page, '用户分组')
     await page.getByRole('button', { name: '创建分组' }).click()
     const createDialog = modal(page)
     const createFormRows = createDialog.locator('.group-form-row')
@@ -127,8 +127,8 @@ test.describe('用户分组', () => {
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     expect(state.relationships.get('groups/51/models')?.has('72')).toBe(false)
     state.groups[0].status = 'DISABLED'
-    await page.getByRole('link', { name: '模型', exact: true }).click()
-    await page.getByRole('link', { name: '用户分组', exact: true }).click()
+    await navigateTo(page, '模型')
+    await navigateTo(page, '用户分组')
     await page.getByRole('button', { name: '编辑', exact: true }).click()
     await expect(active).toBeChecked()
     await expect(active).toBeEnabled()
@@ -149,7 +149,7 @@ test.describe('用户分组', () => {
     })
     state.relationships.set('groups/51/models', new Set(['71']))
     await signIn(page)
-    await page.getByRole('link', { name: '用户分组', exact: true }).click()
+    await navigateTo(page, '用户分组')
 
     await page.getByRole('button', { name: '创建分组', exact: true }).click()
     const createDialog = modal(page)
@@ -223,7 +223,7 @@ test.describe('用户分组', () => {
     const state = await fixture(page)
     state.models.splice(0)
     await signIn(page)
-    await page.getByRole('link', { name: '用户分组', exact: true }).click()
+    await navigateTo(page, '用户分组')
 
     await page.getByRole('button', { name: '创建分组' }).click()
 
@@ -252,7 +252,7 @@ test.describe('用户分组', () => {
       },
     )
     await signIn(page)
-    await page.getByRole('link', { name: '用户分组', exact: true }).click()
+    await navigateTo(page, '用户分组')
 
     await expect(page.getByRole('columnheader')).toHaveText([
       'ID',
@@ -301,7 +301,7 @@ test.describe('用户分组', () => {
     await expect(modal(page)).toHaveCount(0)
     expect(state.groups.find((group) => group.id === '52')?.status).toBe('DISABLED')
 
-    await page.getByRole('link', { name: '用户管理', exact: true }).click()
+    await navigateTo(page, '用户管理')
     await page.getByRole('button', { name: '创建用户' }).click()
     await expect(modal(page).getByRole('checkbox', { name: '选择分组 最新分组' })).toHaveCount(0)
     await expect(modal(page).getByRole('checkbox', { name: '选择分组 较早分组' })).toBeVisible()

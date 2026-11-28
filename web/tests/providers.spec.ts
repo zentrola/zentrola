@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
-import { signIn, modal, expectOnlyModalBodyScrolls } from './mock/helpers'
+import { signIn, modal, expectOnlyModalBodyScrolls, navigateTo } from './mock/helpers'
 
 test.describe('服务商', () => {
   test('服务商名称和编码完整换行展示', async ({ page }) => {
@@ -12,7 +12,7 @@ test.describe('服务商', () => {
     state.providers[0].name = name
     state.providers[0].code = code
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
 
     for (const width of [1440, 1100]) {
       await page.setViewportSize({ width, height: 900 })
@@ -53,7 +53,7 @@ test.describe('服务商', () => {
         updatedAt: stamp,
       })
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     const providerRow = page
       .locator('.providers-table')
       .getByRole('row')
@@ -118,7 +118,7 @@ test.describe('服务商', () => {
         .catch(() => {})
     })
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await expect(page.locator('tbody .person strong', { hasText: /^DeepSeek$/ })).toBeVisible()
     delayNext = true
     await page.getByRole('button', { name: '管理 DeepSeek 的认证凭据' }).click()
@@ -139,7 +139,7 @@ test.describe('服务商', () => {
   test('服务商同步入口只由后端能力参数控制', async ({ page }) => {
     await fixture(page)
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
 
     const row = page.getByRole('row').filter({ hasText: 'DeepSeek' })
     await expect(page.getByRole('columnheader').first()).toHaveText('ID')
@@ -163,7 +163,7 @@ test.describe('服务商', () => {
   test('服务商协议地址可显式选择私有网络', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
 
     const row = page.getByRole('row').filter({ hasText: 'DeepSeek' })
     await row.getByRole('button', { name: '编辑', exact: true }).click()
@@ -187,7 +187,7 @@ test.describe('服务商', () => {
     state.providers[0].proxyUrl = 'http://proxy.example.com:8080'
     state.providers[0].proxyHeaders = [{ key: 'X-Proxy-Token', configured: true }]
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
 
     const row = page.getByRole('row').filter({ hasText: 'DeepSeek' })
     await row.getByRole('button', { name: '编辑', exact: true }).click()
@@ -228,7 +228,7 @@ test.describe('服务商', () => {
     state.providers[0].proxyUrl = 'http://******:******@geo.miyaip.app:8001'
     state.providers[0].proxyHeaders = []
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
 
     const row = page.getByRole('row').filter({ hasText: 'DeepSeek' })
     await row.getByRole('button', { name: '编辑', exact: true }).click()
@@ -352,7 +352,7 @@ test.describe('服务商', () => {
     })
 
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await page.getByRole('button', { name: '测试 Google 的连接', exact: true }).click()
 
     const selection = page.getByRole('dialog', { name: 'Google / 选择测试模型' })
@@ -394,7 +394,7 @@ test.describe('服务商', () => {
     })
 
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
 
     const providerRow = page.getByRole('row').filter({ hasText: 'DeepSeek' })
     await expect(
@@ -469,7 +469,7 @@ test.describe('服务商', () => {
     state.resources.push({ ...state.resources.at(-1)!, id: '90', providerId: '85' })
 
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
 
     const switchFor = (name: string) =>
       page
@@ -553,7 +553,7 @@ test.describe('服务商', () => {
     })
     state.failTest()
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     const status = page.getByRole('switch', { name: 'DeepSeek的启用状态' })
     await status.click()
     const selection = page.getByRole('dialog', { name: 'DeepSeek / 选择启用时验证的连接' })
@@ -587,7 +587,7 @@ test.describe('服务商', () => {
     })
 
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await page.getByRole('button', { name: '操作引导', exact: true }).click()
 
     const guide = page.locator('.initialization-tour')
@@ -646,7 +646,7 @@ test.describe('服务商', () => {
     state.providers.splice(0)
 
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await page.getByRole('button', { name: '操作引导', exact: true }).click()
 
     const guide = page.locator('.initialization-tour')
@@ -678,7 +678,7 @@ test.describe('服务商', () => {
     )
     await signIn(page)
     await page.setViewportSize({ width: 1200, height: 900 })
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     const providerRow = page.getByRole('row').filter({ hasText: 'DeepSeek' })
     await providerRow.getByRole('button', { name: '编辑', exact: true }).click()
 
@@ -758,7 +758,7 @@ test.describe('服务商', () => {
     })
 
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await page
       .getByRole('row')
       .filter({ hasText: 'DeepSeek' })
@@ -1443,7 +1443,7 @@ test.describe('服务商', () => {
       updatedAt: stamp,
     })
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
 
     await expect(page.getByRole('columnheader', { name: '运行状态', exact: true })).toBeVisible()
     const row = page.getByRole('row').filter({ hasText: 'DeepSeek' })

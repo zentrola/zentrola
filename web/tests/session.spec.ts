@@ -1,3 +1,4 @@
+import { navigateTo } from './mock/helpers'
 import { test, expect, type BrowserContext, type Page } from '@playwright/test'
 
 const sessionKey = 'zentrola.admin.session'
@@ -52,7 +53,7 @@ test('刷新及关闭后重新打开恢复身份和路由，不重新登录或�
     expiresAt: state.expiresAt,
     identity: { id: '1', username: 'admin', displayName: '管理员' },
   })
-  await page.getByRole('link', { name: '模型', exact: true }).click()
+  await navigateTo(page, '模型')
   await expect(page.getByRole('heading', { name: '模型', exact: true })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { name: '模型', exact: true })).toBeVisible()

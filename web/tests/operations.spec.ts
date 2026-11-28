@@ -2,14 +2,14 @@ import { test, expect } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
-import { signIn, modal } from './mock/helpers'
+import { signIn, modal, navigateTo } from './mock/helpers'
 
 test.describe('操作日志', () => {
   test('操作日志详情展示原始 JSON、差异高亮和追踪信息', async ({ page }) => {
     await fixture(page)
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '操作日志', exact: true }).click()
+    await navigateTo(page, '操作日志')
     await expect(
       page.getByRole('searchbox', { name: '请输入操作人、对象或请求 ID' }),
     ).toHaveAttribute('placeholder', '请输入操作人、对象或请求 ID')
@@ -53,7 +53,7 @@ test.describe('操作日志', () => {
   test('操作日志单侧快照显示为日志内容且登录失败隐藏内部状态快照', async ({ page }) => {
     await fixture(page)
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '操作日志', exact: true }).click()
+    await navigateTo(page, '操作日志')
 
     const connectionRow = page.getByRole('row').filter({ hasText: '测试服务商连接' })
     await connectionRow.getByRole('button', { name: '详情', exact: true }).click()
@@ -99,7 +99,7 @@ test.describe('操作日志', () => {
       })
     }
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '操作日志', exact: true }).click()
+    await navigateTo(page, '操作日志')
     await expect(page.getByText('共 28 条')).toBeVisible()
     const searchbox = page.getByRole('searchbox', { name: '请输入操作人、对象或请求 ID' })
     await expect(searchbox).toHaveAttribute('maxlength', '100')
@@ -162,7 +162,7 @@ test.describe('操作日志', () => {
       credentialOperation('201', 'RESOURCE_STATUS_CHANGE', 'req_resource_status'),
     )
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '操作日志', exact: true }).click()
+    await navigateTo(page, '操作日志')
     await expect(page.getByRole('row').filter({ hasText: '服务商凭证状态变更' })).toHaveCount(1)
     await expect(page.getByRole('row').filter({ hasText: '删除服务商凭证' })).toHaveCount(1)
 
