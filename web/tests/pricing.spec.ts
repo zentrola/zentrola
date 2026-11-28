@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
-import { signIn, modal } from './mock/helpers'
+import { signIn, modal, navigateTo } from './mock/helpers'
 
 test.describe('凭证计费', () => {
   test('凭证内可按生效时间保留 API Key 单价历史并修改订阅费用', async ({ page }) => {
@@ -31,7 +31,7 @@ test.describe('凭证计费', () => {
       },
     )
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await page.getByRole('button', { name: '管理 DeepSeek 的认证凭据' }).click()
     await modal(page)
       .getByRole('row')
@@ -213,7 +213,7 @@ test.describe('凭证计费', () => {
       await route.fallback()
     })
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await page.getByRole('button', { name: '管理 DeepSeek 的认证凭据' }).click()
     await modal(page)
       .getByRole('row')
@@ -275,7 +275,7 @@ test.describe('凭证计费', () => {
         subscriptionPrice: null,
       })
       await signIn(page)
-      await page.getByRole('link', { name: '服务商', exact: true }).click()
+      await navigateTo(page, '服务商')
       await page.getByRole('button', { name: '管理 DeepSeek 的认证凭据' }).click()
       await modal(page)
         .getByRole('row')
@@ -309,7 +309,7 @@ test.describe('凭证计费', () => {
       updatedAt: stamp,
     })
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await page.getByRole('button', { name: '管理 DeepSeek 的认证凭据' }).click()
     await modal(page)
       .getByRole('row')
@@ -352,7 +352,7 @@ test.describe('凭证计费', () => {
       subscriptionPrice: null,
     })
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await page.getByRole('button', { name: '管理 DeepSeek 的认证凭据' }).click()
     await modal(page)
       .getByRole('row')

@@ -55,6 +55,9 @@ test('首次按浏览器语言选择英文，手动切换后记住偏好并覆�
   await page.getByLabel('Password', { exact: true }).fill('language-test-password')
   await page.getByRole('button', { name: 'Sign in to console' }).click()
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+  const records = page.getByRole('button', { name: 'Records', exact: true })
+  await expect(records).toHaveAttribute('aria-expanded', 'false')
+  await records.click()
   await expect(page.getByRole('link', { name: 'Operation logs', exact: true })).toBeVisible()
 
   await context.close()
