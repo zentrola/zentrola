@@ -23,11 +23,16 @@ export default {
   fileType: { MARKDOWN: 'Markdown', TEXT: 'Plain text', PDF: 'PDF' },
   base: {
     name: 'Knowledge base name',
+    searchPlaceholder: 'Enter a knowledge base name',
     description: 'Description',
     model: 'Embedding model',
     modelPlaceholder: 'Select an embedding model',
     modelHint:
       'Only active embedding models within the knowledge base dimension limit and served by exactly one provider can be used',
+    rerankModel: 'Rerank model',
+    rerankNone: 'Do not use',
+    rerankHint:
+      'Optional. Reranks retrieved text and can use a different provider from embeddings. Changing it does not reprocess documents.',
     noModels:
       'No embedding model is available for knowledge bases. Check its dimensions, custom dimension support, and provider mapping.',
     dimensions: 'Dimensions',
@@ -38,11 +43,11 @@ export default {
     chunkMax: 'Maximum',
     chunkOverlap: 'Overlap',
     chunkHint:
-      'In tokens, {min} to {max}. The target cannot exceed the maximum, and the overlap must be less than the target',
+      'Switching models sets target and maximum from the input limit; existing settings stay as they are. Only overlap can be adjusted and must stay below the target.',
+    chunkRecommend: 'Use model recommendations',
     create: 'New knowledge base',
     edit: 'Edit knowledge base',
-    editHint:
-      'Only the name and description are edited here. Use Vector settings to change the model or chunking.',
+    editDisabledHint: 'Enable the knowledge base to change its vector settings.',
     editAction: 'Edit',
     content: 'Content',
     reindexingLocked: 'Reprocessing; it can be disabled when finished',
@@ -53,8 +58,7 @@ export default {
     contentValue: '{articles} articles · {files} files',
     chunkCount: '{value} chunks',
     failedCount: '{value} failed',
-    manageArticles: 'Manage articles',
-    manageFiles: 'Manage files',
+    deleteAction: 'Delete',
     delete: 'Delete knowledge base',
     deleted: 'Knowledge base deleted',
     empty: 'No knowledge bases yet',
@@ -71,17 +75,14 @@ export default {
       'Select a knowledge base first. Create one on the Knowledge bases page if none exists.',
   },
   config: {
-    title: 'Vector settings: {name}',
     hint: 'Changing the model, dimensions, or chunking deletes all existing chunks and reprocesses every article and file.',
     unchanged: 'Nothing changed; no reprocessing is needed.',
     consequence:
       'This deletes {chunks} existing chunks and reprocesses {articles} articles and {files} files, using about {tokens} tokens. Search results are incomplete while reprocessing.',
     rechunk: 'Chunking changed: all content is chunked and embedded again.',
     reembed: 'Only the model or dimensions changed: all content is embedded again.',
-    estimate: 'Estimate impact',
     back: 'Back',
     confirm: 'Confirm and reprocess',
-    action: 'Vector settings',
     started: 'Reprocessing started',
   },
   errors: {
@@ -94,11 +95,16 @@ export default {
     chunkOverlap: 'The overlap must be less than the target',
     name: 'Enter a name of at most 128 bytes',
     description: 'The description can be at most 2000 bytes',
+    rerankModel: 'Choose an available rerank model',
     categoryName: 'Enter a category name of at most 128 bytes',
     sortOrder: 'The sort order must be an integer',
     title: 'Enter a title of at most 512 bytes',
     contentRequired: 'Enter the content',
     contentTooLarge: 'The content cannot exceed 1 MiB',
+  },
+  tree: {
+    expand: 'Expand {name}',
+    collapse: 'Collapse {name}',
   },
   category: {
     title: 'Categories',
@@ -133,7 +139,7 @@ export default {
   article: {
     title: 'Title',
     content: 'Content',
-    create: 'Write article',
+    create: 'Add article',
     edit: 'Edit article',
     editAction: 'Edit',
     write: 'Write',
@@ -213,6 +219,9 @@ export default {
     keywords: 'Keywords',
     resultCount: '{count} result(s)',
     timing: '{totalMs} ms (embedding {embedMs} ms, vector {vectorMs} ms, keyword {keywordMs} ms)',
+    rerankFallback: 'Reranking is unavailable; the original order was used for this search.',
+    rerankApplied: 'Reranked ({value} ms)',
+    rerankScore: 'Rerank score {value}',
     source: { ARTICLE: 'Article', FILE: 'File' },
     score: 'Score {value}',
     vectorRank: 'Vector #{rank} (distance {distance})',

@@ -32,6 +32,7 @@ var (
 	// 知识库的向量要与生成它们的模型保持一致，因此被知识库引用的向量模型不能停用、删除，
 	// 不能修改编码、类型与向量规格，也不能修改或移除服务商映射；要换模型请在知识库里切换。
 	ErrEmbeddingModelInUse = errors.New("embedding model is used by knowledge bases")
+	ErrRerankModelInUse    = errors.New("rerank model is used by knowledge bases")
 )
 
 var publicErrors = []error{
@@ -50,6 +51,7 @@ var publicErrors = []error{
 	ErrQuotaRefreshUnsupported,
 	ErrEmbeddingModelSingleProvider,
 	ErrEmbeddingModelInUse,
+	ErrRerankModelInUse,
 }
 
 // PublicErrors 返回允许跨 adapter/transport 边界传播的稳定业务错误。

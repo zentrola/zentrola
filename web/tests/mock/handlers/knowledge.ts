@@ -14,6 +14,9 @@ export function createKnowledgeState() {
       embeddingModelId: '91',
       embeddingModelCode: 'text-embedding-v4',
       embeddingModelName: '文本向量 V4',
+      rerankModelId: null,
+      rerankModelCode: null,
+      rerankModelName: null,
       embeddingDimensions: 1024,
       embeddingVersion: 1,
       chunkTargetTokens: 400,
@@ -185,7 +188,15 @@ function multipartFiles(raw: string) {
 
 const pageOf = (ctx: MockContext, items: any[]) => {
   const sorted = [...items].sort((a, b) => (BigInt(a.id) > BigInt(b.id) ? -1 : 1))
-  return ctx.reply({ items: sorted, nextCursor: null, total: sorted.length })
+  const after = ctx.url.searchParams.get('after')
+  const limit = Number(ctx.url.searchParams.get('limit') ?? 50)
+  const remaining = after ? sorted.filter((item) => BigInt(item.id) < BigInt(after)) : sorted
+  const page = remaining.slice(0, limit)
+  return ctx.reply({
+    items: page,
+    nextCursor: remaining.length > limit ? page.at(-1)?.id : null,
+    total: sorted.length,
+  })
 }
 
 export function handleKnowledge(ctx: MockContext): MockResult {
@@ -204,10 +215,14 @@ export function handleKnowledge(ctx: MockContext): MockResult {
   if (resource === 'knowledge-bases' && !id) {
     if (method === 'GET') {
       const status = url.searchParams.get('status')
+      const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase()
       return pageOf(
         ctx,
         state.bases
-          .filter((base) => !status || base.status === status)
+          .filter(
+            (base) =>
+              (!status || base.status === status) && base.name.toLowerCase().includes(keyword),
+          )
           .map((base) => baseView(state, base)),
       )
     }
@@ -215,6 +230,7 @@ export function handleKnowledge(ctx: MockContext): MockResult {
       if (state.bases.some((base) => base.name === body.name))
         return reply(null, 409, 'KNOWLEDGE_BASE_NAME_EXISTS')
       const model = ctx.state.models.find((item: any) => item.id === body.embeddingModelId)
+      const rerankModel = ctx.state.models.find((item: any) => item.id === body.rerankModelId)
       const base = {
         id: state.next(),
         status: 'READY',
@@ -223,6 +239,9 @@ export function handleKnowledge(ctx: MockContext): MockResult {
         embeddingModelId: body.embeddingModelId,
         embeddingModelCode: model?.code ?? '',
         embeddingModelName: model?.name ?? '',
+        rerankModelId: body.rerankModelId ?? null,
+        rerankModelCode: rerankModel?.code ?? null,
+        rerankModelName: rerankModel?.name ?? null,
         embeddingDimensions: body.embeddingDimensions,
         embeddingVersion: 1,
         chunkTargetTokens: body.chunkTargetTokens,
@@ -256,6 +275,15 @@ export function handleKnowledge(ctx: MockContext): MockResult {
       base.status = body.status === 'ACTIVE' ? 'READY' : 'DISABLED'
       return reply(baseView(state, base))
     }
+    if (action === 'rerank' && method === 'POST') {
+      const model = ctx.state.models.find((item: any) => item.id === body.rerankModelId)
+      Object.assign(base, {
+        rerankModelId: body.rerankModelId ?? null,
+        rerankModelCode: model?.code ?? null,
+        rerankModelName: model?.name ?? null,
+      })
+      return reply(baseView(state, base))
+    }
     if (action === 'reindex-estimate' && method === 'POST') {
       const view = baseView(state, base)
       const chunking =
@@ -276,10 +304,14 @@ export function handleKnowledge(ctx: MockContext): MockResult {
       })
     }
     if (action === 'reconfigure' && method === 'POST') {
+      if (body.info && state.bases.some((item) => item !== base && item.name === body.info.name))
+        return reply(null, 409, 'KNOWLEDGE_BASE_NAME_EXISTS')
       Object.assign(base, {
+        ...body.info,
         status: 'REINDEXING',
         reindexStartedAt: stamp,
         embeddingVersion: base.embeddingVersion + 1,
+        embeddingModelId: body.embeddingModelId,
         embeddingDimensions: body.embeddingDimensions,
         chunkTargetTokens: body.chunkTargetTokens,
         chunkMaxTokens: body.chunkMaxTokens,

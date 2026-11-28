@@ -12,7 +12,7 @@ func (s *SecurityHandlers) mountKnowledgeSearchRoutes(r chi.Router) {
 	k := s.Knowledge
 	// @Summary 检索测试
 	// @Tags 知识库
-	// @Description 混合检索：问题向量化后走向量检索，同时拆出关键词走 pg_bigm 关键词检索，两路结果按 RRF 融合后返回前 topK 条切块（默认 5，最多 20）。问题向量化失败时只用关键词检索（mode=KEYWORD_ONLY），拆不出关键词时只用向量检索（mode=VECTOR_ONLY）；两路都无法进行时返回 KNOWLEDGE_SEARCH_UNAVAILABLE。重新处理中照常检索，reindexing=true 并给出进度，结果只覆盖已处理完的内容。停用的知识库不能检索。问题的向量化用量记在该知识库名下。
+	// @Description 混合检索：向量与 pg_bigm 关键词两路结果按 RRF 融合；余弦距离超过 0.5 的向量候选会被过滤，关键词命中不受此限制。配置重排序模型时对最多 50 条候选重排，再返回前 topK 条（默认 5，最多 20）。重排失败时回退 RRF，并返回 rerankErrorCode。问题向量化失败时只用关键词检索（mode=KEYWORD_ONLY），拆不出关键词时只用向量检索（mode=VECTOR_ONLY）；两路都无法进行时返回 KNOWLEDGE_SEARCH_UNAVAILABLE。重新处理中结果只覆盖已处理完的内容。停用的知识库不能检索。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer

@@ -27,8 +27,11 @@ const (
 	MaxSearchQueryBytes = 2000
 	// searchCandidates 是每一路检索取回的候选数，融合后再取 topK。
 	searchCandidates = 50
+	// 余弦距离超过此值的向量候选缺少足够语义证据；关键词命中的切块仍可进入融合。
+	maxRelevantVectorDistance = 0.5
 	// searchEmbedTimeout 是检索时问题向量化的超时；超时后降级为只用关键词检索。
-	searchEmbedTimeout = 15 * time.Second
+	searchEmbedTimeout  = 15 * time.Second
+	searchRerankTimeout = 10 * time.Second
 )
 
 // ErrSearchUnavailable 表示问题向量化失败且拆不出关键词，两路检索都无法进行。
@@ -51,6 +54,7 @@ type SearchTiming struct {
 	EmbedMs   int64 `json:"embedMs"`
 	VectorMs  int64 `json:"vectorMs"`
 	KeywordMs int64 `json:"keywordMs"`
+	RerankMs  int64 `json:"rerankMs"`
 	TotalMs   int64 `json:"totalMs"`
 }
 
@@ -69,6 +73,7 @@ type SearchHit struct {
 	PageEnd        *int     `json:"pageEnd,omitempty"`
 	Content        string   `json:"content"`
 	Score          float64  `json:"score"`
+	RerankScore    *float64 `json:"rerankScore,omitempty"`
 	VectorRank     *int     `json:"vectorRank,omitempty"`
 	VectorDistance *float64 `json:"vectorDistance,omitempty"`
 	KeywordRank    *int     `json:"keywordRank,omitempty"`
@@ -76,12 +81,14 @@ type SearchHit struct {
 
 // SearchResult 是检索结果。Reindexing 为 true 时结果只覆盖已处理完的内容，Progress 给出进度。
 type SearchResult struct {
-	Mode       string          `json:"mode" enums:"HYBRID,VECTOR_ONLY,KEYWORD_ONLY"`
-	Keywords   []string        `json:"keywords"`
-	Reindexing bool            `json:"reindexing"`
-	Progress   *SearchProgress `json:"progress"`
-	Results    []SearchHit     `json:"results"`
-	Timing     SearchTiming    `json:"timing"`
+	Mode            string          `json:"mode" enums:"HYBRID,VECTOR_ONLY,KEYWORD_ONLY"`
+	Keywords        []string        `json:"keywords"`
+	Reindexing      bool            `json:"reindexing"`
+	Progress        *SearchProgress `json:"progress"`
+	Results         []SearchHit     `json:"results"`
+	Timing          SearchTiming    `json:"timing"`
+	RerankApplied   bool            `json:"rerankApplied"`
+	RerankErrorCode string          `json:"rerankErrorCode,omitempty"`
 }
 
 // VectorQuery 是向量检索的条件；CategoryIDs 为空表示不按分类过滤。
@@ -129,6 +136,19 @@ type SearchStore interface {
 	// KeywordSearch 返回命中任一关键词的切块 ID：先按命中的关键词数、再按 bigm 相似度之和降序。
 	KeywordSearch(ctx context.Context, query KeywordQuery) ([]int64, error)
 	SearchChunks(ctx context.Context, ids []int64) ([]SearchChunk, error)
+}
+
+type RerankResult struct {
+	Index int
+	Score float64
+}
+
+type Reranker interface {
+	Rerank(context.Context, int64, int64, string, []string) ([]RerankResult, error)
+}
+
+func WithReranker(reranker Reranker) Option {
+	return func(s *Service) { s.reranker = reranker }
 }
 
 // WithSearch 注入检索能力；未注入时检索返回 appsec.ErrUnavailable。
@@ -247,12 +267,20 @@ func (s *Service) Search(ctx context.Context, actor admin.Identity, knowledgeBas
 		result.Mode = SearchVectorOnly
 	}
 
-	vectorIDs := make([]int64, len(vectorMatches))
+	vectorIDs := make([]int64, 0, len(vectorMatches))
 	distances := make(map[int64]float64, len(vectorMatches))
-	for index, match := range vectorMatches {
-		vectorIDs[index], distances[match.ID] = match.ID, match.Distance
+	for _, match := range vectorMatches {
+		if match.Distance > maxRelevantVectorDistance {
+			continue
+		}
+		vectorIDs = append(vectorIDs, match.ID)
+		distances[match.ID] = match.Distance
 	}
-	fused := domain.FuseRRF(vectorIDs, keywordIDs, input.TopK)
+	candidateLimit := input.TopK
+	if base.RerankModelID != nil {
+		candidateLimit = searchCandidates
+	}
+	fused := domain.FuseRRF(vectorIDs, keywordIDs, candidateLimit)
 	if len(fused) > 0 {
 		ids := make([]int64, len(fused))
 		for index, item := range fused {
@@ -275,9 +303,54 @@ func (s *Service) Search(ctx context.Context, actor admin.Identity, knowledgeBas
 			}
 			result.Results = append(result.Results, searchHit(item, chunk, distances, paths))
 		}
+		if base.RerankModelID != nil && len(result.Results) > 1 {
+			if s.reranker == nil {
+				result.RerankErrorCode = "RERANK_UNAVAILABLE"
+			} else {
+				documents := make([]string, len(result.Results))
+				for index, hit := range result.Results {
+					documents[index] = hit.Content
+				}
+				rerankStarted := time.Now()
+				rerankCtx, cancel := context.WithTimeout(ctx, searchRerankTimeout)
+				ranked, err := s.reranker.Rerank(rerankCtx, *base.RerankModelID, knowledgeBaseID, input.Query, documents)
+				cancel()
+				result.Timing.RerankMs = time.Since(rerankStarted).Milliseconds()
+				if err != nil || !validRerankOrder(ranked, len(result.Results)) {
+					result.RerankErrorCode = "RERANK_UNAVAILABLE"
+					s.logger.WarnContext(ctx, "knowledge search rerank failed; using RRF order",
+						"knowledge_base_id", knowledgeBaseID, "error_code", result.RerankErrorCode)
+				} else {
+					ordered := make([]SearchHit, len(ranked))
+					for index, item := range ranked {
+						ordered[index] = result.Results[item.Index]
+						ordered[index].RerankScore = &ranked[index].Score
+					}
+					result.Results = ordered
+					result.RerankApplied = true
+				}
+			}
+		}
+		if len(result.Results) > input.TopK {
+			result.Results = result.Results[:input.TopK]
+		}
 	}
 	result.Timing.TotalMs = time.Since(started).Milliseconds()
 	return result, nil
+}
+
+func validRerankOrder(items []RerankResult, count int) bool {
+	if len(items) != count {
+		return false
+	}
+	seen := make([]bool, count)
+	for _, item := range items {
+		if item.Index < 0 || item.Index >= count || seen[item.Index] {
+			return false
+		}
+		seen[item.Index] = true
+	}
+	return true
 }
 
 func searchHit(item domain.Fused, chunk SearchChunk, distances map[int64]float64, paths map[int64][]string) SearchHit {

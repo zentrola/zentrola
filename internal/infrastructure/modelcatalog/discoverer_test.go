@@ -226,14 +226,14 @@ func TestDiscoverQwenModelsAcrossWorkspaceCatalogPages(t *testing.T) {
 		if request.Method != http.MethodGet || request.URL.Scheme != "https" ||
 			request.URL.Host != "workspace-01.cn-beijing.maas.aliyuncs.com" ||
 			request.URL.Path != "/api/v1/models" || request.Header.Get("Authorization") != "Bearer test-secret" ||
-			request.Header.Get("x-api-key") != "" || request.URL.Query().Get("providers") != "qwen" ||
-			request.URL.Query().Get("capabilities") != "TG" || request.URL.Query().Get("features") != "model-experience" ||
+			request.Header.Get("x-api-key") != "" || request.URL.Query().Has("providers") ||
+			request.URL.Query().Has("capabilities") || request.URL.Query().Has("features") ||
 			request.URL.Query().Get("supports") != "inference" ||
 			request.URL.Query().Get("language") != "en-US" || request.URL.Query().Get("page_size") != "100" ||
 			request.URL.Query().Get("page_no") != strconv.Itoa(requestCount) {
 			t.Fatalf("invalid discovery request: %s %s", request.Method, request.URL.String())
 		}
-		body := `{"success":true,"output":{"total":101,"page_no":1,"page_size":100,"models":[{"model":"qwen3-max","name":"Qwen3-Max","inference_metadata":{"request_modality":["Text"],"response_modality":["Text"]}},{"model":"deepseek-v4","name":"DeepSeek V4","inference_metadata":{"request_modality":["Text"],"response_modality":["Text"]}},{"model":"qwen-image-max","name":"Qwen-Image-Max","inference_metadata":{"request_modality":["Text","Image"],"response_modality":["Image"]}}]}}`
+		body := `{"success":true,"output":{"total":101,"page_no":1,"page_size":100,"models":[{"model":"qwen3-max","name":"Qwen3-Max","inference_metadata":{"request_modality":["Text"],"response_modality":["Text"]}},{"model":"deepseek-v4","name":"DeepSeek V4","inference_metadata":{"request_modality":["Text"],"response_modality":["Text"]}},{"model":"text-embedding-3-small","name":"OpenAI Embedding","inference_metadata":{"request_modality":["Text"],"response_modality":["Embedding"]}},{"model":"qwen-image-max","name":"Qwen-Image-Max","inference_metadata":{"request_modality":["Text","Image"],"response_modality":["Image"]}},{"model":"text-embedding-v4","name":"Text-Embedding-v4","inference_metadata":{"request_modality":["Text"],"response_modality":["Embedding"]}}]}}`
 		if requestCount == 2 {
 			body = `{"success":true,"output":{"total":101,"page_no":2,"page_size":100,"models":[{"model":"qwen-audio-turbo","name":"Qwen-Audio-Turbo","inference_metadata":{"request_modality":["Audio","Text","Audio","Unknown"],"response_modality":["Text"]}},{"model":"qwen3-max","name":"Qwen3-Max","inference_metadata":{"request_modality":["Text"],"response_modality":["Text"]}}]}}`
 		}
@@ -247,10 +247,11 @@ func TestDiscoverQwenModelsAcrossWorkspaceCatalogPages(t *testing.T) {
 			{ProtocolType: "ANTHROPIC", BaseURL: "https://workspace-01.cn-beijing.maas.aliyuncs.com/apps/anthropic"},
 		},
 	}, []byte("test-secret"), nil)
-	if !result.OK || result.Code != "OK" || requestCount != 2 || len(models) != 3 ||
+	if !result.OK || result.Code != "OK" || requestCount != 2 || len(models) != 4 ||
 		models[0].Code != "qwen-audio-turbo" || !slices.Equal(models[0].InputModalities, []string{"AUDIO", "TEXT"}) ||
 		models[1].Code != "qwen-image-max" || !slices.Equal(models[1].InputModalities, []string{"TEXT", "IMAGE"}) ||
-		models[2].Code != "qwen3-max" {
+		models[2].Code != "qwen3-max" || models[3].Code != "text-embedding-v4" ||
+		!slices.Equal(models[3].InputModalities, []string{"TEXT"}) {
 		t.Fatalf("unexpected discovery: %+v %+v", models, result)
 	}
 	output := logs.String()
@@ -276,14 +277,17 @@ func TestQwenCatalogRequestUsesConfiguredRegionalHost(t *testing.T) {
 	}
 	parsed, err := url.Parse(request.URL)
 	if err != nil || parsed.Host != "dashscope-intl.aliyuncs.com" || parsed.Path != "/api/v1/models" ||
-		parsed.Query().Get("providers") != "qwen" || parsed.Query().Get("page_no") != "3" ||
+		parsed.Query().Has("providers") || parsed.Query().Get("page_no") != "3" ||
 		parsed.Query().Get("page_size") != "100" || parsed.Query().Get("language") != "en-US" ||
-		parsed.Query().Get("capabilities") != "TG" || parsed.Query().Get("features") != "model-experience" ||
+		parsed.Query().Has("capabilities") || parsed.Query().Has("features") ||
 		parsed.Query().Get("supports") != "inference" {
 		t.Fatalf("unexpected Qwen catalog request: %+v %v", request, err)
 	}
 	if got := qwenDisplayName("qwen-image-max", ""); got != "Qwen-Image-Max" {
 		t.Fatalf("fallback display name = %q", got)
+	}
+	if got := qwenDisplayName("text-embedding-v4", ""); got != "Text-Embedding-V4" {
+		t.Fatalf("embedding fallback display name = %q", got)
 	}
 }
 

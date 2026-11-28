@@ -12,7 +12,6 @@ import Icon from '../components/Icon.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ListFooter from '../components/ListFooter.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
-import KnowledgeBasePicker from '../components/knowledge/KnowledgeBasePicker.vue'
 import KnowledgeCategoryPanel from '../components/knowledge/KnowledgeCategoryPanel.vue'
 import KnowledgeFileTable from '../components/knowledge/KnowledgeFileTable.vue'
 import KnowledgeUploadModal from '../components/knowledge/KnowledgeUploadModal.vue'
@@ -20,7 +19,7 @@ import KnowledgeFilePreview from '../components/knowledge/KnowledgeFilePreview.v
 import KnowledgeFileInfoModal from '../components/knowledge/KnowledgeFileInfoModal.vue'
 import KnowledgeChunksModal from '../components/knowledge/KnowledgeChunksModal.vue'
 
-const selection = useKnowledgeBaseSelection()
+const selection = useKnowledgeBaseSelection({ excludeDisabled: true })
 const { bases, selectedId, categories } = selection
 const categoryId = ref('')
 const keyword = ref('')
@@ -64,7 +63,11 @@ watch(selectedId, () => {
   clearFilters()
   reload()
 })
-watch(categoryId, reload)
+function selectCategory(id: string) {
+  if (categoryId.value === id) return
+  categoryId.value = id
+  reload()
+}
 function search() {
   applied.keyword = keyword.value.trim()
   applied.status = status.value
@@ -154,7 +157,6 @@ onMounted(() => void selection.loadBases())
   <PageHeader name="knowledgeFiles" />
   <div class="kb-layout">
     <aside class="panel kb-sidebar">
-      <KnowledgeBasePicker v-model="selectedId" :bases="bases" :loading="selection.loading.value" />
       <p v-if="selection.error.value" class="alert error" role="alert">
         {{ selection.error.value
         }}<button class="text-button" @click="selection.loadBases">{{ t('common.retry') }}</button>
@@ -166,13 +168,15 @@ onMounted(() => void selection.loadBases())
         </button>
       </p>
       <KnowledgeCategoryPanel
-        v-if="selectedId"
+        :bases="bases"
+        :bases-loading="selection.loading.value"
         :knowledge-base-id="selectedId"
         :categories="categories"
         :selected-id="categoryId"
         :loading="selection.categoriesLoading.value"
         :count-of="(category) => category.fileCount"
-        @select="categoryId = $event"
+        @select-base="selectedId = $event"
+        @select="selectCategory"
         @changed="selection.loadCategories"
       />
     </aside>

@@ -14,6 +14,9 @@ export interface KnowledgeBase {
   embeddingModelId: string
   embeddingModelCode: string
   embeddingModelName: string
+  rerankModelId: string | null
+  rerankModelCode: string | null
+  rerankModelName: string | null
   embeddingDimensions: number
   embeddingVersion: number
   chunkTargetTokens: number
@@ -157,6 +160,7 @@ export interface SearchHit {
   pageEnd?: number
   content: string
   score: number
+  rerankScore?: number
   vectorRank?: number
   vectorDistance?: number
   keywordRank?: number
@@ -168,7 +172,15 @@ export interface SearchResult {
   reindexing: boolean
   progress: { done: number; total: number } | null
   results: SearchHit[]
-  timing: { embedMs: number; vectorMs: number; keywordMs: number; totalMs: number }
+  rerankApplied: boolean
+  rerankErrorCode?: string
+  timing: {
+    embedMs: number
+    vectorMs: number
+    keywordMs: number
+    rerankMs: number
+    totalMs: number
+  }
 }
 
 const base = (id: string) => `/knowledge-bases/${encodeURIComponent(id)}`
@@ -184,14 +196,17 @@ const searchTimeoutMs = 60 * 1000
 export const knowledgeApi = {
   allBases: (signal?: AbortSignal) => all<KnowledgeBase>('/knowledge-bases', { signal }),
   getBase: (id: string) => api<KnowledgeBase>(base(id)),
-  createBase: (body: { name: string; description: string } & VectorConfig) =>
-    api<KnowledgeBase>('/knowledge-bases', 'POST', body),
+  createBase: (
+    body: { name: string; description: string; rerankModelId: string | null } & VectorConfig,
+  ) => api<KnowledgeBase>('/knowledge-bases', 'POST', body),
   updateBase: (id: string, body: { name: string; description: string }) =>
     api<KnowledgeBase>(base(id), 'PATCH', body),
+  updateRerank: (id: string, rerankModelId: string | null) =>
+    api<KnowledgeBase>(`${base(id)}/rerank`, 'POST', { rerankModelId }),
   estimate: (id: string, body: VectorConfig) =>
     api<ReindexEstimate>(`${base(id)}/reindex-estimate`, 'POST', body),
-  reconfigure: (id: string, body: VectorConfig) =>
-    api<KnowledgeBase>(`${base(id)}/reconfigure`, 'POST', body),
+  reconfigure: (id: string, config: VectorConfig, info?: { name: string; description: string }) =>
+    api<KnowledgeBase>(`${base(id)}/reconfigure`, 'POST', { ...config, info }),
   setBaseStatus: (id: string, enabled: boolean) =>
     api<KnowledgeBase>(`${base(id)}/status`, 'POST', { status: enabled ? 'ACTIVE' : 'DISABLED' }),
   deleteBase: (id: string) => api<void>(base(id), 'DELETE'),

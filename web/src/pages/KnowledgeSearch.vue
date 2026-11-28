@@ -121,6 +121,9 @@ onMounted(() => void selection.loadBases())
       <p v-if="result.mode !== 'HYBRID'" class="alert" role="status">
         {{ t(`knowledge.search.mode.${result.mode}`) }}
       </p>
+      <p v-if="result.rerankErrorCode" class="alert" role="status">
+        {{ t('knowledge.search.rerankFallback') }}
+      </p>
       <div class="kb-search-summary">
         <span>{{ t('knowledge.search.resultCount', { count: result.results.length }) }}</span>
         <span
@@ -131,6 +134,9 @@ onMounted(() => void selection.loadBases())
           >{{ t('knowledge.search.keywords') }}: {{ result.keywords.join('、') }}</span
         >
         <span>{{ t('knowledge.search.timing', result.timing) }}</span>
+        <span v-if="result.rerankApplied">{{
+          t('knowledge.search.rerankApplied', { value: result.timing.rerankMs })
+        }}</span>
       </div>
       <ol v-if="result.results.length" class="kb-results">
         <li v-for="(hit, index) in result.results" :key="hit.chunkId" class="kb-result">
@@ -143,6 +149,9 @@ onMounted(() => void selection.loadBases())
           <p v-if="location(hit)" class="kb-result-location">{{ location(hit) }}</p>
           <pre class="kb-chunk-content">{{ hit.content }}</pre>
           <div class="kb-result-scores">
+            <span v-if="hit.rerankScore !== undefined">{{
+              t('knowledge.search.rerankScore', { value: hit.rerankScore.toFixed(4) })
+            }}</span>
             <span>{{ t('knowledge.search.score', { value: hit.score.toFixed(4) }) }}</span>
             <span>{{
               hit.vectorRank

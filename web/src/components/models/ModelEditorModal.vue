@@ -107,11 +107,16 @@ const emit = defineEmits<{ close: []; submit: [] }>()
           <div class="model-form-control">
             <input
               id="model-dimensions-input"
-              v-model="form.embeddingDimensions"
+              type="number"
               inputmode="numeric"
+              min="1"
+              :max="maxEmbeddingDimensions"
+              step="1"
+              :value="form.embeddingDimensions"
               :placeholder="`1-${maxEmbeddingDimensions}`"
               required
               :disabled="busy"
+              @input="form.embeddingDimensions = ($event.target as HTMLInputElement).value"
             />
             <small class="model-field-hint">{{
               t('models.dimensionsHint', { max: maxEmbeddingDimensions })

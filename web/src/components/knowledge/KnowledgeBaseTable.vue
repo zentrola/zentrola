@@ -3,17 +3,13 @@ import { count, date } from '../../composables'
 import { t } from '../../i18n'
 import type { KnowledgeBase } from '../../knowledge'
 import { reindexProgress } from '../../knowledgeRules'
-import RowActionMenu from '../RowActionMenu.vue'
 import StatusSwitch from '../StatusSwitch.vue'
 import TableScroll from '../TableScroll.vue'
 
 defineProps<{ bases: KnowledgeBase[]; busy: boolean; loading: boolean; statusTargetId?: string }>()
 const emit = defineEmits<{
   edit: [base: KnowledgeBase]
-  configure: [base: KnowledgeBase]
   changeStatus: [base: KnowledgeBase]
-  articles: [base: KnowledgeBase]
-  files: [base: KnowledgeBase]
   delete: [base: KnowledgeBase]
 }>()
 function percent(base: KnowledgeBase) {
@@ -114,23 +110,9 @@ function percent(base: KnowledgeBase) {
               <button class="text-button" :disabled="busy" @click="emit('edit', base)">
                 {{ t('knowledge.base.editAction') }}
               </button>
-              <button class="text-button" :disabled="busy" @click="emit('configure', base)">
-                {{ t('knowledge.config.action') }}
+              <button class="text-button danger" :disabled="busy" @click="emit('delete', base)">
+                {{ t('knowledge.base.deleteAction') }}
               </button>
-              <RowActionMenu
-                :label="t('common.moreActionsFor', { name: base.name })"
-                :title="t('common.moreActions')"
-              >
-                <button class="text-button" @click="emit('articles', base)">
-                  {{ t('knowledge.base.manageArticles') }}
-                </button>
-                <button class="text-button" @click="emit('files', base)">
-                  {{ t('knowledge.base.manageFiles') }}
-                </button>
-                <button class="text-button danger" :disabled="busy" @click="emit('delete', base)">
-                  {{ t('knowledge.base.delete') }}
-                </button>
-              </RowActionMenu>
             </div>
           </td>
         </tr>
@@ -162,7 +144,7 @@ function percent(base: KnowledgeBase) {
   width: 150px;
 }
 .kb-action-column {
-  width: 170px;
+  width: 120px;
 }
 .kb-progress {
   display: grid;

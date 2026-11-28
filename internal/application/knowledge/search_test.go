@@ -28,6 +28,20 @@ type fakeSearchStore struct {
 	keywordErr   error
 }
 
+type fakeReranker struct {
+	items []RerankResult
+	err   error
+	calls int
+}
+
+func (f *fakeReranker) Rerank(_ context.Context, _ int64, _ int64, _ string, documents []string) ([]RerankResult, error) {
+	f.calls++
+	if len(documents) != 2 {
+		return nil, errors.New("unexpected candidate count")
+	}
+	return f.items, f.err
+}
+
 func (f *fakeSearchStore) VectorSearch(_ context.Context, q VectorQuery) ([]VectorMatch, error) {
 	f.vectorQuery = &q
 	return f.vector, nil
@@ -89,6 +103,47 @@ func TestSearchFusesBothPaths(t *testing.T) {
 	}
 	if len(embedder.calls) != 1 || embedder.calls[0][0] != "请假 Zentrola" {
 		t.Fatalf("embed calls = %q", embedder.calls)
+	}
+}
+
+func TestSearchExcludesUnrelatedVectorCandidates(t *testing.T) {
+	service, store, search, kbID := searchService(t, &fakeEmbedder{})
+	store.bases[kbID].RerankModelID = ptr(10)
+	service.reranker = &fakeReranker{err: errors.New("rerank unavailable")}
+	search.vector = []VectorMatch{{ID: 11, Distance: 0.8}, {ID: 12, Distance: 0.6}}
+	result, err := service.Search(context.Background(), actor, kbID, SearchInput{Query: "ai应该如何转型"})
+	if err != nil || len(result.Results) != 0 || result.Mode != SearchHybrid {
+		t.Fatalf("unrelated result = %+v, %v", result, err)
+	}
+	search.vector = []VectorMatch{{ID: 11, Distance: 0.49}, {ID: 12, Distance: 0.51}}
+	result, err = service.Search(context.Background(), actor, kbID, SearchInput{Query: "ai应该如何转型"})
+	if err != nil || len(result.Results) != 1 || result.Results[0].ChunkID != 11 {
+		t.Fatalf("relevant vector result = %+v, %v", result, err)
+	}
+	search.keyword = []int64{12}
+	result, err = service.Search(context.Background(), actor, kbID, SearchInput{Query: "ai应该如何转型"})
+	if err != nil || len(result.Results) != 2 || result.Results[1].ChunkID != 12 || result.Results[1].KeywordRank == nil ||
+		result.RerankErrorCode != "RERANK_UNAVAILABLE" {
+		t.Fatalf("keyword result = %+v, %v", result, err)
+	}
+}
+
+func TestSearchReranksCandidatesAndFallsBack(t *testing.T) {
+	service, store, search, kbID := searchService(t, &fakeEmbedder{})
+	store.bases[kbID].RerankModelID = ptr(10)
+	search.vector = []VectorMatch{{ID: 11, Distance: 0.1}, {ID: 12, Distance: 0.2}}
+	reranker := &fakeReranker{items: []RerankResult{{Index: 1, Score: 0.9}, {Index: 0, Score: 0.2}}}
+	service.reranker = reranker
+	result, err := service.Search(context.Background(), actor, kbID, SearchInput{Query: "是什么", TopK: 1})
+	if err != nil || !result.RerankApplied || result.RerankErrorCode != "" || len(result.Results) != 1 ||
+		result.Results[0].ChunkID != 12 || result.Results[0].RerankScore == nil || *result.Results[0].RerankScore != 0.9 {
+		t.Fatalf("reranked result = %+v, %v", result, err)
+	}
+	reranker.err = errors.New("provider unavailable")
+	result, err = service.Search(context.Background(), actor, kbID, SearchInput{Query: "是什么", TopK: 1})
+	if err != nil || result.RerankApplied || result.RerankErrorCode != "RERANK_UNAVAILABLE" ||
+		len(result.Results) != 1 || result.Results[0].ChunkID != 11 || reranker.calls != 2 {
+		t.Fatalf("fallback result = %+v, %v; calls=%d", result, err, reranker.calls)
 	}
 }
 

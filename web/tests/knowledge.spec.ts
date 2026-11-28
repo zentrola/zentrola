@@ -20,7 +20,137 @@ const embeddingModel = {
   updatedAt: stamp,
 }
 
+const rerankModel = {
+  ...embeddingModel,
+  id: '94',
+  code: 'bge-reranker-v2-m3',
+  name: 'BGE 重排序',
+  modelType: 'RERANK',
+  embeddingDimensions: null,
+  supportsCustomDimensions: false,
+}
+
 test.describe('知识库', () => {
+  test('创建时可选重排序模型，编辑时切换不触发重新处理', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push(embeddingModel, rerankModel)
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    await page.getByRole('button', { name: '新建知识库' }).click()
+    const dialog = modal(page)
+    await dialog.getByLabel('知识库名称').fill('重排序测试库')
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('91')
+    await expect(dialog.getByLabel('重排序模型', { exact: true })).toHaveValue('')
+    await dialog.getByLabel('重排序模型', { exact: true }).selectOption('94')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toHaveCount(0)
+    const created = state.knowledge.requests.find(
+      (request) => request.method === 'POST' && request.path === '/knowledge-bases',
+    )
+    expect(created?.body.rerankModelId).toBe('94')
+    const row = page.getByRole('row').filter({ hasText: '重排序测试库' })
+    await row.getByRole('button', { name: '编辑', exact: true }).click()
+    await expect(dialog.getByLabel('重排序模型', { exact: true })).toHaveValue('94')
+    await dialog.getByLabel('重排序模型', { exact: true }).selectOption('')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(state.knowledge.requests.some((request) => request.path.endsWith('/reconfigure'))).toBe(
+      false,
+    )
+    expect(
+      state.knowledge.bases.find((base) => base.name === '重排序测试库')?.rerankModelId,
+    ).toBeNull()
+  })
+  test('知识库名称与状态共同筛选，翻页保留条件，重置恢复完整列表', async ({ page }) => {
+    const state = await fixture(page)
+    const seed = state.knowledge.bases[0]
+    for (let index = 1; index <= 21; index++) {
+      state.knowledge.bases.push({ ...seed, id: String(4100 + index), name: `PDF_${index}` })
+    }
+    state.knowledge.bases.push({ ...seed, id: '4200', name: 'PDF_停用', status: 'DISABLED' })
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    const filters = page.getByRole('search')
+    const name = filters.getByRole('searchbox', { name: '知识库名称' })
+    const status = filters.getByRole('combobox', { name: '状态' })
+    const pagination = page.getByRole('navigation', { name: '列表分页' })
+    await name.fill('  pdf_  ')
+    await status.selectOption('READY')
+    await filters.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(pagination).toContainText('共 21 条')
+    await expect(page.getByText('PDF_停用', { exact: true })).toHaveCount(0)
+    await pagination.getByRole('button', { name: '下一页' }).click()
+    await expect(pagination).toContainText('第 2 / 2 页')
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+    await expect(page.getByText('PDF_1', { exact: true })).toBeVisible()
+    expect(Object.fromEntries(state.knowledge.requests.at(-1)!.query)).toMatchObject({
+      keyword: 'pdf_',
+      status: 'READY',
+      after: '4102',
+    })
+    await filters.getByRole('button', { name: '重置', exact: true }).click()
+    await expect(name).toHaveValue('')
+    await expect(status).toHaveValue('')
+    await expect(pagination).toContainText('第 1 / 2 页')
+    await expect(pagination).toContainText('共 23 条')
+    await expect(page.getByText('PDF_停用', { exact: true })).toBeVisible()
+  })
+
+  test('编辑包含新建的全部配置，确认后一起保存，并可从行内删除', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push(embeddingModel)
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    const row = page.getByRole('row').filter({ hasText: '产品手册' })
+    await expect(row.locator('.row-actions button')).toHaveText(['编辑', '删除'])
+    await row.getByRole('button', { name: '编辑', exact: true }).click()
+    const dialog = modal(page)
+    await expect(dialog.getByLabel('知识库名称')).toHaveValue('产品手册')
+    await expect(dialog.getByLabel('说明')).toHaveValue('对外产品资料')
+    await expect(dialog.getByLabel('向量模型', { exact: true })).toHaveValue('91')
+    await expect(dialog.getByLabel('向量维度')).toHaveValue('1024')
+    await expect(dialog.locator('.kb-form-label-with-help .field-help')).toHaveText([
+      '!',
+      '!',
+      '!',
+      '!',
+    ])
+    const chunkHelp = dialog.getByRole('img', { name: /切换模型时按输入上限自动设置/ })
+    await chunkHelp.hover()
+    await expect
+      .poll(() => chunkHelp.evaluate((element) => getComputedStyle(element, '::after').opacity))
+      .toBe('1')
+    const chunks = dialog.getByRole('group', { name: '切块参数' })
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('800')
+    await expect(chunks.getByLabel('重叠长度')).toHaveValue('50')
+    await expect(chunks.getByLabel('目标长度')).toHaveAttribute('readonly', '')
+    await expect(chunks.getByLabel('最大长度')).toHaveAttribute('readonly', '')
+    await dialog.getByLabel('知识库名称').fill('新版手册')
+    await dialog.getByLabel('说明').fill('更新后的说明')
+    await chunks.getByLabel('重叠长度').fill('40')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog.getByRole('status')).toContainText('切块参数变化')
+    expect(state.knowledge.bases[0]).toMatchObject({ name: '产品手册', chunkOverlapTokens: 50 })
+    await dialog.getByRole('button', { name: '确认并重新处理' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(state.knowledge.bases[0]).toMatchObject({
+      name: '新版手册',
+      description: '更新后的说明',
+      chunkTargetTokens: 400,
+      chunkOverlapTokens: 40,
+      status: 'REINDEXING',
+    })
+
+    await page
+      .getByRole('row')
+      .filter({ hasText: '新版手册' })
+      .getByRole('button', { name: '删除', exact: true })
+      .click()
+    await expect(dialog).toContainText('删除知识库“新版手册”')
+    await dialog.getByRole('button', { name: '删除知识库', exact: true }).click()
+    await expect(page.getByText('新版手册', { exact: true })).toHaveCount(0)
+  })
+
   test('高维模型仅在支持自定义维度时可选，默认使用知识库上限', async ({ page }) => {
     const state = await fixture(page)
     state.models.push(
@@ -58,8 +188,10 @@ test.describe('知识库', () => {
     await page.getByRole('link', { name: '知识库', exact: true }).click()
     await page.getByRole('button', { name: '新建知识库' }).click()
     const dialog = modal(page)
-    await expect(dialog.getByLabel('向量模型').locator('option[value="93"]')).toHaveCount(0)
-    await dialog.getByLabel('向量模型').selectOption('92')
+    await expect(
+      dialog.getByLabel('向量模型', { exact: true }).locator('option[value="93"]'),
+    ).toHaveCount(0)
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('92')
     await expect(dialog.getByLabel('向量维度')).toHaveValue('2000')
     await dialog.getByLabel('知识库名称').fill('高维模型知识库')
     await dialog.getByRole('button', { name: '保存' }).click()
@@ -74,7 +206,62 @@ test.describe('知识库', () => {
     })
   })
 
-  test('新建知识库、修改向量配置并确认重新处理', async ({ page }) => {
+  test('切块长度随模型输入上限自动设置，已有值可手动恢复为推荐值', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push(
+      embeddingModel,
+      {
+        ...embeddingModel,
+        id: '95',
+        code: 'short-embedding',
+        name: '短输入向量',
+        maxInputTokens: 512,
+      },
+      { ...embeddingModel, id: '96', code: 'too-short', name: '输入过短', maxInputTokens: 32 },
+    )
+    state.knowledge.bases[0].chunkTargetTokens = 300
+    state.knowledge.bases[0].chunkMaxTokens = 600
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '知识库', exact: true }).click()
+    await page.getByRole('button', { name: '新建知识库' }).click()
+    const dialog = modal(page)
+    const chunks = dialog.getByRole('group', { name: '切块参数' })
+    await expect(
+      dialog.getByLabel('向量模型', { exact: true }).locator('option[value="96"]'),
+    ).toHaveCount(0)
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('95')
+    await expect(chunks.getByLabel('目标长度')).toHaveValue('256')
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('512')
+    await expect(chunks.getByLabel('重叠长度')).toHaveValue('32')
+    await chunks.getByLabel('重叠长度').fill('20')
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('91')
+    await expect(chunks.getByLabel('目标长度')).toHaveValue('400')
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('800')
+    await expect(chunks.getByLabel('重叠长度')).toHaveValue('50')
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('95')
+    await dialog.getByLabel('知识库名称').fill('短输入库')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(
+      state.knowledge.requests.find(
+        (request) => request.method === 'POST' && request.path === '/knowledge-bases',
+      )?.body,
+    ).toMatchObject({ chunkTargetTokens: 256, chunkMaxTokens: 512, chunkOverlapTokens: 32 })
+
+    const row = page.getByRole('row').filter({ hasText: '产品手册' })
+    await row.getByRole('button', { name: '编辑' }).click()
+    await expect(chunks.getByLabel('目标长度')).toHaveValue('300')
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('600')
+    await dialog.getByRole('button', { name: '使用模型推荐值' }).click()
+    await expect(chunks.getByLabel('目标长度')).toHaveValue('400')
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('800')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog.getByRole('status')).toContainText('切块参数变化')
+    await dialog.getByRole('button', { name: '返回修改' }).click()
+    await dialog.getByRole('button', { name: '取消' }).click()
+  })
+
+  test('新建知识库、在编辑中修改向量配置并确认重新处理', async ({ page }) => {
     const state = await fixture(page)
     state.models.push(embeddingModel)
     await signIn(page, 'home')
@@ -89,7 +276,7 @@ test.describe('知识库', () => {
     await page.getByRole('button', { name: '新建知识库' }).click()
     const dialog = modal(page)
     await dialog.getByLabel('知识库名称').fill('人事制度')
-    await dialog.getByLabel('向量模型').selectOption('91')
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('91')
     await expect(dialog.getByLabel('向量维度')).toHaveValue('1024')
     await dialog.getByLabel('向量维度').fill('4096')
     await dialog.getByRole('button', { name: '保存' }).click()
@@ -110,9 +297,9 @@ test.describe('知识库', () => {
       chunkOverlapTokens: 50,
     })
 
-    await row.getByRole('button', { name: '向量配置' }).click()
-    await dialog.getByRole('group', { name: '切块参数' }).getByLabel('目标长度').fill('300')
-    await dialog.getByRole('button', { name: '预估影响' }).click()
+    await row.getByRole('button', { name: '编辑' }).click()
+    await dialog.getByRole('group', { name: '切块参数' }).getByLabel('重叠长度').fill('40')
+    await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog.getByRole('status')).toContainText('将删除现有的 2 个切块')
     await expect(dialog.getByRole('status')).toContainText('切块参数变化')
     await dialog.getByRole('button', { name: '确认并重新处理' }).click()
@@ -121,27 +308,66 @@ test.describe('知识库', () => {
     await expect(row.getByRole('switch')).toBeDisabled()
   })
 
-  test('分类树、编写与编辑文章、重试和查看切块', async ({ page }) => {
+  test('文章管理只允许选择未停用的知识库', async ({ page }) => {
+    const state = await fixture(page)
+    const ready = state.knowledge.bases[0]
+    state.knowledge.bases.push(
+      { ...ready, id: '4002', name: '小说', status: 'DISABLED' },
+      { ...ready, id: '4000', name: '重处理中的资料', status: 'REINDEXING' },
+    )
+    await signIn(page, 'home')
+    await page.goto('/#/knowledge-articles?kb=4002')
+
+    const tree = page.getByRole('navigation', { name: '知识库', exact: true })
+    await expect(tree.getByRole('button', { name: '产品手册', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(tree.getByRole('button', { name: '重处理中的资料', exact: true })).toBeVisible()
+    await expect(tree.getByText('小说', { exact: false })).toHaveCount(0)
+    await expect(page).toHaveURL(/kb=4001$/)
+    await expect(page.getByText('请假制度', { exact: true })).toBeVisible()
+    expect(
+      state.knowledge.requests.some(({ path }) => path.startsWith('/knowledge-bases/4002/')),
+    ).toBe(false)
+
+    for (const base of state.knowledge.bases) base.status = 'DISABLED'
+    const requestsBeforeReload = state.knowledge.requests.length
+    await page.reload()
+    await expect(tree).toContainText('暂无知识库')
+    await expect(tree.getByRole('button')).toHaveCount(0)
+    await expect(page).toHaveURL(/#\/knowledge-articles$/)
+    await expect(page.getByRole('button', { name: '添加文章' })).toBeDisabled()
+    expect(state.knowledge.requests.slice(requestsBeforeReload).map(({ path }) => path)).toEqual([
+      '/knowledge-bases',
+    ])
+  })
+
+  test('知识库树筛选分类、添加与编辑文章、重试和查看切块', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page, 'home')
     await page.getByRole('link', { name: '文章管理', exact: true }).click()
     await expect(page).toHaveURL(/kb=4001/)
-    await expect(page.getByRole('treeitem', { name: /产品/ }).first()).toBeVisible()
+    const tree = page.getByRole('navigation', { name: '知识库', exact: true })
+    await expect(tree.getByRole('button', { name: '折叠 产品手册' })).toBeVisible()
     await expect(page.locator('tbody tr')).toHaveCount(2)
     const failed = page.getByRole('row').filter({ hasText: '报销流程' })
     await expect(failed).toContainText('向量化失败：UPSTREAM_TIMEOUT')
 
-    await page.getByRole('button', { name: '概览', exact: false }).first().click()
+    const categoryToggle = tree.getByRole('button', { name: '展开 产品', exact: true })
+    await categoryToggle.focus()
+    await categoryToggle.press('Enter')
+    await tree.getByRole('button', { name: /^概览/ }).click()
     await expect(page.locator('tbody tr')).toHaveCount(1)
     expect(state.knowledge.requests.at(-1)?.query.get('categoryId')).toBe('4102')
-    await page.getByRole('button', { name: '全部内容' }).click()
+    await tree.getByRole('button', { name: '产品手册', exact: true }).click()
     await expect(page.locator('tbody tr')).toHaveCount(2)
 
     await page.getByRole('button', { name: '新建一级分类' }).click()
     const dialog = modal(page)
     await dialog.getByLabel('分类名称').fill('制度')
     await dialog.getByRole('button', { name: '保存' }).click()
-    await expect(page.getByRole('treeitem', { name: /制度/ })).toBeVisible()
+    await expect(tree.getByRole('button', { name: /^制度/ })).toBeVisible()
     await page.getByRole('button', { name: '删除分类 产品' }).click()
     await modal(page).getByRole('button', { name: '删除分类' }).click()
     await expect(page.locator('.toast')).toContainText('分类下还有子分类、文章或文件')
@@ -149,7 +375,8 @@ test.describe('知识库', () => {
     await modal(page).getByRole('button', { name: '取消' }).click()
     await expect(page.locator('dialog')).toHaveCount(0)
 
-    await page.getByRole('button', { name: '编写文章' }).click()
+    await page.getByRole('button', { name: '添加文章' }).click()
+    await expect(dialog).toHaveAccessibleName('添加文章')
     await dialog.getByLabel('标题').fill('加班制度')
     await dialog.getByLabel('正文').fill('# 加班\n\n加班需要**审批**。\n\n- 工作日\n- 周末')
     await expect(dialog.locator('.kb-markdown h1')).toHaveText('加班')
@@ -184,6 +411,42 @@ test.describe('知识库', () => {
     await page.getByRole('button', { name: '查看切块' }).click()
     await expect(modal(page)).toContainText('请假需要提前三天申请。')
     await expect(modal(page)).toContainText('已向量化')
+  })
+
+  test('文件管理按知识库和分类切换，并在窄屏隐藏停用库', async ({ page }) => {
+    const state = await fixture(page)
+    const base = state.knowledge.bases[0]
+    state.knowledge.bases.push(
+      { ...base, id: '4000', name: '备用知识库' },
+      { ...base, id: '4002', name: '已停用的资料', status: 'DISABLED' },
+    )
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '文件管理', exact: true }).click()
+    await page.setViewportSize({ width: 390, height: 800 })
+    const tree = page.getByRole('navigation', { name: '知识库', exact: true })
+    const pdf = page.getByRole('row').filter({ hasText: '产品介绍' })
+    await expect(pdf).toBeVisible()
+    await expect(tree.getByText('已停用的资料')).toHaveCount(0)
+    const category = tree.getByRole('button', { name: /^产品\s+1$/ })
+    await category.click()
+    await expect(category).toHaveAttribute('aria-pressed', 'true')
+    await expect(pdf).toBeVisible()
+    await expect.poll(() => state.knowledge.requests.at(-1)?.query.get('categoryId')).toBe('4101')
+
+    await tree.getByRole('button', { name: '展开 备用知识库', exact: true }).click()
+    await expect(page).toHaveURL(/kb=4000$/)
+    await expect(tree.getByRole('button', { name: '备用知识库', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(category).toHaveCount(0)
+    await expect(pdf).toHaveCount(0)
+    await expect(tree).toContainText('还没有分类')
+    await tree.getByRole('button', { name: '折叠 备用知识库', exact: true }).click()
+    await expect(tree.getByText('还没有分类')).toBeHidden()
+    await tree.getByRole('button', { name: '产品手册', exact: true }).click()
+    await expect(pdf).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 
   test('上传文件、重复确认、预览与下载', async ({ page }) => {

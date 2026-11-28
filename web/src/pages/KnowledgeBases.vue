@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { all, errorText } from '../api'
 import { useAction, useCollection, validText } from '../composables'
 import { t } from '../i18n'
-import { knowledgeApi, type KnowledgeBase, type ReindexEstimate } from '../knowledge'
+import {
+  knowledgeApi,
+  type KnowledgeBase,
+  type ReindexEstimate,
+  type VectorConfig,
+} from '../knowledge'
 import {
   configForm,
   knowledgeModelCompatible,
@@ -17,14 +21,15 @@ import type { Model } from '../types'
 import Icon from '../components/Icon.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ListFooter from '../components/ListFooter.vue'
+import ListSearch from '../components/ListSearch.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import KnowledgeBaseTable from '../components/knowledge/KnowledgeBaseTable.vue'
 import KnowledgeBaseModal from '../components/knowledge/KnowledgeBaseModal.vue'
-import KnowledgeConfigModal from '../components/knowledge/KnowledgeConfigModal.vue'
 
-const router = useRouter()
+const keyword = ref('')
 const statusFilter = ref('')
-const appliedStatus = ref('')
+const applied = ref({ keyword: '', status: '' })
+const hasFilters = computed(() => Boolean(applied.value.keyword || applied.value.status))
 const {
   items,
   cursor,
@@ -38,12 +43,16 @@ const {
   previous,
   retry,
   setPageSize,
-} = useCollection<KnowledgeBase>(() =>
-  appliedStatus.value ? `/knowledge-bases?status=${appliedStatus.value}` : '/knowledge-bases',
-)
+} = useCollection<KnowledgeBase>(() => {
+  const query = new URLSearchParams()
+  if (applied.value.keyword) query.set('keyword', applied.value.keyword)
+  if (applied.value.status) query.set('status', applied.value.status)
+  return `/knowledge-bases?${query}`
+})
 const { busy, run } = useAction()
 
 const models = ref<Model[]>([])
+const rerankModels = ref<Model[]>([])
 const modelsLoading = ref(false)
 async function loadModels() {
   modelsLoading.value = true
@@ -51,6 +60,9 @@ async function loadModels() {
     const list = await all<Model>('/models?status=ACTIVE')
     models.value = list.filter(
       (model) => model.status === 'ACTIVE' && knowledgeModelCompatible(model),
+    )
+    rerankModels.value = list.filter(
+      (model) => model.status === 'ACTIVE' && model.modelType === 'RERANK',
     )
   } catch (e) {
     showErrorToast(errorText(e))
@@ -61,15 +73,24 @@ async function loadModels() {
 
 const editing = ref(false)
 const editTarget = ref<KnowledgeBase | null>(null)
+const editReview = ref<{
+  estimate: ReindexEstimate
+  info: { name: string; description: string }
+  config: VectorConfig
+  rerankModelId: string | null
+} | null>(null)
 const info = reactive({ name: '', description: '' })
 const config = reactive<BaseConfigForm>(configForm(null))
+const rerank = reactive({ modelId: '' })
 function openEdit(base: KnowledgeBase | null = null) {
   editTarget.value = base
+  editReview.value = null
   info.name = base?.name ?? ''
   info.description = base?.description ?? ''
   Object.assign(config, configForm(base, models.value[0]))
+  rerank.modelId = base?.rerankModelId ?? ''
   editing.value = true
-  if (!base && !models.value.length) void loadModels()
+  if (!models.value.length && !modelsLoading.value) void loadModels()
 }
 function modelOf(form: BaseConfigForm) {
   return models.value.find((model) => model.id === form.embeddingModelId)
@@ -80,42 +101,57 @@ function save() {
   if (!validText(name, 128)) return showErrorToast(t('knowledge.errors.name'))
   if (!validText(description, 2000, false)) return showErrorToast(t('knowledge.errors.description'))
   const target = editTarget.value
-  if (!target) {
+  const rerankModelId = rerank.modelId || null
+  const rerankChanged = Boolean(target && rerankModelId !== target.rerankModelId)
+  if (
+    rerankModelId &&
+    rerankChanged &&
+    !rerankModels.value.some((model) => model.id === rerankModelId)
+  )
+    return showErrorToast(t('knowledge.errors.rerankModel'))
+  const nextConfig = vectorConfigPayload(config)
+  const configChanged = Boolean(
+    target &&
+      (Object.keys(nextConfig) as Array<keyof VectorConfig>).some(
+        (key) => nextConfig[key] !== target[key],
+      ),
+  )
+  if (!target || configChanged) {
     const invalid = vectorConfigError(config, modelOf(config))
     if (invalid) return showErrorToast(t(invalid))
   }
   void run(async () => {
-    if (target) await knowledgeApi.updateBase(target.id, { name, description })
-    else await knowledgeApi.createBase({ name, description, ...vectorConfigPayload(config) })
+    if (target && configChanged) {
+      const estimate = await knowledgeApi.estimate(target.id, nextConfig)
+      if (estimate.embeddingChanged) {
+        editReview.value = {
+          estimate,
+          info: { name, description },
+          config: nextConfig,
+          rerankModelId,
+        }
+        return
+      }
+    }
+    if (target) {
+      await knowledgeApi.updateBase(target.id, { name, description })
+      if (rerankChanged) await knowledgeApi.updateRerank(target.id, rerankModelId)
+    } else await knowledgeApi.createBase({ name, description, rerankModelId, ...nextConfig })
     editing.value = false
     showSuccessToast(t('common.saved'))
     await (target ? refresh() : load())
   })
 }
-
-const configTarget = ref<KnowledgeBase | null>(null)
-const estimate = ref<ReindexEstimate | null>(null)
-function openConfig(base: KnowledgeBase) {
-  configTarget.value = base
-  estimate.value = null
-  Object.assign(config, configForm(base))
-  if (!models.value.length) void loadModels()
-}
-function estimateConfig() {
-  const target = configTarget.value
-  if (!target) return
-  const invalid = vectorConfigError(config, modelOf(config))
-  if (invalid) return showErrorToast(t(invalid))
+function confirmEdit() {
+  const target = editTarget.value
+  const review = editReview.value
+  if (!target || !review) return
   void run(async () => {
-    estimate.value = await knowledgeApi.estimate(target.id, vectorConfigPayload(config))
-  })
-}
-function confirmConfig() {
-  const target = configTarget.value
-  if (!target) return
-  void run(async () => {
-    await knowledgeApi.reconfigure(target.id, vectorConfigPayload(config))
-    configTarget.value = null
+    await knowledgeApi.reconfigure(target.id, review.config, review.info)
+    if (review.rerankModelId !== target.rerankModelId)
+      await knowledgeApi.updateRerank(target.id, review.rerankModelId)
+    editing.value = false
+    editReview.value = null
     showSuccessToast(t('knowledge.config.started'))
     await refresh()
   })
@@ -156,11 +192,13 @@ function deleteBase() {
 }
 
 function search() {
-  appliedStatus.value = statusFilter.value
+  applied.value = { keyword: keyword.value.trim(), status: statusFilter.value }
   void load()
 }
-function open(name: 'knowledgeArticles' | 'knowledgeFiles', base: KnowledgeBase) {
-  void router.push({ name, query: { kb: base.id } })
+function resetFilters() {
+  keyword.value = ''
+  statusFilter.value = ''
+  search()
 }
 
 // 重新处理中的知识库定时刷新进度。
@@ -181,25 +219,38 @@ onMounted(() => {
 <template>
   <PageHeader name="knowledgeBases" />
   <section class="panel">
-    <form class="table-toolbar list-search" @submit.prevent="search">
-      <label class="kb-filter">
-        <span>{{ t('common.status') }}</span>
-        <select v-model="statusFilter" :aria-label="t('common.status')" :disabled="loading">
-          <option value="">{{ t('common.all') }}</option>
-          <option v-for="value in ['READY', 'REINDEXING', 'DISABLED']" :key="value" :value="value">
-            {{ t(`knowledge.baseStatus.${value}`) }}
-          </option>
-        </select>
-      </label>
-      <button type="submit" class="button" :disabled="loading">
-        {{ t('common.searchAction') }}
-      </button>
-      <div class="list-toolbar-actions">
-        <button type="button" class="button primary" :disabled="busy" @click="openEdit()">
-          <Icon name="plus" :size="18" />{{ t('knowledge.base.create') }}
-        </button>
-      </div>
-    </form>
+    <ListSearch
+      v-model="keyword"
+      :label="t('knowledge.base.name')"
+      :placeholder="t('knowledge.base.searchPlaceholder')"
+      :maxlength="128"
+      :loading="loading"
+      @search="search"
+      @reset="resetFilters"
+    >
+      <template #filters>
+        <label class="kb-filter">
+          <span>{{ t('common.status') }}</span>
+          <select v-model="statusFilter" :aria-label="t('common.status')" :disabled="loading">
+            <option value="">{{ t('common.all') }}</option>
+            <option
+              v-for="value in ['READY', 'REINDEXING', 'DISABLED']"
+              :key="value"
+              :value="value"
+            >
+              {{ t(`knowledge.baseStatus.${value}`) }}
+            </option>
+          </select>
+        </label>
+      </template>
+      <template #actions>
+        <div class="list-toolbar-actions">
+          <button type="button" class="button primary" :disabled="busy" @click="openEdit()">
+            <Icon name="plus" :size="18" />{{ t('knowledge.base.create') }}
+          </button>
+        </div>
+      </template>
+    </ListSearch>
     <p v-if="error" class="alert error" role="alert">
       {{ error }}<button class="text-button" @click="retry">{{ t('common.retry') }}</button>
     </p>
@@ -209,23 +260,14 @@ onMounted(() => {
       :loading="loading"
       :status-target-id="statusTarget?.id"
       @edit="openEdit"
-      @configure="openConfig"
       @change-status="changeStatus"
-      @articles="open('knowledgeArticles', $event)"
-      @files="open('knowledgeFiles', $event)"
       @delete="deleteTarget = $event"
     />
     <div v-if="!items.length" class="empty-state">
       <Icon name="knowledgeBases" :size="32" />
       <p>
         {{
-          t(
-            loading
-              ? 'common.loading'
-              : appliedStatus
-                ? 'common.noResults'
-                : 'knowledge.base.empty',
-          )
+          t(loading ? 'common.loading' : hasFilters ? 'common.noResults' : 'knowledge.base.empty')
         }}
       </p>
     </div>
@@ -247,23 +289,15 @@ onMounted(() => {
     :info="info"
     :config="config"
     :models="models"
+    :rerank="rerank"
+    :rerank-models="rerankModels"
     :models-loading="modelsLoading"
     :busy="busy"
+    :estimate="editReview?.estimate"
     @close="editing = false"
     @submit="save"
-  />
-  <KnowledgeConfigModal
-    v-if="configTarget"
-    :base="configTarget"
-    :config="config"
-    :models="models"
-    :models-loading="modelsLoading"
-    :estimate="estimate"
-    :busy="busy"
-    @close="configTarget = null"
-    @estimate="estimateConfig"
-    @back="estimate = null"
-    @confirm="confirmConfig"
+    @back="editReview = null"
+    @confirm="confirmEdit"
   />
   <ConfirmDialog
     v-if="disableTarget"

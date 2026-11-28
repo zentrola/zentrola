@@ -2,22 +2,24 @@
 import { computed, reactive, ref } from 'vue'
 import { useAction } from '../../composables'
 import { t } from '../../i18n'
-import { knowledgeApi, type KnowledgeCategory } from '../../knowledge'
+import { knowledgeApi, type KnowledgeBase, type KnowledgeCategory } from '../../knowledge'
 import { parentOptions, validCategoryName, validSortOrder } from '../../knowledgeRules'
 import { showErrorToast, showSuccessToast } from '../../toast'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import Modal from '../Modal.vue'
-import KnowledgeCategoryTree from './KnowledgeCategoryTree.vue'
+import KnowledgeLibraryTree from './KnowledgeLibraryTree.vue'
 
-// 分类树及其维护（容器）：文章页与文件页共用，新建、修改、删除后通知父组件重新加载分类。
+// 文章页与文件页共用的知识库导航及分类维护。
 const props = defineProps<{
+  bases: KnowledgeBase[]
+  basesLoading: boolean
   knowledgeBaseId: string
   categories: KnowledgeCategory[]
   selectedId: string
   loading: boolean
   countOf: (category: KnowledgeCategory) => number
 }>()
-const emit = defineEmits<{ select: [id: string]; changed: [] }>()
+const emit = defineEmits<{ selectBase: [id: string]; select: [id: string]; changed: [] }>()
 const { busy, run } = useAction()
 
 const editing = ref(false)
@@ -66,12 +68,16 @@ function confirmDelete() {
 }
 </script>
 <template>
-  <KnowledgeCategoryTree
+  <KnowledgeLibraryTree
+    :bases="bases"
+    :bases-loading="basesLoading"
+    :selected-base-id="knowledgeBaseId"
     :categories="categories"
     :selected-id="selectedId"
     :loading="loading"
     :busy="busy || !knowledgeBaseId"
     :count-of="countOf"
+    @select-base="emit('selectBase', $event)"
     @select="emit('select', $event)"
     @create="openCreate"
     @edit="openEdit"
