@@ -2,14 +2,14 @@ import { test, expect } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { longID, stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
-import { signIn, modal } from './mock/helpers'
+import { signIn, modal, navigateTo } from './mock/helpers'
 
 test.describe('用户与应用', () => {
   test('应用管理展示可切换和复制的 API 调用文档', async ({ page }) => {
     await fixture(page)
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '应用管理', exact: true }).click()
+    await navigateTo(page, '应用管理')
 
     await page.getByRole('button', { name: 'API 调用文档' }).click()
     const docs = page.getByRole('dialog', { name: 'API 调用文档' })
@@ -128,6 +128,7 @@ test.describe('用户与应用', () => {
     await signIn(page, 'home')
     const memberNavigation = page.getByRole('link', { name: '用户管理', exact: true })
     const applicationNavigation = page.getByRole('link', { name: '应用管理', exact: true })
+    await page.getByRole('button', { name: '基础配置', exact: true }).click()
     await expect(memberNavigation).toBeVisible()
     await expect(applicationNavigation).toBeVisible()
     await applicationNavigation.click()
@@ -211,6 +212,8 @@ test.describe('用户与应用', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.locator('.workspace')).toHaveCSS('margin-left', '0px')
     await page.getByRole('button', { name: '打开导航' }).click()
+    const governance = page.getByRole('button', { name: '基础配置', exact: true })
+    if ((await governance.getAttribute('aria-expanded')) !== 'true') await governance.click()
     await expect(memberNavigation).toBeVisible()
     await expect(applicationNavigation).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -883,7 +886,7 @@ test.describe('用户与应用', () => {
     await expect(page.getByText('第一页成员', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '首页' })).toBeDisabled()
     expect(pages).toBe(5)
-    await page.getByRole('link', { name: '用量分析' }).click()
+    await navigateTo(page, '用量分析')
     await page.getByRole('tab', { name: '请求明细', exact: true }).click()
     await expect(page.getByRole('button', { name: '搜索', exact: true })).toBeEnabled()
     await expect(page.getByText('默认查询昨天至今天')).toHaveCount(0)
@@ -1002,7 +1005,7 @@ test.describe('用户与应用', () => {
     await page.getByRole('searchbox', { name: '用户名' }).fill('第二页成员')
     await page.getByRole('button', { name: '搜索', exact: true }).click()
     await expect.poll(() => searchCursors.length).toBe(1)
-    await page.getByRole('link', { name: '用户分组', exact: true }).click()
+    await navigateTo(page, '用户分组')
     await expect(page.getByRole('heading', { name: '用户分组', exact: true })).toBeVisible()
     releaseFirstPage()
     await page.waitForTimeout(500)
