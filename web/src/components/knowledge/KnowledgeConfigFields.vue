@@ -11,7 +11,7 @@ import {
 } from '../../knowledgeRules'
 import type { Model } from '../../types'
 
-// 向量模型、维度与切块参数；创建知识库与修改向量配置共用。form 由父组件持有。
+// 向量模型、维度与切块参数；新建和编辑知识库共用。form 由父组件持有。
 const props = defineProps<{
   form: BaseConfigForm
   current?: KnowledgeBase | null

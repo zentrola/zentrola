@@ -74,17 +74,14 @@ export default {
       'Select a knowledge base first. Create one on the Knowledge bases page if none exists.',
   },
   config: {
-    title: 'Vector settings: {name}',
     hint: 'Changing the model, dimensions, or chunking deletes all existing chunks and reprocesses every article and file.',
     unchanged: 'Nothing changed; no reprocessing is needed.',
     consequence:
       'This deletes {chunks} existing chunks and reprocesses {articles} articles and {files} files, using about {tokens} tokens. Search results are incomplete while reprocessing.',
     rechunk: 'Chunking changed: all content is chunked and embedded again.',
     reembed: 'Only the model or dimensions changed: all content is embedded again.',
-    estimate: 'Estimate impact',
     back: 'Back',
     confirm: 'Confirm and reprocess',
-    action: 'Vector settings',
     started: 'Reprocessing started',
   },
   errors: {

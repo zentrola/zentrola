@@ -25,7 +25,6 @@ import ListSearch from '../components/ListSearch.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import KnowledgeBaseTable from '../components/knowledge/KnowledgeBaseTable.vue'
 import KnowledgeBaseModal from '../components/knowledge/KnowledgeBaseModal.vue'
-import KnowledgeConfigModal from '../components/knowledge/KnowledgeConfigModal.vue'
 
 const keyword = ref('')
 const statusFilter = ref('')
@@ -158,34 +157,6 @@ function confirmEdit() {
   })
 }
 
-const configTarget = ref<KnowledgeBase | null>(null)
-const estimate = ref<ReindexEstimate | null>(null)
-function openConfig(base: KnowledgeBase) {
-  configTarget.value = base
-  estimate.value = null
-  Object.assign(config, configForm(base))
-  if (!models.value.length) void loadModels()
-}
-function estimateConfig() {
-  const target = configTarget.value
-  if (!target) return
-  const invalid = vectorConfigError(config, modelOf(config))
-  if (invalid) return showErrorToast(t(invalid))
-  void run(async () => {
-    estimate.value = await knowledgeApi.estimate(target.id, vectorConfigPayload(config))
-  })
-}
-function confirmConfig() {
-  const target = configTarget.value
-  if (!target) return
-  void run(async () => {
-    await knowledgeApi.reconfigure(target.id, vectorConfigPayload(config))
-    configTarget.value = null
-    showSuccessToast(t('knowledge.config.started'))
-    await refresh()
-  })
-}
-
 const statusTarget = ref<KnowledgeBase | null>(null)
 const disableTarget = ref<KnowledgeBase | null>(null)
 function changeStatus(base: KnowledgeBase) {
@@ -289,7 +260,6 @@ onMounted(() => {
       :loading="loading"
       :status-target-id="statusTarget?.id"
       @edit="openEdit"
-      @configure="openConfig"
       @change-status="changeStatus"
       @delete="deleteTarget = $event"
     />
@@ -328,19 +298,6 @@ onMounted(() => {
     @submit="save"
     @back="editReview = null"
     @confirm="confirmEdit"
-  />
-  <KnowledgeConfigModal
-    v-if="configTarget"
-    :base="configTarget"
-    :config="config"
-    :models="models"
-    :models-loading="modelsLoading"
-    :estimate="estimate"
-    :busy="busy"
-    @close="configTarget = null"
-    @estimate="estimateConfig"
-    @back="estimate = null"
-    @confirm="confirmConfig"
   />
   <ConfirmDialog
     v-if="disableTarget"

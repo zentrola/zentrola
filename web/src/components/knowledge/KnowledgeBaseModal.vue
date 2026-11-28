@@ -50,6 +50,9 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
           />
         </div>
       </div>
+      <p v-if="editTarget && editTarget.status !== 'DISABLED'" class="kb-hint kb-form-note">
+        {{ t('knowledge.config.hint') }}
+      </p>
       <KnowledgeConfigFields
         :form="config"
         :current="editTarget"
