@@ -27,6 +27,7 @@ import TechnicalValue from '../components/TechnicalValue.vue'
 import TokenQuotaUsage from '../components/TokenQuotaUsage.vue'
 import AddTokenQuotaModal from '../components/AddTokenQuotaModal.vue'
 import RowActionMenu from '../components/RowActionMenu.vue'
+import ApplicationApiDocsModal from '../components/applications/ApplicationApiDocsModal.vue'
 const { kind = 'member' } = defineProps<{ kind?: 'member' | 'application' }>()
 const basePath = computed(() => (kind === 'application' ? '/applications' : '/members'))
 const local = (key: string, values: Record<string, string | number> = {}) =>
@@ -57,6 +58,7 @@ const creating = ref(false),
 const statusTarget = ref<Member | null>(null),
   selected = ref<Member | null>(null),
   viewingKeys = ref<Member | null>(null),
+  showingApiDocs = ref(false),
   deleteTarget = ref<Member | null>(null),
   quotaTarget = ref<Member | null>(null),
   quotaRemovalTarget = ref<Member | null>(null)
@@ -232,7 +234,17 @@ async function copyKey() {
 }
 </script>
 <template>
-  <PageHeader :name="kind === 'application' ? 'applications' : 'members'" />
+  <PageHeader :name="kind === 'application' ? 'applications' : 'members'">
+    <button
+      v-if="kind === 'application'"
+      type="button"
+      class="button"
+      aria-haspopup="dialog"
+      @click="showingApiDocs = true"
+    >
+      {{ t('applications.apiDocsAction') }}
+    </button>
+  </PageHeader>
   <section class="panel">
     <ListSearch
       v-model="keyword"
@@ -380,6 +392,7 @@ async function copyKey() {
       @page-size="setPageSize"
     />
   </section>
+  <ApplicationApiDocsModal v-if="showingApiDocs" @close="showingApiDocs = false" />
   <MemberKeys v-if="viewingKeys" :member="viewingKeys" :kind="kind" @close="viewingKeys = null" />
   <AddTokenQuotaModal
     v-if="quotaTarget"
