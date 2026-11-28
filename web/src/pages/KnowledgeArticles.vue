@@ -11,7 +11,6 @@ import Icon from '../components/Icon.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ListFooter from '../components/ListFooter.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
-import KnowledgeBasePicker from '../components/knowledge/KnowledgeBasePicker.vue'
 import KnowledgeCategoryPanel from '../components/knowledge/KnowledgeCategoryPanel.vue'
 import KnowledgeArticleTable from '../components/knowledge/KnowledgeArticleTable.vue'
 import KnowledgeArticleEditor from '../components/knowledge/KnowledgeArticleEditor.vue'
@@ -56,7 +55,11 @@ watch(selectedId, () => {
   keyword.value = status.value = applied.keyword = applied.status = ''
   reload()
 })
-watch(categoryId, reload)
+function selectCategory(id: string) {
+  if (categoryId.value === id) return
+  categoryId.value = id
+  reload()
+}
 function search() {
   applied.keyword = keyword.value.trim()
   applied.status = status.value
@@ -161,7 +164,6 @@ onMounted(() => void selection.loadBases())
   <PageHeader name="knowledgeArticles" />
   <div class="kb-layout">
     <aside class="panel kb-sidebar">
-      <KnowledgeBasePicker v-model="selectedId" :bases="bases" :loading="selection.loading.value" />
       <p v-if="selection.error.value" class="alert error" role="alert">
         {{ selection.error.value
         }}<button class="text-button" @click="selection.loadBases">{{ t('common.retry') }}</button>
@@ -173,13 +175,15 @@ onMounted(() => void selection.loadBases())
         </button>
       </p>
       <KnowledgeCategoryPanel
-        v-if="selectedId"
+        :bases="bases"
+        :bases-loading="selection.loading.value"
         :knowledge-base-id="selectedId"
         :categories="categories"
         :selected-id="categoryId"
         :loading="selection.categoriesLoading.value"
         :count-of="(category) => category.articleCount"
-        @select="categoryId = $event"
+        @select-base="selectedId = $event"
+        @select="selectCategory"
         @changed="selection.loadCategories"
       />
     </aside>
