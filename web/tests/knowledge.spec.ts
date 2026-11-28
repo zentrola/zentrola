@@ -207,9 +207,13 @@ test.describe('知识库', () => {
     await signIn(page, 'home')
     await page.goto('/#/knowledge-articles?kb=4002')
 
-    const picker = page.getByRole('combobox', { name: '知识库', exact: true })
-    await expect(picker.locator('option')).toHaveText(['产品手册', '重处理中的资料'])
-    await expect(picker).toHaveValue('4001')
+    const tree = page.getByRole('navigation', { name: '知识库', exact: true })
+    await expect(tree.getByRole('button', { name: '产品手册', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(tree.getByRole('button', { name: '重处理中的资料', exact: true })).toBeVisible()
+    await expect(tree.getByText('小说', { exact: false })).toHaveCount(0)
     await expect(page).toHaveURL(/kb=4001$/)
     await expect(page.getByText('请假制度', { exact: true })).toBeVisible()
     expect(
@@ -219,36 +223,40 @@ test.describe('知识库', () => {
     for (const base of state.knowledge.bases) base.status = 'DISABLED'
     const requestsBeforeReload = state.knowledge.requests.length
     await page.reload()
-    await expect(picker.locator('option')).toHaveText('暂无知识库')
-    await expect(picker).toBeDisabled()
+    await expect(tree).toContainText('暂无知识库')
+    await expect(tree.getByRole('button')).toHaveCount(0)
     await expect(page).toHaveURL(/#\/knowledge-articles$/)
-    await expect(page.getByRole('button', { name: '编写文章' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: '添加文章' })).toBeDisabled()
     expect(state.knowledge.requests.slice(requestsBeforeReload).map(({ path }) => path)).toEqual([
       '/knowledge-bases',
     ])
   })
 
-  test('分类树、编写与编辑文章、重试和查看切块', async ({ page }) => {
+  test('知识库树筛选分类、添加与编辑文章、重试和查看切块', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page, 'home')
     await page.getByRole('link', { name: '文章管理', exact: true }).click()
     await expect(page).toHaveURL(/kb=4001/)
-    await expect(page.getByRole('treeitem', { name: /产品/ }).first()).toBeVisible()
+    const tree = page.getByRole('navigation', { name: '知识库', exact: true })
+    await expect(tree.getByRole('button', { name: '折叠 产品手册' })).toBeVisible()
     await expect(page.locator('tbody tr')).toHaveCount(2)
     const failed = page.getByRole('row').filter({ hasText: '报销流程' })
     await expect(failed).toContainText('向量化失败：UPSTREAM_TIMEOUT')
 
-    await page.getByRole('button', { name: '概览', exact: false }).first().click()
+    const categoryToggle = tree.getByRole('button', { name: '展开 产品', exact: true })
+    await categoryToggle.focus()
+    await categoryToggle.press('Enter')
+    await tree.getByRole('button', { name: /^概览/ }).click()
     await expect(page.locator('tbody tr')).toHaveCount(1)
     expect(state.knowledge.requests.at(-1)?.query.get('categoryId')).toBe('4102')
-    await page.getByRole('button', { name: '全部内容' }).click()
+    await tree.getByRole('button', { name: '产品手册', exact: true }).click()
     await expect(page.locator('tbody tr')).toHaveCount(2)
 
     await page.getByRole('button', { name: '新建一级分类' }).click()
     const dialog = modal(page)
     await dialog.getByLabel('分类名称').fill('制度')
     await dialog.getByRole('button', { name: '保存' }).click()
-    await expect(page.getByRole('treeitem', { name: /制度/ })).toBeVisible()
+    await expect(tree.getByRole('button', { name: /^制度/ })).toBeVisible()
     await page.getByRole('button', { name: '删除分类 产品' }).click()
     await modal(page).getByRole('button', { name: '删除分类' }).click()
     await expect(page.locator('.toast')).toContainText('分类下还有子分类、文章或文件')
@@ -256,7 +264,8 @@ test.describe('知识库', () => {
     await modal(page).getByRole('button', { name: '取消' }).click()
     await expect(page.locator('dialog')).toHaveCount(0)
 
-    await page.getByRole('button', { name: '编写文章' }).click()
+    await page.getByRole('button', { name: '添加文章' }).click()
+    await expect(dialog).toHaveAccessibleName('添加文章')
     await dialog.getByLabel('标题').fill('加班制度')
     await dialog.getByLabel('正文').fill('# 加班\n\n加班需要**审批**。\n\n- 工作日\n- 周末')
     await expect(dialog.locator('.kb-markdown h1')).toHaveText('加班')
@@ -291,6 +300,42 @@ test.describe('知识库', () => {
     await page.getByRole('button', { name: '查看切块' }).click()
     await expect(modal(page)).toContainText('请假需要提前三天申请。')
     await expect(modal(page)).toContainText('已向量化')
+  })
+
+  test('文件管理按知识库和分类切换，并在窄屏隐藏停用库', async ({ page }) => {
+    const state = await fixture(page)
+    const base = state.knowledge.bases[0]
+    state.knowledge.bases.push(
+      { ...base, id: '4000', name: '备用知识库' },
+      { ...base, id: '4002', name: '已停用的资料', status: 'DISABLED' },
+    )
+    await signIn(page, 'home')
+    await page.getByRole('link', { name: '文件管理', exact: true }).click()
+    await page.setViewportSize({ width: 390, height: 800 })
+    const tree = page.getByRole('navigation', { name: '知识库', exact: true })
+    const pdf = page.getByRole('row').filter({ hasText: '产品介绍' })
+    await expect(pdf).toBeVisible()
+    await expect(tree.getByText('已停用的资料')).toHaveCount(0)
+    const category = tree.getByRole('button', { name: /^产品\s+1$/ })
+    await category.click()
+    await expect(category).toHaveAttribute('aria-pressed', 'true')
+    await expect(pdf).toBeVisible()
+    await expect.poll(() => state.knowledge.requests.at(-1)?.query.get('categoryId')).toBe('4101')
+
+    await tree.getByRole('button', { name: '展开 备用知识库', exact: true }).click()
+    await expect(page).toHaveURL(/kb=4000$/)
+    await expect(tree.getByRole('button', { name: '备用知识库', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(category).toHaveCount(0)
+    await expect(pdf).toHaveCount(0)
+    await expect(tree).toContainText('还没有分类')
+    await tree.getByRole('button', { name: '折叠 备用知识库', exact: true }).click()
+    await expect(tree.getByText('还没有分类')).toBeHidden()
+    await tree.getByRole('button', { name: '产品手册', exact: true }).click()
+    await expect(pdf).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 
   test('上传文件、重复确认、预览与下载', async ({ page }) => {

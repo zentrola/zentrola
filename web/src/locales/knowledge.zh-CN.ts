@@ -88,6 +88,10 @@ export default {
     contentRequired: '正文不能为空',
     contentTooLarge: '正文不能超过 1 MiB',
   },
+  tree: {
+    expand: '展开 {name}',
+    collapse: '折叠 {name}',
+  },
   category: {
     title: '分类',
     label: '分类',
@@ -121,7 +125,7 @@ export default {
   article: {
     title: '标题',
     content: '正文',
-    create: '编写文章',
+    create: '添加文章',
     edit: '编辑文章',
     editAction: '编辑',
     write: '编辑',

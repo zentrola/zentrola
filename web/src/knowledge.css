@@ -114,23 +114,52 @@
 .kb-main {
   min-width: 0;
 }
-.kb-tree-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
+.kb-tree {
+  min-width: 0;
+}
+.kb-tree-heading {
+  margin: 0 0 10px;
   color: var(--color-text);
   font-size: 13px;
+  font-weight: 600;
 }
 .kb-tree ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
+.kb-tree > .kb-tree-libraries {
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 3px;
+}
+.kb-tree .kb-tree-branch {
+  margin-inline-start: 12px;
+  padding-inline-start: 5px;
+  border-inline-start: 1px solid var(--color-border);
+}
+.kb-tree-branch > .kb-hint {
+  padding: 0 4px 6px 10px;
+}
 .kb-tree-row {
   display: flex;
   align-items: center;
   border-radius: var(--radius-control);
+}
+.kb-tree .kb-tree-toggle,
+.kb-tree-toggle-spacer {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 28px;
+}
+.kb-tree-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.kb-tree .kb-tree-root-action {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
 }
 .kb-tree-row.selected,
 .kb-tree-row:hover {
@@ -147,13 +176,23 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  padding: 7px 8px;
+  min-height: 33px;
+  padding: 5px 6px 5px 2px;
   border: 0;
   background: none;
   color: var(--color-text);
   font-size: 13px;
   text-align: left;
   cursor: pointer;
+}
+.kb-tree-library .kb-tree-name {
+  justify-content: flex-start;
+  gap: 6px;
+  font-weight: 500;
+}
+.kb-tree-name svg,
+.kb-tree-name small {
+  flex: none;
 }
 .kb-tree-name span {
   overflow: hidden;
@@ -173,8 +212,13 @@
   opacity: 1;
 }
 .kb-tree-actions .icon-button {
-  width: 26px;
-  height: 26px;
+  width: 23px;
+  height: 28px;
+}
+@media (hover: none) {
+  .kb-tree-actions {
+    opacity: 1;
+  }
 }
 /* 提高优先级，覆盖表格的通用宽度与内边距；1440 宽时不出现横向滚动。 */
 .table-scroll > table.kb-item-table {
@@ -505,6 +549,9 @@
 @media (max-width: 900px) {
   .kb-layout {
     grid-template-columns: 1fr;
+  }
+  .kb-tree > .kb-tree-libraries {
+    max-height: 42vh;
   }
   .kb-search-filters {
     grid-template-columns: 1fr;

@@ -99,6 +99,10 @@ export default {
     contentRequired: 'Enter the content',
     contentTooLarge: 'The content cannot exceed 1 MiB',
   },
+  tree: {
+    expand: 'Expand {name}',
+    collapse: 'Collapse {name}',
+  },
   category: {
     title: 'Categories',
     label: 'Category',
@@ -132,7 +136,7 @@ export default {
   article: {
     title: 'Title',
     content: 'Content',
-    create: 'Write article',
+    create: 'Add article',
     edit: 'Edit article',
     editAction: 'Edit',
     write: 'Write',
