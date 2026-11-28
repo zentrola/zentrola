@@ -11,6 +11,7 @@ func TestKeywords(t *testing.T) {
 		want  []string
 	}{
 		{"请假流程是什么？", []string{"请假流程"}},
+		{"ai应该如何转型", []string{"ai", "转型"}},
 		{"Zentrola 如何配置 OpenAI 的 API Key", []string{"zentrola", "openai", "api", "key", "配置"}},
 		{"ＧＰＴ－４怎么用", []string{"gpt"}},
 		{"请问年假有几天", []string{"年假", "几天"}},
