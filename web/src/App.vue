@@ -181,28 +181,35 @@ watch(identity, (value) => {
     void loadSetup()
   }
 })
-const navigation = [
-  'home',
-  'members',
-  'applications',
-  'groups',
-  'models',
-  'providers',
-  'knowledgeBases',
-  'knowledgeArticles',
-  'knowledgeFiles',
-  'knowledgeSearch',
-  'usage',
-  'billing',
-  'operations',
+const navGroups = [
+  {
+    key: 'governance',
+    icon: 'members',
+    items: ['members', 'applications', 'groups', 'models', 'providers'],
+  },
+  {
+    key: 'knowledgeSection',
+    icon: 'knowledgeBases',
+    items: ['knowledgeBases', 'knowledgeArticles', 'knowledgeFiles', 'knowledgeSearch'],
+  },
+  { key: 'records', icon: 'usage', items: ['usage', 'billing', 'operations'] },
 ]
-// 导航分组的小标题：键为分组的第一个菜单项。
-const navSections: Record<string, string> = {
-  home: '',
-  members: 'governance',
-  knowledgeBases: 'knowledgeSection',
-  usage: 'records',
+// 首次进入沿用现有菜单可见状态；选择分组后只展开当前分组。
+const expandedSection = ref<string | null | undefined>(undefined)
+function sectionExpanded(key: string) {
+  return expandedSection.value === undefined || expandedSection.value === key
 }
+function toggleSection(key: string) {
+  expandedSection.value = expandedSection.value === key ? null : key
+}
+watch(
+  () => route.name,
+  (name) => {
+    if (expandedSection.value === undefined) return
+    const group = navGroups.find((section) => section.items.includes(String(name)))
+    if (group) expandedSection.value = group.key
+  },
+)
 watch(
   () => route.path,
   () => {
@@ -419,30 +426,60 @@ async function signOut() {
         <Icon name="arrow" :size="15" />
       </button>
       <nav id="primary-navigation" :aria-label="t('console')">
-        <template v-for="item in navigation" :key="item"
-          ><p v-if="item in navSections" class="nav-section">
-            <a
-              v-if="item === 'home'"
-              class="community-source-link"
-              href="https://github.com/zentrola/zentrola"
-              target="_blank"
-              rel="noopener noreferrer"
-              :aria-label="t('communityRepository')"
-              :title="t('communityRepository')"
-            >
-              {{ t('communityRepositoryLabel') }}
-              <Icon name="external" :size="12" />
-            </a>
-            <template v-if="item !== 'home'">{{ t(navSections[item]) }}</template>
-          </p>
-          <RouterLink
-            :to="{ name: item }"
-            :aria-label="t(`nav.${item}`)"
-            :data-label="t(`nav.${item}`)"
-            :id="'nav-' + item"
-            ><Icon :name="item" /><span>{{ t(`nav.${item}`) }}</span></RouterLink
-          ></template
+        <p class="nav-section nav-community">
+          <a
+            class="community-source-link"
+            href="https://github.com/zentrola/zentrola"
+            target="_blank"
+            rel="noopener noreferrer"
+            :aria-label="t('communityRepository')"
+            :title="t('communityRepository')"
+          >
+            {{ t('communityRepositoryLabel') }}
+            <Icon name="external" :size="12" />
+          </a>
+        </p>
+        <RouterLink
+          :to="{ name: 'home' }"
+          :aria-label="t('nav.home')"
+          :data-label="t('nav.home')"
+          id="nav-home"
+          ><Icon name="home" /><span>{{ t('nav.home') }}</span></RouterLink
         >
+        <div v-for="group in navGroups" :key="group.key" class="nav-group">
+          <button
+            type="button"
+            class="nav-section nav-section-button"
+            :class="{ 'nav-section-selected': expandedSection === group.key }"
+            :aria-expanded="sectionExpanded(group.key)"
+            :aria-controls="`nav-children-${group.key}`"
+            :aria-label="t(group.key)"
+            :data-label="t(group.key)"
+            :title="t(group.key)"
+            @click="toggleSection(group.key)"
+          >
+            <Icon class="nav-section-icon" :name="group.icon" :size="18" />
+            <span>{{ t(group.key) }}</span>
+            <Icon class="nav-chevron" name="arrow" :size="14" />
+          </button>
+          <div
+            v-show="sectionExpanded(group.key)"
+            :id="`nav-children-${group.key}`"
+            class="nav-children"
+            role="group"
+            :aria-label="t(group.key)"
+          >
+            <RouterLink
+              v-for="item in group.items"
+              :key="item"
+              :to="{ name: item }"
+              :aria-label="t(`nav.${item}`)"
+              :data-label="t(`nav.${item}`)"
+              :id="'nav-' + item"
+              ><Icon :name="item" /><span>{{ t(`nav.${item}`) }}</span></RouterLink
+            >
+          </div>
+        </div>
       </nav>
     </aside>
     <div class="workspace">
