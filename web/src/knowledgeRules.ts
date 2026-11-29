@@ -11,6 +11,9 @@ export const maxArticleBytes = 1 << 20
 export const maxSearchQueryBytes = 2000
 export const maxSearchTopK = 20
 export const defaultChunkConfig = { target: 400, max: 800, overlap: 50 }
+// 向量相关度阈值是允许的最大余弦距离，取值 0.01～2，最多两位小数。
+export const defaultMaxVectorDistance = 0.5
+export const maxVectorDistanceLimit = 2
 export const uploadAccept = '.md,.markdown,.txt,.pdf'
 
 export type ArticleForm = { title: string; content: string; categoryId: string; sortOrder: string }
@@ -121,6 +124,20 @@ export function recommendedChunkConfig(model?: Model) {
   const max = Math.min(defaultChunkConfig.max, model?.maxInputTokens ?? defaultChunkConfig.max)
   const target = Math.max(minChunkTokens, Math.min(defaultChunkConfig.target, Math.floor(max / 2)))
   return { target, max, overlap: Math.min(defaultChunkConfig.overlap, Math.floor(target / 8)) }
+}
+
+// 解析向量相关度阈值输入，无效时返回 null。
+export function parseMaxVectorDistance(value: string) {
+  const text = value.trim()
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null
+  const parsed = Number(text)
+  return parsed > 0 && parsed <= maxVectorDistanceLimit ? parsed : null
+}
+
+// 表单中的切块最大长度是否不超过模型的单次输入上限；上限未知时视为满足。
+export function chunksFitModel(form: BaseConfigForm, model: Model) {
+  const max = integer(form.chunkMaxTokens)
+  return Number.isFinite(max) && (model.maxInputTokens === null || max <= model.maxInputTokens)
 }
 
 function integer(value: string) {

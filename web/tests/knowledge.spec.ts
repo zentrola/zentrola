@@ -47,19 +47,46 @@ test.describe('知识库', () => {
     const created = state.knowledge.requests.find(
       (request) => request.method === 'POST' && request.path === '/knowledge-bases',
     )
-    expect(created?.body.rerankModelId).toBe('94')
+    expect(created?.body).toMatchObject({ rerankModelId: '94', maxVectorDistance: 0.5 })
     const row = page.getByRole('row').filter({ hasText: '重排序测试库' })
     await row.getByRole('button', { name: '编辑', exact: true }).click()
     await expect(dialog.getByLabel('重排序模型', { exact: true })).toHaveValue('94')
     await dialog.getByLabel('重排序模型', { exact: true }).selectOption('')
+    const distance = dialog.getByLabel('向量相关度阈值', { exact: true })
+    await expect(distance).toHaveValue('0.5')
+    await distance.fill('2.5')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(page.locator('.toast')).toContainText('向量相关度阈值必须在 0.01 至 2 之间')
+    await distance.fill('0.65')
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog).toHaveCount(0)
     expect(state.knowledge.requests.some((request) => request.path.endsWith('/reconfigure'))).toBe(
       false,
     )
     expect(
-      state.knowledge.bases.find((base) => base.name === '重排序测试库')?.rerankModelId,
-    ).toBeNull()
+      state.knowledge.requests.find((request) => request.path.endsWith('/retrieval'))?.body,
+    ).toEqual({ rerankModelId: null, maxVectorDistance: 0.65 })
+    const saved = state.knowledge.bases.find((base) => base.name === '重排序测试库')
+    expect(saved?.rerankModelId).toBeNull()
+    expect(saved?.maxVectorDistance).toBe(0.65)
+  })
+  test('重排序模型不可用时显示对应提示', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push(embeddingModel, rerankModel)
+    state.knowledge.bases[0].rerankModelId = '91'
+    state.knowledge.bases[0].rerankModelName = '文本向量 V4'
+    state.knowledge.bases[0].rerankModelCode = 'text-embedding-v4'
+    await signIn(page, 'home')
+    await navigateTo(page, '知识库')
+    await page
+      .getByRole('row')
+      .filter({ hasText: '产品手册' })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const dialog = modal(page)
+    await dialog.getByLabel('向量相关度阈值', { exact: true }).fill('0.6')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(page.locator('.toast')).toContainText('有 OpenAI 兼容服务商映射的重排序模型')
   })
   test('知识库名称与状态共同筛选，翻页保留条件，重置恢复完整列表', async ({ page }) => {
     const state = await fixture(page)
@@ -114,8 +141,9 @@ test.describe('知识库', () => {
       '!',
       '!',
       '!',
+      '!',
     ])
-    const chunkHelp = dialog.getByRole('img', { name: /切换模型时按输入上限自动设置/ })
+    const chunkHelp = dialog.getByRole('img', { name: /新建时按模型输入上限自动设置/ })
     await chunkHelp.hover()
     await expect
       .poll(() => chunkHelp.evaluate((element) => getComputedStyle(element, '::after').opacity))
@@ -220,6 +248,7 @@ test.describe('知识库', () => {
         maxInputTokens: 512,
       },
       { ...embeddingModel, id: '96', code: 'too-short', name: '输入过短', maxInputTokens: 32 },
+      { ...embeddingModel, id: '97', code: 'long-embedding', name: '长输入向量' },
     )
     state.knowledge.bases[0].chunkTargetTokens = 300
     state.knowledge.bases[0].chunkMaxTokens = 600
@@ -254,6 +283,22 @@ test.describe('知识库', () => {
     await row.getByRole('button', { name: '编辑' }).click()
     await expect(chunks.getByLabel('目标长度')).toHaveValue('300')
     await expect(chunks.getByLabel('最大长度')).toHaveValue('600')
+    // 换成输入上限足够的模型时保留原切块；超过上限时改用推荐值；换回原模型恢复原配置。
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('97')
+    await expect(chunks.getByLabel('目标长度')).toHaveValue('300')
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('600')
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('95')
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('512')
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('91')
+    await expect(chunks.getByLabel('目标长度')).toHaveValue('300')
+    await expect(chunks.getByLabel('最大长度')).toHaveValue('600')
+    await expect(dialog.getByLabel('向量维度', { exact: true })).toHaveValue('1024')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(
+      state.knowledge.requests.some((request) => request.path.endsWith('/reindex-estimate')),
+    ).toBe(false)
+    await row.getByRole('button', { name: '编辑' }).click()
     await dialog.getByRole('button', { name: '使用模型推荐值' }).click()
     await expect(chunks.getByLabel('目标长度')).toHaveValue('400')
     await expect(chunks.getByLabel('最大长度')).toHaveValue('800')
@@ -370,6 +415,14 @@ test.describe('知识库', () => {
     await dialog.getByLabel('分类名称').fill('制度')
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(tree.getByRole('button', { name: /^制度/ })).toBeVisible()
+    // 刷新分类后保留展开状态，新建的子分类可见。
+    await expect(tree.getByRole('button', { name: '折叠 产品', exact: true })).toBeVisible()
+    await tree.getByRole('button', { name: '在 概览 下新建子分类' }).click()
+    await dialog.getByLabel('分类名称').fill('指标')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(tree.getByRole('button', { name: /^指标/ })).toBeVisible()
+    await expect(tree.getByRole('button', { name: '折叠 产品', exact: true })).toBeVisible()
+    await expect(tree.getByRole('button', { name: '折叠 概览', exact: true })).toBeVisible()
     await page.getByRole('button', { name: '删除分类 产品' }).click()
     await modal(page).getByRole('button', { name: '删除分类' }).click()
     await expect(page.locator('.toast')).toContainText('分类下还有子分类、文章或文件')

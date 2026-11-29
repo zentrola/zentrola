@@ -81,6 +81,18 @@ type BaseInfo struct {
 	Description string
 }
 
+// 向量相关度阈值：检索时余弦距离超过它的向量候选被过滤，关键词命中不受影响。余弦距离的取值范围是 0～2。
+const (
+	DefaultMaxVectorDistance = 0.5
+	MaxVectorDistanceLimit   = 2
+)
+
+// RetrievalConfig 是只影响检索、不触发重新处理的配置。
+type RetrievalConfig struct {
+	RerankModelID     *int64
+	MaxVectorDistance float64
+}
+
 type KnowledgeBase struct {
 	ID                  int64      `json:"id,string"`
 	Status              string     `json:"status"`
@@ -92,6 +104,7 @@ type KnowledgeBase struct {
 	RerankModelID       *int64     `json:"rerankModelId,string"`
 	RerankModelCode     *string    `json:"rerankModelCode"`
 	RerankModelName     *string    `json:"rerankModelName"`
+	MaxVectorDistance   float64    `json:"maxVectorDistance"`
 	EmbeddingDimensions int        `json:"embeddingDimensions"`
 	EmbeddingVersion    int        `json:"embeddingVersion"`
 	ChunkTargetTokens   int        `json:"chunkTargetTokens"`
@@ -113,7 +126,7 @@ func (b KnowledgeBase) record() KnowledgeBaseRecord {
 	return KnowledgeBaseRecord{
 		ID: b.ID, Status: b.Status, Name: b.Name, Description: b.Description,
 		EmbeddingModelID: b.EmbeddingModelID, EmbeddingDimensions: b.EmbeddingDimensions, EmbeddingVersion: b.EmbeddingVersion,
-		RerankModelID:     b.RerankModelID,
+		RerankModelID: b.RerankModelID, MaxVectorDistance: b.MaxVectorDistance,
 		ChunkTargetTokens: b.ChunkTargetTokens, ChunkMaxTokens: b.ChunkMaxTokens, ChunkOverlapTokens: b.ChunkOverlapTokens,
 		ChunkConfigVersion: b.ChunkConfigVersion,
 	}
@@ -129,9 +142,9 @@ type VectorConfig struct {
 }
 
 type KnowledgeBaseInput struct {
-	Name          string
-	Description   string
-	RerankModelID *int64
+	Name        string
+	Description string
+	RetrievalConfig
 	VectorConfig
 }
 
@@ -172,6 +185,7 @@ type KnowledgeBaseRecord struct {
 	Description         string
 	EmbeddingModelID    int64
 	RerankModelID       *int64
+	MaxVectorDistance   float64
 	EmbeddingDimensions int
 	EmbeddingVersion    int
 	ChunkTargetTokens   int
@@ -226,7 +240,7 @@ type Writer interface {
 	Reader
 	LockKnowledgeBase(context.Context, int64) (KnowledgeBaseRecord, error)
 	CreateKnowledgeBase(context.Context, KnowledgeBaseRecord, time.Time) error
-	UpdateKnowledgeBaseRerank(context.Context, int64, *int64, time.Time) error
+	UpdateKnowledgeBaseRetrieval(context.Context, int64, RetrievalConfig, time.Time) error
 	UpdateKnowledgeBaseInfo(context.Context, int64, string, string, time.Time) error
 	SetKnowledgeBaseStatus(context.Context, int64, string, time.Time) error
 	// ReconfigureKnowledgeBase 更新配置并把知识库置为重新处理中：删除全部切块，文章与文件全部重新排队。

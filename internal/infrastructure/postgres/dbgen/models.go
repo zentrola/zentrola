@@ -192,6 +192,8 @@ type KnowledgeBase struct {
 	UpdatedAt pgtype.Timestamptz
 	// 可选的重排序逻辑模型；只影响检索，不触发重新向量化
 	RerankModelID *int64
+	// 检索时向量候选允许的最大余弦距离，超过的向量候选被过滤，关键词命中不受影响；只影响检索，不触发重新向量化
+	MaxVectorDistance float64
 }
 
 // 知识库分类：组织文章和文件的目录树（两者共用），最多 3 级；不影响向量配置
@@ -360,7 +362,7 @@ type Model struct {
 	UpdatedAt pgtype.Timestamptz
 	// 模型用途：CHAT=对话；EMBEDDING=向量化；RERANK=重排序；存量模型回填为 CHAT
 	ModelType string
-	// 向量模型默认输出维度；非向量模型为空
+	// 向量模型默认输出维度，新填写的值不超过 2000；不支持自定义维度的存量模型可保留 2000～4000 的原值；非向量模型为空
 	EmbeddingDimensions *int32
 	// 向量模型是否支持通过 dimensions 参数指定输出维度；非向量模型固定为 FALSE
 	SupportsCustomDimensions bool

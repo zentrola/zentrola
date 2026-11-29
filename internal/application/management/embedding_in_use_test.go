@@ -200,3 +200,34 @@ func TestDeleteProviderProtectsEmbeddingModelUsedByKnowledgeBase(t *testing.T) {
 		t.Fatalf("delete provider without knowledge base reference failed: %v", err)
 	}
 }
+
+func TestUpdateModelKeepsLegacyDimensionsOnly(t *testing.T) {
+	legacy := embeddingModel()
+	legacy.EmbeddingDimensions, legacy.SupportsCustomDimensions = int32Ref(3072), false
+	tests := []struct {
+		name   string
+		change func(*ModelInput)
+		ok     bool
+	}{
+		{"rename keeps legacy dimensions", func(in *ModelInput) { in.Name = "新名称" }, true},
+		{"another legacy value", func(in *ModelInput) { in.EmbeddingDimensions = int32Ref(4000) }, false},
+		{"lower to limit", func(in *ModelInput) { in.EmbeddingDimensions = int32Ref(2000) }, true},
+		{"enable custom dimensions", func(in *ModelInput) { in.SupportsCustomDimensions = true }, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			session := &modelSessionStub{model: legacy}
+			service := ModelService{store: modelStoreStub{session: session}, now: time.Now}
+			input := embeddingInput(legacy)
+			tt.change(&input)
+			_, err := service.UpdateModel(context.Background(), admin.Identity{ID: 1}, 8, input, appsec.RequestMeta{})
+			if tt.ok != (err == nil) || (!tt.ok && !errors.Is(err, appsec.ErrInvalidArgument)) {
+				t.Fatalf("error = %v, want ok=%v", err, tt.ok)
+			}
+		})
+	}
+	// 新建模型不能使用超过上限的维度。
+	if embeddingInput(legacy).Valid() {
+		t.Fatal("legacy dimensions accepted for a new model")
+	}
+}

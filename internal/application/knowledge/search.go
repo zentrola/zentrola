@@ -27,8 +27,15 @@ const (
 	MaxSearchQueryBytes = 2000
 	// searchCandidates 是每一路检索取回的候选数，融合后再取 topK。
 	searchCandidates = 50
-	// 余弦距离超过此值的向量候选缺少足够语义证据；关键词命中的切块仍可进入融合。
-	maxRelevantVectorDistance = 0.5
+	// MaxRerankCandidates 是送去重排序的候选数上限，不能超过网关单次重排的文档上限。
+	MaxRerankCandidates = searchCandidates
+	// 重排序候选数按 topK 的倍数取，至少 minRerankCandidates 条：候选越多重排越可能找回好结果，
+	// 但每条候选都按全文计费并增加延迟。
+	rerankCandidatesPerResult = 4
+	minRerankCandidates       = 20
+	// maxRerankDocumentRunes 截断送去重排的切块正文：默认切块远小于该长度，只截断自定义的超长切块，
+	// 避免单次重排的 Token 用量和请求体过大。
+	maxRerankDocumentRunes = 2000
 	// searchEmbedTimeout 是检索时问题向量化的超时；超时后降级为只用关键词检索。
 	searchEmbedTimeout  = 15 * time.Second
 	searchRerankTimeout = 10 * time.Second
@@ -270,7 +277,8 @@ func (s *Service) Search(ctx context.Context, actor admin.Identity, knowledgeBas
 	vectorIDs := make([]int64, 0, len(vectorMatches))
 	distances := make(map[int64]float64, len(vectorMatches))
 	for _, match := range vectorMatches {
-		if match.Distance > maxRelevantVectorDistance {
+		// 余弦距离超过知识库阈值的向量候选缺少足够语义证据；关键词命中的切块仍可进入融合。
+		if match.Distance > base.MaxVectorDistance {
 			continue
 		}
 		vectorIDs = append(vectorIDs, match.ID)
@@ -278,7 +286,7 @@ func (s *Service) Search(ctx context.Context, actor admin.Identity, knowledgeBas
 	}
 	candidateLimit := input.TopK
 	if base.RerankModelID != nil {
-		candidateLimit = searchCandidates
+		candidateLimit = rerankCandidateLimit(input.TopK)
 	}
 	fused := domain.FuseRRF(vectorIDs, keywordIDs, candidateLimit)
 	if len(fused) > 0 {
@@ -309,7 +317,7 @@ func (s *Service) Search(ctx context.Context, actor admin.Identity, knowledgeBas
 			} else {
 				documents := make([]string, len(result.Results))
 				for index, hit := range result.Results {
-					documents[index] = hit.Content
+					documents[index] = truncateRunes(hit.Content, maxRerankDocumentRunes)
 				}
 				rerankStarted := time.Now()
 				rerankCtx, cancel := context.WithTimeout(ctx, searchRerankTimeout)
@@ -337,6 +345,10 @@ func (s *Service) Search(ctx context.Context, actor admin.Identity, knowledgeBas
 	}
 	result.Timing.TotalMs = time.Since(started).Milliseconds()
 	return result, nil
+}
+
+func rerankCandidateLimit(topK int) int {
+	return min(MaxRerankCandidates, max(topK*rerankCandidatesPerResult, minRerankCandidates))
 }
 
 func validRerankOrder(items []RerankResult, count int) bool {

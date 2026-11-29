@@ -24,10 +24,13 @@ const emit = defineEmits<{
   delete: [category: KnowledgeCategory]
 }>()
 const libraryOpen = ref(true)
+// 展开状态放在树的外层：刷新分类时节点会重新渲染，状态不能跟着节点丢失。
+const expandedIds = ref(new Set<string>())
 watch(
   () => props.selectedBaseId,
   () => {
     libraryOpen.value = true
+    expandedIds.value = new Set()
   },
 )
 
@@ -42,6 +45,32 @@ const branches = computed(() => {
   return children
 })
 const roots = computed(() => branches.value.get(null) ?? [])
+// 只有还没有分类可显示时才显示加载提示，刷新时保留已有的树。
+const showLoading = computed(() => props.loading && !roots.value.length)
+
+function setExpanded(id: string, open: boolean) {
+  if (expandedIds.value.has(id) === open) return
+  const next = new Set(expandedIds.value)
+  if (open) next.add(id)
+  else next.delete(id)
+  expandedIds.value = next
+}
+// 选中的分类（例如从地址栏或筛选进入）展开到可见。
+watch(
+  () => [props.selectedId, props.categories] as const,
+  ([id, categories]) => {
+    if (!id) return
+    const parents = new Map(categories.map((category) => [category.id, category.parentId]))
+    const next = new Set(expandedIds.value)
+    let parent = parents.get(id)
+    for (let steps = 0; parent && steps < categories.length; steps++) {
+      next.add(parent)
+      parent = parents.get(parent)
+    }
+    if (next.size !== expandedIds.value.size) expandedIds.value = next
+  },
+  { immediate: true },
+)
 
 function selectLibrary(id: string) {
   libraryOpen.value = true
@@ -109,7 +138,7 @@ function createRoot() {
           </button>
         </div>
         <div v-if="base.id === selectedBaseId" v-show="libraryOpen" class="kb-tree-branch">
-          <p v-if="loading" class="kb-hint">{{ t('common.loading') }}</p>
+          <p v-if="showLoading" class="kb-hint">{{ t('common.loading') }}</p>
           <p v-else-if="!roots.length" class="kb-hint">{{ t('knowledge.category.empty') }}</p>
           <ul v-else role="list">
             <KnowledgeCategoryNode
@@ -117,9 +146,11 @@ function createRoot() {
               :key="node.category.id"
               :node="node"
               :branches="branches"
+              :expanded-ids="expandedIds"
               :selected-id="selectedId"
               :busy="busy"
               :count-of="countOf"
+              @toggle="setExpanded"
               @select="emit('select', $event)"
               @create="emit('create', $event)"
               @edit="emit('edit', $event)"

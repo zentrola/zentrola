@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import type { KnowledgeBase, ReindexEstimate } from '../../knowledge'
-import type { BaseConfigForm } from '../../knowledgeRules'
+import { defaultMaxVectorDistance, type BaseConfigForm } from '../../knowledgeRules'
 import type { Model } from '../../types'
 import FieldHelp from '../FieldHelp.vue'
 import Modal from '../Modal.vue'
@@ -14,7 +14,7 @@ defineProps<{
   info: { name: string; description: string }
   config: BaseConfigForm
   models: Model[]
-  rerank: { modelId: string }
+  retrieval: { modelId: string; maxVectorDistance: string }
   rerankModels: Model[]
   modelsLoading: boolean
   busy: boolean
@@ -69,7 +69,7 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
         <div class="kb-form-control">
           <select
             id="kb-rerank-model-input"
-            v-model="rerank.modelId"
+            v-model="retrieval.modelId"
             :disabled="busy || modelsLoading || editTarget?.status === 'DISABLED'"
           >
             <option value="">{{ t('knowledge.base.rerankNone') }}</option>
@@ -87,6 +87,27 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
               {{ editTarget.rerankModelName }} ({{ editTarget.rerankModelCode }})
             </option>
           </select>
+        </div>
+      </div>
+      <div class="kb-form-row">
+        <div class="kb-form-label kb-form-label-with-help">
+          <label class="required-label" for="kb-vector-distance-input">{{
+            t('knowledge.base.maxVectorDistance')
+          }}</label>
+          <FieldHelp
+            :text="t('knowledge.base.maxVectorDistanceHint', { value: defaultMaxVectorDistance })"
+            symbol="!"
+          />
+        </div>
+        <div class="kb-form-control">
+          <input
+            id="kb-vector-distance-input"
+            v-model="retrieval.maxVectorDistance"
+            inputmode="decimal"
+            required
+            :placeholder="String(defaultMaxVectorDistance)"
+            :disabled="busy || editTarget?.status === 'DISABLED'"
+          />
         </div>
       </div>
       <p v-if="editTarget?.status === 'DISABLED'" class="kb-hint kb-form-note">

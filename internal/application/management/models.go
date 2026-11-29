@@ -92,13 +92,19 @@ func (input ModelInput) spec() catalog.ModelSpec {
 	}
 }
 
-func (input ModelInput) Valid() bool { return validModelInput(input) }
+func (input ModelInput) Valid() bool { return validModelFields(input) && input.spec().Valid() }
 
-func validModelInput(input ModelInput) bool {
+func validModelFields(input ModelInput) bool {
 	return validText(input.Code, 128) && validText(input.Name, 128) &&
 		(input.PublisherProviderID == nil || *input.PublisherProviderID > 0) &&
-		validRemark(input.Remark) &&
-		catalog.ValidModalities(input.InputModalities) && input.spec().Valid()
+		validRemark(input.Remark) && catalog.ValidModalities(input.InputModalities)
+}
+
+func (m Model) spec() catalog.ModelSpec {
+	return catalog.ModelSpec{
+		Type: m.Type, EmbeddingDimensions: m.EmbeddingDimensions,
+		SupportsCustomDimensions: m.SupportsCustomDimensions, MaxInputTokens: m.MaxInputTokens,
+	}
 }
 
 func applyModelInput(m Model, input ModelInput) Model {
@@ -230,7 +236,9 @@ func (s *ModelService) CreateModel(ctx context.Context, actor admin.Identity, in
 
 func (s *ModelService) UpdateModel(ctx context.Context, actor admin.Identity, id int64, input ModelInput, meta appsec.RequestMeta) (Model, error) {
 	input.Normalize()
-	if id <= 0 || !input.Valid() {
+	spec := input.spec()
+	legacy := !spec.Valid() && spec.LegacyDimensionsCandidate()
+	if id <= 0 || !validModelFields(input) || (!spec.Valid() && !legacy) {
 		return Model{}, appsec.ErrInvalidArgument
 	}
 	var model Model
@@ -238,6 +246,10 @@ func (s *ModelService) UpdateModel(ctx context.Context, actor admin.Identity, id
 		before, err := w.Model(ctx, id)
 		if err != nil {
 			return err
+		}
+		// 超过上限的存量维度只能原样保留，不能新填或改成另一个超限值。
+		if legacy && !spec.KeepsLegacyDimensions(before.spec()) {
+			return appsec.ErrInvalidArgument
 		}
 		model = applyModelInput(before, input)
 		model.UpdatedAt = businessTime(s.now)

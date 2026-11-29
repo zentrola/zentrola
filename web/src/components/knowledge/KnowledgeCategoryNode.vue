@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { t } from '../../i18n'
 import type { KnowledgeCategory } from '../../knowledge'
 import { maxCategoryDepth, type CategoryNode } from '../../knowledgeRules'
@@ -8,21 +8,23 @@ import Icon from '../Icon.vue'
 const props = defineProps<{
   node: CategoryNode
   branches: ReadonlyMap<string | null, CategoryNode[]>
+  expandedIds: ReadonlySet<string>
   selectedId: string
   busy: boolean
   countOf: (category: KnowledgeCategory) => number
 }>()
 const emit = defineEmits<{
+  toggle: [id: string, open: boolean]
   select: [id: string]
   create: [parent: KnowledgeCategory]
   edit: [category: KnowledgeCategory]
   delete: [category: KnowledgeCategory]
 }>()
-const expanded = ref(false)
 const category = computed(() => props.node.category)
 const children = computed(() => props.branches.get(category.value.id) ?? [])
+const expanded = computed(() => props.expandedIds.has(category.value.id))
 function addChild() {
-  expanded.value = true
+  emit('toggle', category.value.id, true)
   emit('create', category.value)
 }
 </script>
@@ -38,7 +40,7 @@ function addChild() {
         :aria-label="
           t(expanded ? 'knowledge.tree.collapse' : 'knowledge.tree.expand', { name: category.name })
         "
-        @click="expanded = !expanded"
+        @click="emit('toggle', category.id, !expanded)"
       >
         <Icon name="arrow" :size="13" />
       </button>
@@ -93,9 +95,11 @@ function addChild() {
         :key="child.category.id"
         :node="child"
         :branches="branches"
+        :expanded-ids="expandedIds"
         :selected-id="selectedId"
         :busy="busy"
         :count-of="countOf"
+        @toggle="(id, open) => emit('toggle', id, open)"
         @select="emit('select', $event)"
         @create="emit('create', $event)"
         @edit="emit('edit', $event)"

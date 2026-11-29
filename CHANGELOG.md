@@ -8,8 +8,10 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 
 ### Added / 新增
 
-- Knowledge bases can optionally select a rerank model, including one served by a different provider from the embedding model. Search reranks up to 50 RRF candidates through a compatible `/rerank` endpoint, reports the score and latency, and falls back to RRF if reranking fails. Changing the rerank model does not reprocess content.
-- 知识库可选配重排序模型，允许与向量模型使用不同服务商。检索会通过兼容 `/rerank` 接口重排最多 50 条 RRF 候选，并展示评分与耗时；重排失败时回退原 RRF 顺序。更换重排序模型无需重新处理内容。
+- Knowledge bases can optionally select a rerank model, including one served by a different provider from the embedding model. Search reranks four times the requested result count (at least 20, at most 50) of RRF candidates through a compatible `/rerank` endpoint, sending at most 2,000 characters of each chunk, reports the score and latency, and falls back to RRF if reranking fails.
+- 知识库可选配重排序模型，允许与向量模型使用不同服务商。检索会通过兼容 `/rerank` 接口重排返回条数 4 倍（至少 20 条、最多 50 条）的 RRF 候选，每个切块最多发送 2000 字，并展示评分与耗时；重排失败时回退原 RRF 顺序。
+- Each knowledge base has a vector relevance threshold (default 0.5), the maximum cosine distance a vector candidate may have; keyword matches are not affected. The rerank model and the threshold are changed together with `POST /api/v1/knowledge-bases/{id}/retrieval`, take effect on the next search, and do not reprocess content.
+- 每个知识库可设置向量相关度阈值（默认 0.5），即向量候选允许的最大余弦距离，关键词命中不受影响。重排序模型与该阈值通过 `POST /api/v1/knowledge-bases/{id}/retrieval` 一起修改，下次检索立即生效，无需重新处理内容。
 - Add a built-in knowledge base. Administrators maintain knowledge bases, a shared category tree of up to 3 levels, Markdown articles written in the Admin Web, and uploaded `.md`, `.markdown`, `.txt`, and `.pdf` files under the new Knowledge base menu. Content is chunked by structure and embedded by a background worker on every Backend instance, and the Search test page runs hybrid search that fuses pgvector HNSW vector search and pg_bigm keyword search with RRF, with category filters, page ranges for PDFs, and automatic fallback to a single path. See [Knowledge base](docs/knowledge-base.md).
 - 新增内置知识库。管理员在新的“知识库”菜单中维护知识库、最多 3 级且文章与文件共用的分类树、在后台编写的 Markdown 文章，以及上传的 `.md`、`.markdown`、`.txt`、`.pdf` 文件。内容按结构切块，由每个 Backend 实例上的后台任务向量化；“检索测试”页提供混合检索，用 RRF 融合 pgvector HNSW 向量检索与 pg_bigm 关键词检索，支持按分类过滤、PDF 结果带页码，任一路不可用时自动降级。见[知识库](docs/knowledge-base.zh-CN.md)。
 - Extract text from PDFs with the built-in pdfium engine running as WebAssembly, so no system libraries are required. PDF originals are stored in `KNOWLEDGE_FILE_DIR`; scanned PDFs without a text layer are not supported yet and fail with a clear reason.
@@ -38,6 +40,8 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - Add a separate `location` for knowledge base uploads to the Nginx example, raising the body size limit and timeouts for that path.
 - Nginx 示例为知识库上传路径增加单独的 `location`，放宽该路径的请求体上限与超时。
 - Add the go-pdfium and wazero dependencies and update the third-party license notices.
+- Embedding model dimensions are limited to 2,000, the knowledge base index limit. Existing models that support custom dimensions and were registered above 2,000 are set to 2,000. Existing models without custom-dimension support keep their original value and can still be edited as long as the dimensions stay unchanged.
+- 向量模型维度上限改为 2000，与知识库索引上限一致。已登记超过 2000 维且支持自定义维度的存量模型改为 2000 维；不支持自定义维度的存量模型保留原值，维度保持不变时仍可修改其他字段。
 - 新增 go-pdfium 与 wazero 依赖，并同步第三方许可证声明。
 
 ### Upgrade notes / 升级说明

@@ -8,6 +8,8 @@ export const modalities: Modality[] = ['TEXT', 'IMAGE', 'AUDIO', 'VIDEO']
 export const modelTypes: ModelType[] = ['CHAT', 'EMBEDDING', 'RERANK']
 // 与知识库索引和后端校验一致：向量维度 1～2000。
 export const maxEmbeddingDimensions = maxVectorDimensions
+// 早期允许登记到 4000 维；不支持自定义维度的存量模型只能原样保留超限的维度。
+const legacyMaxEmbeddingDimensions = 4000
 
 export type ModelForm = {
   name: string
@@ -43,8 +45,31 @@ function positiveInteger(value: string, max = Number.MAX_SAFE_INTEGER) {
   return parsed <= max && parsed <= 2147483647 ? parsed : null
 }
 
-// 校验通过时返回空字符串，否则返回首个错误提示。
-export function modelFormError(form: ModelForm) {
+// 编辑不支持自定义维度的存量模型时，维度保持原值不变即可保存，即使超过新上限。
+function keepsLegacyDimensions(form: ModelForm, original: Model | null) {
+  const dimensions = positiveInteger(form.embeddingDimensions, legacyMaxEmbeddingDimensions)
+  return (
+    dimensions !== null &&
+    dimensions > maxEmbeddingDimensions &&
+    !form.supportsCustomDimensions &&
+    original?.modelType === 'EMBEDDING' &&
+    !original.supportsCustomDimensions &&
+    original.embeddingDimensions === dimensions
+  )
+}
+
+// 维度输入框的上限：存量超限模型放宽到它的原维度，让浏览器校验放行原值，具体规则仍由 modelFormError 判断。
+export function dimensionsInputMax(original: Model | null) {
+  const dimensions = original?.embeddingDimensions ?? 0
+  return original?.modelType === 'EMBEDDING' &&
+    !original.supportsCustomDimensions &&
+    dimensions > maxEmbeddingDimensions
+    ? dimensions
+    : maxEmbeddingDimensions
+}
+
+// 校验通过时返回空字符串，否则返回首个错误提示；original 为正在编辑的模型。
+export function modelFormError(form: ModelForm, original: Model | null = null) {
   if (
     !validText(form.name, 128) ||
     !validText(form.code, 128) ||
@@ -53,7 +78,10 @@ export function modelFormError(form: ModelForm) {
     return t('common.byteLimit')
   if (form.modelType === 'CHAT' && !form.inputModalities.length) return t('models.modalityRequired')
   if (form.modelType === 'EMBEDDING') {
-    if (positiveInteger(form.embeddingDimensions, maxEmbeddingDimensions) === null)
+    if (
+      positiveInteger(form.embeddingDimensions, maxEmbeddingDimensions) === null &&
+      !keepsLegacyDimensions(form, original)
+    )
       return t('models.dimensionsInvalid', { max: maxEmbeddingDimensions })
   }
   const maxInputTokensRequired = form.modelType === 'EMBEDDING'

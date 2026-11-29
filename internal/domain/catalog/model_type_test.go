@@ -34,6 +34,35 @@ func TestModelSpecValid(t *testing.T) {
 	}
 }
 
+func TestModelSpecKeepsLegacyDimensions(t *testing.T) {
+	spec := func(dimensions int32, custom bool) ModelSpec {
+		return ModelSpec{Type: ModelTypeEmbedding, EmbeddingDimensions: int32Ptr(dimensions), SupportsCustomDimensions: custom, MaxInputTokens: int32Ptr(8192)}
+	}
+	tests := []struct {
+		name          string
+		next, before  ModelSpec
+		candidate, ok bool
+	}{
+		{"unchanged legacy dimensions", spec(3072, false), spec(3072, false), true, true},
+		{"changed legacy dimensions", spec(3072, false), spec(4096, false), true, false},
+		{"new legacy dimensions", spec(3072, false), spec(1024, false), true, false},
+		{"custom dimensions above limit", spec(3072, true), spec(3072, true), false, false},
+		{"previously custom model", spec(3072, false), spec(3072, true), true, false},
+		{"above legacy limit", spec(4001, false), spec(4001, false), false, false},
+		{"within limit", spec(1024, false), spec(1024, false), false, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := test.next.LegacyDimensionsCandidate(); got != test.candidate {
+				t.Fatalf("LegacyDimensionsCandidate() = %v, want %v", got, test.candidate)
+			}
+			if got := test.next.KeepsLegacyDimensions(test.before); got != test.ok {
+				t.Fatalf("KeepsLegacyDimensions() = %v, want %v", got, test.ok)
+			}
+		})
+	}
+}
+
 func TestGuessModelSpec(t *testing.T) {
 	tests := []struct {
 		code       string

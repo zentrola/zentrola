@@ -26,6 +26,9 @@ export default {
     rerankModel: '重排序模型',
     rerankNone: '不使用',
     rerankHint: '可选；检索时重排候选片段，可与向量模型使用不同服务商。更改后无需重新处理文档。',
+    maxVectorDistance: '向量相关度阈值',
+    maxVectorDistanceHint:
+      '向量候选允许的最大余弦距离，0.01 至 2，默认 {value}。越小越严格，无关问题越容易返回空结果；关键词命中不受影响。不同向量模型的距离分布不同，可用检索测试调整。更改后无需重新处理文档。',
     noModels: '暂无知识库可用的向量模型，请检查模型维度、自定义维度支持和服务商配置',
     dimensions: '向量维度',
     dimensionsFixed: '该模型不支持自定义维度，使用模型的默认维度',
@@ -35,7 +38,7 @@ export default {
     chunkMax: '最大长度',
     chunkOverlap: '重叠长度',
     chunkHint:
-      '切换模型时按输入上限自动设置目标和最大长度；已有配置保留原值。仅重叠长度可调整，且必须小于目标长度。',
+      '新建时按模型输入上限自动设置目标和最大长度；编辑时保留原值，超过新模型输入上限时才改用推荐值。仅重叠长度可调整，且必须小于目标长度。',
     chunkRecommend: '使用模型推荐值',
     create: '新建知识库',
     edit: '编辑知识库',
@@ -85,6 +88,7 @@ export default {
     name: '名称不能为空，且不超过 128 字节',
     description: '说明不超过 2000 字节',
     rerankModel: '请选择可用的重排序模型',
+    maxVectorDistance: '向量相关度阈值必须在 0.01 至 2 之间，最多两位小数',
     categoryName: '分类名称不能为空，且不超过 128 字节',
     sortOrder: '排序必须是整数',
     title: '标题不能为空，且不超过 512 字节',

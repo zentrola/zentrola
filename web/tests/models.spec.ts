@@ -382,6 +382,42 @@ test.describe('模型', () => {
     await expect(dialog.getByRole('textbox')).toHaveCount(0)
   })
 
+  test('存量超限维度的模型只能原样保留维度', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push({
+      ...state.models[0],
+      id: '930',
+      code: 'legacy-embedding',
+      name: '旧向量模型',
+      modelType: 'EMBEDDING',
+      inputModalities: ['TEXT'],
+      embeddingDimensions: 3072,
+      supportsCustomDimensions: false,
+      maxInputTokens: 8192,
+    })
+    await signIn(page)
+    await navigateTo(page, '模型管理')
+    await page
+      .getByRole('row')
+      .filter({ hasText: 'legacy-embedding' })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const dialog = modal(page)
+    const dimensions = dialog.getByLabel('向量维度', { exact: true })
+    await expect(dimensions).toHaveValue('3072')
+    await dimensions.fill('3000')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.toast').last()).toContainText('向量维度必须是 1 到 2000 的整数')
+    await dimensions.fill('3072')
+    await dialog.getByLabel('模型名称', { exact: true }).fill('旧向量模型（停用）')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+    expect(state.models.find((model) => model.id === '930')).toMatchObject({
+      name: '旧向量模型（停用）',
+      embeddingDimensions: 3072,
+    })
+  })
+
   test('向量模型填写维度与输入上限，列表显示规格', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page)

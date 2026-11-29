@@ -51,6 +51,7 @@ export function useKnowledgeBaseSelection({ excludeDisabled = false } = {}) {
     const id = selectedId.value
     if (!id) {
       categories.value = []
+      categoriesLoading.value = false
       return
     }
     categoryController = new AbortController()

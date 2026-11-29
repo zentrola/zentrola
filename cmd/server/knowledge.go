@@ -15,6 +15,9 @@ import (
 // 知识库每批向量化的切块数不能超过网关内部向量化的上限。
 var _ [gateway.MaxEmbedInputs - knowledgeapp.MaxEmbedBatch]struct{}
 
+// 知识库送去重排的候选数不能超过网关内部重排序的上限。
+var _ [gateway.MaxRerankDocuments - knowledgeapp.MaxRerankCandidates]struct{}
+
 // knowledgeEmbedder 把知识库的向量化请求转交网关内部接口：沿用凭证、代理与熔断，用量记在知识库名下。
 type knowledgeEmbedder struct{ gateway *gateway.Service }
 
