@@ -4,15 +4,15 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
-## [Unreleased]
+## [1.4.0] - 2026-11-29
 
 ### Added / 新增
 
 - Knowledge bases can optionally select a rerank model, including one served by a different provider from the embedding model. Search reranks four times the requested result count (at least 20, at most 50) of RRF candidates through a compatible `/rerank` endpoint, sending at most 2,000 characters of each chunk, reports the score and latency, and falls back to RRF if reranking fails.
 - 知识库可选配重排序模型，允许与向量模型使用不同服务商。检索会通过兼容 `/rerank` 接口重排返回条数 4 倍（至少 20 条、最多 50 条）的 RRF 候选，每个切块最多发送 2000 字，并展示评分与耗时；重排失败时回退原 RRF 顺序。
 - Each knowledge base has a relevance threshold (default 0.5), the maximum cosine distance a vector candidate may have; keyword matches are not affected. The rerank model and the threshold are saved with the name and description through `PATCH /api/v1/knowledge-bases/{id}` (or with the vector settings through `reconfigure`) in one transaction, take effect on the next search, and do not reprocess content.
-- Reranking now works with Qwen (DashScope): for endpoints ending in `/compatible-mode/v1`, rerank requests go to `/compatible-api/v1/reranks` on the same host.
-- 重排序支持通义千问：端点地址以 `/compatible-mode/v1` 结尾时，重排序请求改发到同一域名下的 `/compatible-api/v1/reranks`。
+- Rerank requests to Qwen (DashScope) endpoints ending in `/compatible-mode/v1` are sent to `/compatible-api/v1/reranks` on the same host, which uses the same request and response format.
+- 通义千问（DashScope）端点地址以 `/compatible-mode/v1` 结尾时，重排序请求发往同一域名下的 `/compatible-api/v1/reranks`，请求与响应格式相同。
 - 每个知识库可设置相关度阈值（默认 0.5），即向量候选允许的最大余弦距离，关键词命中不受影响。重排序模型与该阈值随名称、说明经 `PATCH /api/v1/knowledge-bases/{id}`（或随向量配置经 `reconfigure`）在同一事务中保存，下次检索立即生效，无需重新处理内容。
 - Add a built-in knowledge base. Administrators maintain knowledge bases, a shared category tree of up to 3 levels, Markdown articles written in the Admin Web, and uploaded `.md`, `.markdown`, `.txt`, and `.pdf` files under the new Knowledge base menu. Content is chunked by structure and embedded by a background worker on every Backend instance, and the Search test page runs hybrid search that fuses pgvector HNSW vector search and pg_bigm keyword search with RRF, with category filters, page ranges for PDFs, and automatic fallback to a single path. See [Knowledge base](docs/knowledge-base.md).
 - 新增内置知识库。管理员在新的“知识库”菜单中维护知识库、最多 3 级且文章与文件共用的分类树、在后台编写的 Markdown 文章，以及上传的 `.md`、`.markdown`、`.txt`、`.pdf` 文件。内容按结构切块，由每个 Backend 实例上的后台任务向量化；“检索测试”页提供混合检索，用 RRF 融合 pgvector HNSW 向量检索与 pg_bigm 关键词检索，支持按分类过滤、PDF 结果带页码，任一路不可用时自动降级。见[知识库](docs/knowledge-base.zh-CN.md)。
@@ -46,6 +46,11 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - 向量模型维度上限改为 2000，与知识库索引上限一致。已登记超过 2000 维且支持自定义维度的存量模型改为 2000 维；不支持自定义维度的存量模型保留原值，维度保持不变时仍可修改其他字段。
 - 新增 go-pdfium 与 wazero 依赖，并同步第三方许可证声明。
 
+### Documentation / 文档
+
+- Document that `/v1/responses` through a Codex subscription requires `"stream": true`; a missing or `false` value returns `400 INVALID_REQUEST`, and `/v1/chat/completions` should be used for non-streaming results. Add `400 INVALID_REQUEST` troubleshooting, including non-ASCII `curl -d` bodies on the Windows command line.
+- 补充说明通过 Codex 订阅调用 `/v1/responses` 时必须设置 `"stream": true`，缺少或为 `false` 时返回 `400 INVALID_REQUEST`，需要非流式结果时改用 `/v1/chat/completions`；常见问题新增 `400 INVALID_REQUEST` 排查，包括在 Windows 命令行用 `curl -d` 直接传入中文等非 ASCII 正文的情况。
+
 ### Upgrade notes / 升级说明
 
 - Migrations `00066` to `00075` are applied at startup when `MIGRATIONS_AUTO_APPLY=true`; otherwise run `zentrola migrate` before starting the new version. `00069` builds an index on `usage_record` with `CREATE INDEX CONCURRENTLY` outside a transaction; it takes longer on large tables, and can be run again if interrupted.
@@ -58,13 +63,6 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - PDF 原件默认保存在 `data/knowledge`，Compose 与容器部署中位于 `zentrola_data` 卷内；二进制部署需确认该目录可写，多实例部署必须让所有 Backend 实例共享该目录。备份时需与 PostgreSQL 使用同一时间点备份该目录。
 - Down migrations refuse to run once related data exists, and the down migration of `00074` cannot restore embedding dimensions it lowered to 2,000; to roll back, restore the pre-upgrade backup. See [Upgrading to the knowledge base release](docs/operations.md#upgrading-to-the-knowledge-base-release).
 - 已有相关数据时 Down Migration 会拒绝执行，`00074` 的 Down Migration 也无法还原被改为 2000 的向量维度，回滚请使用升级前的备份恢复。见[升级到包含知识库的版本](docs/operations.zh-CN.md#升级到包含知识库的版本)。
-
-## [1.3.5] - 2026-11-25
-
-### Documentation / 文档
-
-- Document that `/v1/responses` through a Codex subscription requires `"stream": true`; a missing or `false` value returns `400 INVALID_REQUEST`, and `/v1/chat/completions` should be used for non-streaming results. Add `400 INVALID_REQUEST` troubleshooting, including non-ASCII `curl -d` bodies on the Windows command line.
-- 补充说明通过 Codex 订阅调用 `/v1/responses` 时必须设置 `"stream": true`，缺少或为 `false` 时返回 `400 INVALID_REQUEST`，需要非流式结果时改用 `/v1/chat/completions`；常见问题新增 `400 INVALID_REQUEST` 排查，包括在 Windows 命令行用 `curl -d` 直接传入中文等非 ASCII 正文的情况。
 
 ## [1.3.4] - 2026-11-20
 
@@ -407,7 +405,7 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - 支持协议转换、流式响应、工具调用和服务商故障切换的 OpenAI/Anthropic 兼容网关。
 - 中英文管理界面、独立发布包和 Docker Compose 部署方式。
 
-[1.3.5]: https://github.com/zentrola/zentrola/releases/tag/v1.3.5
+[1.4.0]: https://github.com/zentrola/zentrola/releases/tag/v1.4.0
 [1.3.4]: https://github.com/zentrola/zentrola/releases/tag/v1.3.4
 [1.3.3]: https://github.com/zentrola/zentrola/releases/tag/v1.3.3
 [1.3.2]: https://github.com/zentrola/zentrola/releases/tag/v1.3.2
