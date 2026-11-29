@@ -205,6 +205,38 @@ func TestRerankForwardingUsesConfiguredProviderBase(t *testing.T) {
 	_ = response.Body.Close()
 }
 
+func TestRerankURL(t *testing.T) {
+	tests := map[string]string{
+		"https://api.example.com/v1":                                    "https://api.example.com/v1/rerank",
+		"https://api.example.com/v1/":                                   "https://api.example.com/v1/rerank",
+		"https://dashscope.aliyuncs.com/compatible-mode/v1":             "https://dashscope.aliyuncs.com/compatible-api/v1/reranks",
+		"https://ws-1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/": "https://ws-1.cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks",
+		// 只匹配路径末尾，其他位置出现同名片段时仍按通用协议拼接。
+		"https://proxy.example.com/compatible-mode/v1/extra": "https://proxy.example.com/compatible-mode/v1/extra/rerank",
+	}
+	for base, want := range tests {
+		if got := rerankURL(base); got != want {
+			t.Errorf("rerankURL(%q) = %q, want %q", base, got, want)
+		}
+	}
+}
+
+func TestRerankForwardingUsesQwenRerankEndpoint(t *testing.T) {
+	client := NewGatewayClient(time.Second)
+	client.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://dashscope.aliyuncs.com/compatible-api/v1/reranks" {
+			t.Fatalf("unexpected rerank URL: %s", r.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"results":[]}`))}, nil
+	})
+	response, err := client.Open(context.Background(), gw.Route{BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", EndpointProtocol: gw.OpenAIEndpoint},
+		gw.Request{Protocol: gw.OpenAIRerankProtocol, Path: "/v1/rerank", Body: []byte(`{"model":"qwen3-rerank"}`)}, []byte("rerank-key"))
+	if err != nil || response.Status != http.StatusOK {
+		t.Fatalf("rerank response = %+v, %v", response, err)
+	}
+	_ = response.Body.Close()
+}
+
 func TestCodexSubscriptionResponsesForwarding(t *testing.T) {
 	c := NewGatewayClient(time.Second)
 	var headers http.Header
