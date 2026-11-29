@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ import (
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	usageapp "github.com/zentrola/zentrola/internal/application/usage"
 	"github.com/zentrola/zentrola/internal/domain/admin"
+	"github.com/zentrola/zentrola/internal/domain/principal"
 )
 
 type SecurityHandlers struct {
@@ -216,6 +218,13 @@ func (s *SecurityHandlers) mount(r chi.Router) {
 				member.Put("/me/manage/members/{id}/status", s.setManagedMemberStatus)
 			}
 		})
+		// 知识库检索同时开放给成员与应用的 Key。
+		if s.Knowledge != nil {
+			api.Group(func(caller chi.Router) {
+				caller.Use(s.principalAuth)
+				s.mountCallerKnowledgeRoutes(caller)
+			})
+		}
 	})
 	r.Route("/anthropic", func(gateway chi.Router) {
 		gateway.Use(s.gatewayAuth)
@@ -295,6 +304,16 @@ func (s *SecurityHandlers) adminAuth(next http.Handler) http.Handler {
 }
 
 func (s *SecurityHandlers) memberAuth(next http.Handler) http.Handler {
+	return s.keyAuth(next, principal.Member)
+}
+
+// principalAuth 接受成员或应用的 Access Key。
+func (s *SecurityHandlers) principalAuth(next http.Handler) http.Handler {
+	return s.keyAuth(next, principal.Member, principal.Application)
+}
+
+// keyAuth 用 X-Api-Key 或 Authorization: Bearer（二选一）认证 Access Key，只放行 allowed 中的主体类型。
+func (s *SecurityHandlers) keyAuth(next http.Handler, allowed ...principal.Type) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.Keys == nil {
 			securityError(w, r, appsec.ErrUnavailable)
@@ -313,7 +332,7 @@ func (s *SecurityHandlers) memberAuth(next http.Handler) http.Handler {
 			securityError(w, r, err)
 			return
 		}
-		if identity.Type != "MEMBER" {
+		if !slices.Contains(allowed, identity.Type) {
 			securityError(w, r, appsec.ErrUnauthenticated)
 			return
 		}

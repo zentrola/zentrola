@@ -512,6 +512,26 @@ type PrincipalGroup struct {
 	MonthlyTokenLimit *int64
 }
 
+// 分组知识库显式授权；默认拒绝，多组授权取并集，组内成员和应用均可检索
+type PrincipalGroupKnowledgeBasePermission struct {
+	// 主键，由应用侧生成的正数 64-bit ID
+	ID int64
+	// 逻辑删除标识；删除后不可恢复
+	IsDeleted bool
+	// 被授权分组 ID
+	GroupID int64
+	// 被授权知识库 ID
+	KnowledgeBaseID int64
+	// 创建者引用：system、admin:<id> 或 principal:<id>
+	CreatedBy string
+	// 更新者引用：system、admin:<id> 或 principal:<id>
+	UpdatedBy string
+	// 创建时间，UTC
+	CreatedAt pgtype.Timestamptz
+	// 更新时间，UTC
+	UpdatedAt pgtype.Timestamptz
+}
+
 // 调用主体与治理分组的多对多关系
 type PrincipalGroupMembership struct {
 	// 主键，由应用侧生成的正数 64-bit ID
@@ -860,7 +880,7 @@ type UsageRecord struct {
 	ProviderCredentialID int64
 	// 逻辑模型 ID
 	ModelID int64
-	// 使用场景：MODEL_GATEWAY=模型网关调用；KNOWLEDGE_BASE=知识库后台调用（主体为 SYSTEM 主体）
+	// 使用场景：MODEL_GATEWAY=模型网关调用；KNOWLEDGE_BASE=知识库调用（后台处理与检索测试记在 SYSTEM 主体名下，成员或应用检索记在调用方名下）
 	UsageScene string
 	// 客户端协议：OPENAI_CHAT=Chat Completions；OPENAI_RESPONSES=Responses；OPENAI_IMAGES=Images；OPENAI_EMBEDDINGS=Embeddings；OPENAI_RERANK=Rerank；ANTHROPIC_MESSAGES=Messages
 	ClientProtocol string
@@ -886,6 +906,6 @@ type UsageRecord struct {
 	CacheCreationInputTokens *int64
 	// 发起调用的 Access Key ID；历史记录为 NULL
 	AccessKeyID *int64
-	// 知识库 ID；仅知识库后台调用（切块向量化、检索问题向量化）有值
+	// 知识库 ID；仅知识库场景（切块向量化、检索时的问题向量化与重排序）有值
 	KnowledgeBaseID *int64
 }

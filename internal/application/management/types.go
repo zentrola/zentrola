@@ -107,6 +107,15 @@ type Group struct {
 	Status            string    `json:"status"`
 	CreatedAt         time.Time `json:"createdAt"`
 }
+
+// KnowledgeBaseSummary 是分组授权时展示的知识库摘要，不含向量模型与切块配置。
+type KnowledgeBaseSummary struct {
+	ID          int64  `json:"id,string"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Status      string `json:"status" enums:"READY,REINDEXING,DISABLED"`
+}
+
 type Model struct {
 	ID              int64    `json:"id,string"`
 	Code            string   `json:"code"`
@@ -408,6 +417,9 @@ type GroupReader interface {
 	CountGroupMembers(context.Context, int64) (int64, error)
 	GroupModels(context.Context, int64, Page) ([]Model, error)
 	CountGroupModels(context.Context, int64) (int64, error)
+	GroupKnowledgeBases(context.Context, int64, Page) ([]KnowledgeBaseSummary, error)
+	CountGroupKnowledgeBases(context.Context, int64) (int64, error)
+	KnowledgeBaseSummary(context.Context, int64) (KnowledgeBaseSummary, error)
 }
 
 type ModelReader interface {
@@ -473,6 +485,7 @@ type GroupWriter interface {
 	ClearGroupTokenQuota(context.Context, int64) error
 	SetGroupMember(context.Context, int64, int64, bool) (bool, error)
 	SetGroupModel(context.Context, int64, int64, bool) (bool, error)
+	SetGroupKnowledgeBase(context.Context, int64, int64, bool) (bool, error)
 }
 
 type ModelWriter interface {

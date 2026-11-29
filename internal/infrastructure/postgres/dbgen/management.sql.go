@@ -71,6 +71,20 @@ func (q *Queries) CountManageApplications(ctx context.Context) (int64, error) {
 	return column_1, err
 }
 
+const countManageGroupKnowledgeBases = `-- name: CountManageGroupKnowledgeBases :one
+SELECT COUNT(*)::bigint
+FROM knowledge_base kb
+JOIN principal_group_knowledge_base_permission g ON g.knowledge_base_id=kb.id
+WHERE g.group_id=$1 AND NOT g.is_deleted AND NOT kb.is_deleted
+`
+
+func (q *Queries) CountManageGroupKnowledgeBases(ctx context.Context, groupID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countManageGroupKnowledgeBases, groupID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countManageGroupMembers = `-- name: CountManageGroupMembers :one
 SELECT COUNT(*)::bigint
 FROM principal p
@@ -940,6 +954,22 @@ func (q *Queries) ManageDeleteGroup(ctx context.Context, arg ManageDeleteGroupPa
 	return err
 }
 
+const manageDeleteGroupKnowledgeBases = `-- name: ManageDeleteGroupKnowledgeBases :exec
+UPDATE principal_group_knowledge_base_permission SET is_deleted=true,updated_by=$2,updated_at=$3
+WHERE group_id=$1 AND NOT is_deleted
+`
+
+type ManageDeleteGroupKnowledgeBasesParams struct {
+	GroupID   int64
+	UpdatedBy string
+	UpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ManageDeleteGroupKnowledgeBases(ctx context.Context, arg ManageDeleteGroupKnowledgeBasesParams) error {
+	_, err := q.db.Exec(ctx, manageDeleteGroupKnowledgeBases, arg.GroupID, arg.UpdatedBy, arg.UpdatedAt)
+	return err
+}
+
 const manageDeleteGroupMembers = `-- name: ManageDeleteGroupMembers :exec
 UPDATE principal_group_membership SET is_deleted=true,updated_by=$2,updated_at=$3
 WHERE group_id=$1 AND is_deleted=false
@@ -1172,6 +1202,30 @@ func (q *Queries) ManageDeleteResourceQuotas(ctx context.Context, providerCreden
 	return err
 }
 
+const manageGrantKnowledgeBase = `-- name: ManageGrantKnowledgeBase :exec
+INSERT INTO principal_group_knowledge_base_permission(id,group_id,knowledge_base_id,created_by,updated_by,created_at,updated_at)
+VALUES($1,$2,$3,$4,$4,$5,$5)
+`
+
+type ManageGrantKnowledgeBaseParams struct {
+	ID              int64
+	GroupID         int64
+	KnowledgeBaseID int64
+	CreatedBy       string
+	CreatedAt       pgtype.Timestamptz
+}
+
+func (q *Queries) ManageGrantKnowledgeBase(ctx context.Context, arg ManageGrantKnowledgeBaseParams) error {
+	_, err := q.db.Exec(ctx, manageGrantKnowledgeBase,
+		arg.ID,
+		arg.GroupID,
+		arg.KnowledgeBaseID,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const manageGrantModel = `-- name: ManageGrantModel :exec
 INSERT INTO principal_group_model_permission(id,group_id,model_id,created_by,updated_by,created_at,updated_at)
 VALUES($1,$2,$3,$4,$4,$5,$5)
@@ -1251,6 +1305,52 @@ func (q *Queries) ManageGroupApplications(ctx context.Context, arg ManageGroupAp
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.MonthlyTokenLimit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const manageGroupKnowledgeBases = `-- name: ManageGroupKnowledgeBases :many
+SELECT kb.id,kb.name,kb.description,kb.status
+FROM knowledge_base kb
+JOIN principal_group_knowledge_base_permission g ON g.knowledge_base_id=kb.id
+WHERE g.group_id=$1 AND NOT g.is_deleted AND NOT kb.is_deleted AND (kb.id<$2 OR $2=0)
+ORDER BY kb.id DESC LIMIT $3
+`
+
+type ManageGroupKnowledgeBasesParams struct {
+	GroupID int64
+	ID      int64
+	Limit   int32
+}
+
+type ManageGroupKnowledgeBasesRow struct {
+	ID          int64
+	Name        string
+	Description string
+	Status      string
+}
+
+func (q *Queries) ManageGroupKnowledgeBases(ctx context.Context, arg ManageGroupKnowledgeBasesParams) ([]ManageGroupKnowledgeBasesRow, error) {
+	rows, err := q.db.Query(ctx, manageGroupKnowledgeBases, arg.GroupID, arg.ID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ManageGroupKnowledgeBasesRow{}
+	for rows.Next() {
+		var i ManageGroupKnowledgeBasesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.Status,
 		); err != nil {
 			return nil, err
 		}
@@ -1524,6 +1624,45 @@ func (q *Queries) ManageKeys(ctx context.Context, arg ManageKeysParams) ([]Manag
 		return nil, err
 	}
 	return items, nil
+}
+
+const manageKnowledgeBasePermissionExists = `-- name: ManageKnowledgeBasePermissionExists :one
+SELECT EXISTS(SELECT 1 FROM principal_group_knowledge_base_permission WHERE group_id=$1 AND knowledge_base_id=$2 AND NOT is_deleted)
+`
+
+type ManageKnowledgeBasePermissionExistsParams struct {
+	GroupID         int64
+	KnowledgeBaseID int64
+}
+
+func (q *Queries) ManageKnowledgeBasePermissionExists(ctx context.Context, arg ManageKnowledgeBasePermissionExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, manageKnowledgeBasePermissionExists, arg.GroupID, arg.KnowledgeBaseID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const manageKnowledgeBaseSummary = `-- name: ManageKnowledgeBaseSummary :one
+SELECT id,name,description,status FROM knowledge_base WHERE id=$1 AND NOT is_deleted
+`
+
+type ManageKnowledgeBaseSummaryRow struct {
+	ID          int64
+	Name        string
+	Description string
+	Status      string
+}
+
+func (q *Queries) ManageKnowledgeBaseSummary(ctx context.Context, id int64) (ManageKnowledgeBaseSummaryRow, error) {
+	row := q.db.QueryRow(ctx, manageKnowledgeBaseSummary, id)
+	var i ManageKnowledgeBaseSummaryRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.Status,
+	)
+	return i, err
 }
 
 const manageMember = `-- name: ManageMember :one
@@ -2612,6 +2751,28 @@ func (q *Queries) ManageRestoreResourceRuntime(ctx context.Context, arg ManageRe
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const manageRevokeKnowledgeBase = `-- name: ManageRevokeKnowledgeBase :exec
+UPDATE principal_group_knowledge_base_permission SET is_deleted=true,updated_by=$3,updated_at=$4
+WHERE group_id=$1 AND knowledge_base_id=$2 AND NOT is_deleted
+`
+
+type ManageRevokeKnowledgeBaseParams struct {
+	GroupID         int64
+	KnowledgeBaseID int64
+	UpdatedBy       string
+	UpdatedAt       pgtype.Timestamptz
+}
+
+func (q *Queries) ManageRevokeKnowledgeBase(ctx context.Context, arg ManageRevokeKnowledgeBaseParams) error {
+	_, err := q.db.Exec(ctx, manageRevokeKnowledgeBase,
+		arg.GroupID,
+		arg.KnowledgeBaseID,
+		arg.UpdatedBy,
+		arg.UpdatedAt,
+	)
+	return err
 }
 
 const manageRevokeMemberKeys = `-- name: ManageRevokeMemberKeys :exec

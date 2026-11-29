@@ -117,6 +117,8 @@ type EmbedInput struct {
 	ModelID         int64
 	Dimensions      int
 	Inputs          []string
+	// CallerPrincipalID 为 0 时用量记在 SYSTEM 主体名下；成员或应用检索时为调用方，用量记在其名下并做额度准入。
+	CallerPrincipalID int64
 }
 
 // Embedder 调用向量模型，返回与 Inputs 一一对应、维度等于 Dimensions 的向量。

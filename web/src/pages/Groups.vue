@@ -20,6 +20,8 @@ import ListFooter from '../components/ListFooter.vue'
 import ListSearch from '../components/ListSearch.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import GroupModelSelector from '../components/GroupModelSelector.vue'
+import GroupKnowledgeBaseSelector from '../components/GroupKnowledgeBaseSelector.vue'
+import { selectableKnowledgeBaseIDs, useGroupKnowledgeBases } from '../groupKnowledgeBases'
 import TableScroll from '../components/TableScroll.vue'
 import TechnicalValue from '../components/TechnicalValue.vue'
 import TokenQuotaUsage from '../components/TokenQuotaUsage.vue'
@@ -63,6 +65,17 @@ const { keyword, query, visible, search, reset, searching, searchingAll } = useL
   () => '/groups',
   loading,
 )
+const knowledge = useGroupKnowledgeBases()
+const createSelectableKnowledgeBaseIDs = computed(() =>
+  selectableKnowledgeBaseIDs(knowledge.catalog.value, new Set(), true),
+)
+const editSelectableKnowledgeBaseIDs = computed(() =>
+  selectableKnowledgeBaseIDs(
+    knowledge.catalog.value,
+    knowledge.grantedIDs.value,
+    selected.value?.status === 'ACTIVE',
+  ),
+)
 const grantedModelIDs = computed(() => new Set(grantedModels.value.map((model) => model.id)))
 const createSelectableModelIDs = computed(() =>
   creationModels.value.filter((model) => model.status === 'ACTIVE').map((model) => model.id),
@@ -101,6 +114,7 @@ function newGroup() {
   createModelsReady.value = false
   actionError.value = ''
   creating.value = false
+  void knowledge.load()
   void run(async () => {
     await loadCreateModels()
     if (!creationModels.value.length) {
@@ -133,6 +147,7 @@ function create() {
       name: name.value,
       ...(remark.value ? { remark: remark.value } : {}),
       modelIds: createModelIDs.value,
+      ...knowledge.payload(),
     })
     creating.value = false
     await load()
@@ -158,6 +173,7 @@ function manage(group: Group) {
   grantedModels.value = []
   modelCandidates.value = []
   actionError.value = ''
+  void knowledge.load(group.id)
   void run(refreshModels)
 }
 function saveEdit() {
@@ -172,6 +188,7 @@ function saveEdit() {
       name: editName.value,
       remark: editRemark.value,
       modelIds: editModelIDs.value,
+      ...knowledge.payload(),
     })
     selected.value = null
     await load()
@@ -383,6 +400,27 @@ function deleteGroup() {
           </section>
         </div>
         <div class="form-row">
+          <div id="create-knowledge-title" class="form-row-label group-model-label">
+            {{ t('groups.knowledgeBases') }}
+          </div>
+          <section class="form-row-control" aria-labelledby="create-knowledge-title">
+            <GroupKnowledgeBaseSelector
+              v-if="knowledge.ready.value"
+              v-model:knowledge-base-ids="knowledge.selectedIDs.value"
+              :bases="knowledge.catalog.value"
+              :selectable-ids="createSelectableKnowledgeBaseIDs"
+              :disabled="busy"
+            />
+            <p v-else-if="knowledge.failed.value" class="empty-compact">
+              {{ t('groups.knowledgeBasesFailed') }}
+              <button type="button" class="text-button" :disabled="busy" @click="knowledge.load()">
+                {{ t('common.retry') }}
+              </button>
+            </p>
+            <p v-else class="empty-compact">{{ t('common.loading') }}</p>
+          </section>
+        </div>
+        <div class="form-row">
           <label class="form-row-label" for="create-group-remark-input">{{
             t('common.remark')
           }}</label>
@@ -457,6 +495,32 @@ function deleteGroup() {
             <p v-else-if="relationReady" class="empty-compact">
               {{ t('groups.noModelCatalog') }}
             </p>
+          </section>
+        </div>
+        <div class="form-row">
+          <div id="edit-knowledge-title" class="form-row-label group-model-label">
+            {{ t('groups.knowledgeBases') }}
+          </div>
+          <section class="form-row-control" aria-labelledby="edit-knowledge-title">
+            <GroupKnowledgeBaseSelector
+              v-if="knowledge.ready.value"
+              v-model:knowledge-base-ids="knowledge.selectedIDs.value"
+              :bases="knowledge.catalog.value"
+              :selectable-ids="editSelectableKnowledgeBaseIDs"
+              :disabled="busy"
+            />
+            <p v-else-if="knowledge.failed.value" class="empty-compact">
+              {{ t('groups.knowledgeBasesFailed') }}
+              <button
+                type="button"
+                class="text-button"
+                :disabled="busy"
+                @click="knowledge.load(selected.id)"
+              >
+                {{ t('common.retry') }}
+              </button>
+            </p>
+            <p v-else class="empty-compact">{{ t('common.loading') }}</p>
           </section>
         </div>
         <div class="form-row">

@@ -514,7 +514,10 @@ func (s *managementSession) DeleteGroup(ctx context.Context, id int64) error {
 	if err := s.q.ManageDeleteGroupMembers(ctx, dbgen.ManageDeleteGroupMembersParams{GroupID: id, UpdatedBy: actor, UpdatedAt: now}); err != nil {
 		return err
 	}
-	return s.q.ManageDeleteGroupModels(ctx, dbgen.ManageDeleteGroupModelsParams{GroupID: id, UpdatedBy: actor, UpdatedAt: now})
+	if err := s.q.ManageDeleteGroupModels(ctx, dbgen.ManageDeleteGroupModelsParams{GroupID: id, UpdatedBy: actor, UpdatedAt: now}); err != nil {
+		return err
+	}
+	return s.q.ManageDeleteGroupKnowledgeBases(ctx, dbgen.ManageDeleteGroupKnowledgeBasesParams{GroupID: id, UpdatedBy: actor, UpdatedAt: now})
 }
 func (s *managementSession) SetGroupMember(ctx context.Context, groupID, memberID int64, add bool) (bool, error) {
 	exists, err := s.q.ManageMembershipExists(ctx, dbgen.ManageMembershipExistsParams{GroupID: groupID, PrincipalID: memberID})

@@ -68,6 +68,9 @@ type GroupSession interface {
 	ClearGroupTokenQuota(context.Context, int64) error
 	SetGroupMember(context.Context, int64, int64, bool) (bool, error)
 	SetGroupModel(context.Context, int64, int64, bool) (bool, error)
+	GroupKnowledgeBases(context.Context, int64, Page) ([]KnowledgeBaseSummary, error)
+	KnowledgeBaseSummary(context.Context, int64) (KnowledgeBaseSummary, error)
+	SetGroupKnowledgeBase(context.Context, int64, int64, bool) (bool, error)
 	Audit(context.Context, Audit, appsec.RequestMeta) error
 }
 
@@ -303,7 +306,7 @@ func (s *MemberService) RemoveMemberTokenQuota(ctx context.Context, actor admin.
 	return updated, err
 }
 func (s *GroupService) CreateGroup(ctx context.Context, actor admin.Identity, code, name, note string, meta appsec.RequestMeta) (Group, error) {
-	return s.createGroup(ctx, actor, code, name, note, nil, meta)
+	return s.createGroup(ctx, actor, code, name, note, nil, nil, meta)
 }
 
 func (s *GroupService) AddGroupTokenQuota(ctx context.Context, actor admin.Identity, id, amount int64, reason string, meta appsec.RequestMeta) (Group, error) {
@@ -356,11 +359,13 @@ func (s *GroupService) RemoveGroupTokenQuota(ctx context.Context, actor admin.Id
 	})
 	return updated, err
 }
-func (s *GroupService) CreateGroupWithModels(ctx context.Context, actor admin.Identity, code, name, note string, modelIDs []int64, meta appsec.RequestMeta) (Group, error) {
-	return s.createGroup(ctx, actor, code, name, note, modelIDs, meta)
+
+// CreateGroupWithModels 创建分组并授予模型和知识库；knowledgeBaseIDs 为 nil 时不授予任何知识库。
+func (s *GroupService) CreateGroupWithModels(ctx context.Context, actor admin.Identity, code, name, note string, modelIDs, knowledgeBaseIDs []int64, meta appsec.RequestMeta) (Group, error) {
+	return s.createGroup(ctx, actor, code, name, note, modelIDs, knowledgeBaseIDs, meta)
 }
-func (s *GroupService) createGroup(ctx context.Context, actor admin.Identity, code, name, note string, modelIDs []int64, meta appsec.RequestMeta) (Group, error) {
-	if (code != "" && !validText(code, 64)) || !validText(name, 128) || !validRemark(note) || !uniquePositiveIDs(modelIDs) {
+func (s *GroupService) createGroup(ctx context.Context, actor admin.Identity, code, name, note string, modelIDs, knowledgeBaseIDs []int64, meta appsec.RequestMeta) (Group, error) {
+	if (code != "" && !validText(code, 64)) || !validText(name, 128) || !validRemark(note) || !uniquePositiveIDs(modelIDs) || !uniquePositiveIDs(knowledgeBaseIDs) {
 		return Group{}, appsec.ErrInvalidArgument
 	}
 	id, err := s.next(ctx)
@@ -378,6 +383,15 @@ func (s *GroupService) createGroup(ctx context.Context, actor admin.Identity, co
 				return err
 			}
 			if model.Status != "ACTIVE" {
+				return ErrConflict
+			}
+		}
+		for _, knowledgeBaseID := range knowledgeBaseIDs {
+			base, err := w.KnowledgeBaseSummary(ctx, knowledgeBaseID)
+			if err != nil {
+				return err
+			}
+			if !knowledgeBaseGrantable(base) {
 				return ErrConflict
 			}
 		}
@@ -399,9 +413,85 @@ func (s *GroupService) createGroup(ctx context.Context, actor admin.Identity, co
 				return err
 			}
 		}
+		for _, knowledgeBaseID := range knowledgeBaseIDs {
+			changed, err := w.SetGroupKnowledgeBase(ctx, id, knowledgeBaseID, true)
+			if err != nil {
+				return err
+			}
+			if !changed {
+				return ErrConflict
+			}
+			if err := w.Audit(ctx, groupKnowledgeBaseAudit(id, name, knowledgeBaseID, true), meta); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	return g, err
+}
+
+// knowledgeBaseGrantable 判断能否新授予知识库：停用的知识库不能新增授权，已有授权保持不变。
+func knowledgeBaseGrantable(base KnowledgeBaseSummary) bool { return base.Status != "DISABLED" }
+
+func groupKnowledgeBaseAudit(groupID int64, groupName string, knowledgeBaseID int64, grant bool) Audit {
+	event := operation.GroupKnowledgeBaseRevoke
+	if grant {
+		event = operation.GroupKnowledgeBaseGrant
+	}
+	return Audit{Event: event, Target: "GROUP", ID: groupID, Name: groupName,
+		Before: map[string]any{"knowledgeBaseId": idString(knowledgeBaseID), "allowed": !grant},
+		After:  map[string]any{"knowledgeBaseId": idString(knowledgeBaseID), "allowed": grant}}
+}
+
+// syncGroupKnowledgeBases 把分组的知识库授权同步为 selected：新授予要求分组启用、知识库未停用。
+func syncGroupKnowledgeBases(ctx context.Context, w GroupSession, group Group, selected []int64, meta appsec.RequestMeta) error {
+	current, err := w.GroupKnowledgeBases(ctx, group.ID, Page{Limit: 1<<31 - 1})
+	if err != nil {
+		return err
+	}
+	currentIDs := make(map[int64]struct{}, len(current))
+	for _, base := range current {
+		currentIDs[base.ID] = struct{}{}
+	}
+	selectedIDs := make(map[int64]struct{}, len(selected))
+	for _, knowledgeBaseID := range selected {
+		selectedIDs[knowledgeBaseID] = struct{}{}
+		if _, granted := currentIDs[knowledgeBaseID]; granted {
+			continue
+		}
+		base, err := w.KnowledgeBaseSummary(ctx, knowledgeBaseID)
+		if err != nil {
+			return err
+		}
+		if group.Status != "ACTIVE" || !knowledgeBaseGrantable(base) {
+			return ErrConflict
+		}
+	}
+	for _, base := range current {
+		if _, keep := selectedIDs[base.ID]; keep {
+			continue
+		}
+		if changed, err := w.SetGroupKnowledgeBase(ctx, group.ID, base.ID, false); err != nil {
+			return err
+		} else if changed {
+			if err := w.Audit(ctx, groupKnowledgeBaseAudit(group.ID, group.Name, base.ID, false), meta); err != nil {
+				return err
+			}
+		}
+	}
+	for _, knowledgeBaseID := range selected {
+		if _, exists := currentIDs[knowledgeBaseID]; exists {
+			continue
+		}
+		if changed, err := w.SetGroupKnowledgeBase(ctx, group.ID, knowledgeBaseID, true); err != nil {
+			return err
+		} else if changed {
+			if err := w.Audit(ctx, groupKnowledgeBaseAudit(group.ID, group.Name, knowledgeBaseID, true), meta); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 func uniquePositiveIDs(ids []int64) bool {
 	seen := make(map[int64]struct{}, len(ids))
@@ -416,8 +506,10 @@ func uniquePositiveIDs(ids []int64) bool {
 	}
 	return true
 }
-func (s *GroupService) UpdateGroupWithModels(ctx context.Context, actor admin.Identity, id int64, name, note string, modelIDs []int64, meta appsec.RequestMeta) (Group, error) {
-	if id <= 0 || !validText(name, 128) || !validRemark(note) || !uniquePositiveIDs(modelIDs) {
+
+// UpdateGroupWithModels 更新分组并同步模型授权；knowledgeBaseIDs 为 nil 时保留现有知识库授权，非 nil 时同步为给定集合。
+func (s *GroupService) UpdateGroupWithModels(ctx context.Context, actor admin.Identity, id int64, name, note string, modelIDs, knowledgeBaseIDs []int64, meta appsec.RequestMeta) (Group, error) {
+	if id <= 0 || !validText(name, 128) || !validRemark(note) || !uniquePositiveIDs(modelIDs) || !uniquePositiveIDs(knowledgeBaseIDs) {
 		return Group{}, appsec.ErrInvalidArgument
 	}
 	var updated Group
@@ -480,7 +572,10 @@ func (s *GroupService) UpdateGroupWithModels(ctx context.Context, actor admin.Id
 				}
 			}
 		}
-		return nil
+		if knowledgeBaseIDs == nil {
+			return nil
+		}
+		return syncGroupKnowledgeBases(ctx, w, updated, knowledgeBaseIDs, meta)
 	})
 	return updated, err
 }
@@ -568,5 +663,28 @@ func (s *GroupService) SetGroupModel(ctx context.Context, actor admin.Identity, 
 			event = operation.GroupModelGrant
 		}
 		return w.Audit(ctx, Audit{Event: event, Target: "GROUP", ID: groupID, Name: g.Name, Before: map[string]any{"modelId": idString(modelID), "allowed": !grant}, After: map[string]any{"modelId": idString(modelID), "allowed": grant}}, meta)
+	})
+}
+func (s *GroupService) SetGroupKnowledgeBase(ctx context.Context, actor admin.Identity, groupID, knowledgeBaseID int64, grant bool, meta appsec.RequestMeta) error {
+	if groupID <= 0 || knowledgeBaseID <= 0 {
+		return appsec.ErrInvalidArgument
+	}
+	return s.store.WriteGroup(ctx, actor, func(w GroupSession) error {
+		g, err := w.Group(ctx, groupID)
+		if err != nil {
+			return err
+		}
+		base, err := w.KnowledgeBaseSummary(ctx, knowledgeBaseID)
+		if err != nil {
+			return err
+		}
+		if grant && (g.Status != "ACTIVE" || !knowledgeBaseGrantable(base)) {
+			return ErrConflict
+		}
+		changed, err := w.SetGroupKnowledgeBase(ctx, groupID, knowledgeBaseID, grant)
+		if err != nil || !changed {
+			return err
+		}
+		return w.Audit(ctx, groupKnowledgeBaseAudit(groupID, g.Name, knowledgeBaseID, grant), meta)
 	})
 }

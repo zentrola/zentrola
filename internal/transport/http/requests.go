@@ -254,6 +254,8 @@ type CreateGroupRequest struct {
 	Name     string   `json:"name" binding:"required" example:"研发组"`
 	Remark   string   `json:"remark" example:"研发模型权限组"`
 	ModelIDs []string `json:"modelIds" example:"123456789,987654321"`
+	// KnowledgeBaseIDs 是分组成员与应用可检索的知识库；不传表示不授予任何知识库。
+	KnowledgeBaseIDs []string `json:"knowledgeBaseIds" example:"123456789"`
 }
 
 func (r *CreateGroupRequest) Normalize() {
@@ -261,25 +263,30 @@ func (r *CreateGroupRequest) Normalize() {
 	r.Name = strings.TrimSpace(r.Name)
 	r.Remark = strings.TrimSpace(r.Remark)
 	normalizeStrings(r.ModelIDs)
+	normalizeStrings(r.KnowledgeBaseIDs)
 }
 func (r CreateGroupRequest) Valid() bool {
 	return validRequestText(r.Code, 64, false) && validRequestText(r.Name, 128, true) &&
-		validRequestText(r.Remark, 2000, false) && validRequestIDs(r.ModelIDs)
+		validRequestText(r.Remark, 2000, false) && validRequestIDs(r.ModelIDs) && validRequestIDs(r.KnowledgeBaseIDs)
 }
 
 type UpdateGroupRequest struct {
 	Name     string   `json:"name" binding:"required" example:"研发组"`
 	Remark   string   `json:"remark" example:"研发模型权限组"`
 	ModelIDs []string `json:"modelIds" example:"123456789,987654321"`
+	// KnowledgeBaseIDs 不传（或为 null）时保留现有知识库授权；传数组时同步为该集合，空数组撤销全部。
+	KnowledgeBaseIDs []string `json:"knowledgeBaseIds" example:"123456789"`
 }
 
 func (r *UpdateGroupRequest) Normalize() {
 	r.Name = strings.TrimSpace(r.Name)
 	r.Remark = strings.TrimSpace(r.Remark)
 	normalizeStrings(r.ModelIDs)
+	normalizeStrings(r.KnowledgeBaseIDs)
 }
 func (r UpdateGroupRequest) Valid() bool {
-	return validRequestText(r.Name, 128, true) && validRequestText(r.Remark, 2000, false) && validRequestIDs(r.ModelIDs)
+	return validRequestText(r.Name, 128, true) && validRequestText(r.Remark, 2000, false) &&
+		validRequestIDs(r.ModelIDs) && validRequestIDs(r.KnowledgeBaseIDs)
 }
 
 type CreateResourceRequest struct {

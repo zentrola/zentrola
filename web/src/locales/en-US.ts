@@ -654,6 +654,14 @@ export default {
     noModelCatalog: 'No models exist yet. Add one from the Models page.',
     addModel: 'Grant model',
     noModels: 'No models are granted to this group.',
+    knowledgeBases: 'Knowledge bases',
+    knowledgeBaseHint:
+      'Members and applications in this group can search the selected knowledge bases with their Access Key after you save. Disabled knowledge bases cannot be newly granted; access is the union of all groups.',
+    knowledgeBaseSelection: 'Allow searching {name}',
+    knowledgeBaseDisabled: 'Disabled',
+    noKnowledgeBases: 'No knowledge bases yet.',
+    knowledgeBasesFailed:
+      'Knowledge bases failed to load. Saving will not change knowledge base access.',
     granted: 'Granted',
     notGranted: 'Not granted',
     assignHint: 'Choose enabled groups to grant this model. Existing grants can be revoked.',
@@ -666,7 +674,8 @@ export default {
     deleteHint:
       'Delete “{name}”? Its user relationships and model grants will be removed permanently.',
     deleteQuestion: 'Delete “{name}”?',
-    deleteConsequence: 'Its user relationships and model grants will be removed permanently.',
+    deleteConsequence:
+      'Its user relationships, model grants, and knowledge base grants will be removed permanently.',
   },
   models: {
     editAction: 'Edit',
@@ -1257,6 +1266,8 @@ export default {
       GROUP_APPLICATION_REMOVE: 'Remove application from group',
       GROUP_MODEL_GRANT: 'Grant model to group',
       GROUP_MODEL_REVOKE: 'Revoke model from group',
+      GROUP_KNOWLEDGE_BASE_GRANT: 'Grant knowledge base to group',
+      GROUP_KNOWLEDGE_BASE_REVOKE: 'Revoke knowledge base from group',
       MODEL_CREATE: 'Add model',
       MODEL_UPDATE: 'Edit model',
       MODEL_DELETE: 'Delete model',

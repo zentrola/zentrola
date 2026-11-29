@@ -506,6 +506,28 @@ func (s *SecurityHandlers) mountManagementQueryRoutes(r chi.Router) {
 		}
 		return m.GroupModels(req.Context(), adminFrom(req), id, p)
 	}, func(v mgmt.Model) int64 { return v.ID }))
+	// @Summary 分组可检索的知识库列表
+	// @Tags 分组与授权
+	// @Description 按知识库 ID 倒序分页；将 nextCursor 作为下一次请求的 after，继续查询更小的 ID。包含已停用的知识库，status 为 DISABLED 的知识库暂不能检索。
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "业务 ID（正整数字符串）"
+	// @Param after query string false "上一页 nextCursor，默认从头查询"
+	// @Param limit query int false "每页数量" minimum(1) maximum(100) default(50)
+	// @Success 200 {object} response{data=PageResponse[mgmt.KnowledgeBaseSummary]}
+	// @Header all {string} X-Request-ID "请求追踪 ID"
+	// @Failure 400 {object} response
+	// @Failure 503 {object} response
+	// @Failure 401 {object} response
+	// @Failure 404 {object} response
+	// @Router /api/v1/groups/{id}/knowledge-bases [get]
+	r.Get("/groups/{id}/knowledge-bases", listEndpoint(func(req *http.Request, p mgmt.Page) (mgmt.PageData[mgmt.KnowledgeBaseSummary], error) {
+		id, err := routeID(req, "id")
+		if err != nil {
+			return mgmt.PageData[mgmt.KnowledgeBaseSummary]{}, err
+		}
+		return m.GroupKnowledgeBases(req.Context(), adminFrom(req), id, p)
+	}, func(v mgmt.KnowledgeBaseSummary) int64 { return v.ID }))
 	// @Summary 成员详情
 	// @Tags 成员管理
 	// @Produce json
@@ -969,12 +991,17 @@ func (s *SecurityHandlers) mountManagementCommandRoutes(r chi.Router) {
 			securityError(w, req, appsec.ErrInvalidArgument)
 			return
 		}
-		data, err := m.CreateGroupWithModels(req.Context(), adminFrom(req), input.Code, input.Name, input.Remark, modelIDs, requestMeta(req))
+		knowledgeBaseIDs, err := optionalRequestIDs(input.KnowledgeBaseIDs)
+		if err != nil {
+			securityError(w, req, appsec.ErrInvalidArgument)
+			return
+		}
+		data, err := m.CreateGroupWithModels(req.Context(), adminFrom(req), input.Code, input.Name, input.Remark, modelIDs, knowledgeBaseIDs, requestMeta(req))
 		adminResult(w, req, 201, data, err)
 	})
 	// @Summary 编辑分组
 	// @Tags 分组与授权
-	// @Description 更新分组名称、备注和允许访问的模型，所有变更在同一事务内生效。
+	// @Description 更新分组名称、备注、允许访问的模型和可检索的知识库，所有变更在同一事务内生效。knowledgeBaseIds 不传时保留现有知识库授权，传数组时同步为该集合；新授予要求分组启用且知识库未停用。
 	// @Produce json
 	// @Security AdminBearer
 	// @Accept json
@@ -997,12 +1024,17 @@ func (s *SecurityHandlers) mountManagementCommandRoutes(r chi.Router) {
 			securityError(w, req, appsec.ErrInvalidArgument)
 			return
 		}
+		knowledgeBaseIDs, err := optionalRequestIDs(input.KnowledgeBaseIDs)
+		if err != nil {
+			securityError(w, req, appsec.ErrInvalidArgument)
+			return
+		}
 		id, err := routeID(req, "id")
 		if err != nil {
 			securityError(w, req, err)
 			return
 		}
-		data, err := m.UpdateGroupWithModels(req.Context(), adminFrom(req), id, input.Name, input.Remark, modelIDs, requestMeta(req))
+		data, err := m.UpdateGroupWithModels(req.Context(), adminFrom(req), id, input.Name, input.Remark, modelIDs, knowledgeBaseIDs, requestMeta(req))
 		adminResult(w, req, 200, data, err)
 	})
 	// @Summary 增加分组月度 Token 配额
@@ -1420,6 +1452,39 @@ func (s *SecurityHandlers) mountManagementCommandRoutes(r chi.Router) {
 	// @Failure 422 {object} response
 	// @Router /api/v1/groups/{id}/models/{modelId} [delete]
 	r.Delete("/groups/{id}/models/{modelId}", relationEndpoint(m.SetGroupModel, "modelId", false))
+
+	// @Summary 授予分组知识库检索权限
+	// @Tags 分组与授权
+	// @Description 分组内的成员和应用可用 Access Key 检索该知识库；要求分组启用且知识库未停用。
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "业务 ID（正整数字符串）"
+	// @Param knowledgeBaseId path string true "业务 ID（正整数字符串）"
+	// @Success 200 {object} response{data=UpdatedResponse}
+	// @Header all {string} X-Request-ID "请求追踪 ID"
+	// @Failure 400 {object} response
+	// @Failure 503 {object} response
+	// @Failure 401 {object} response
+	// @Failure 404 {object} response
+	// @Failure 409 {object} response
+	// @Router /api/v1/groups/{id}/knowledge-bases/{knowledgeBaseId} [put]
+	r.Put("/groups/{id}/knowledge-bases/{knowledgeBaseId}", relationEndpoint(m.SetGroupKnowledgeBase, "knowledgeBaseId", true))
+
+	// @Summary 撤销分组知识库检索权限
+	// @Tags 分组与授权
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "业务 ID（正整数字符串）"
+	// @Param knowledgeBaseId path string true "业务 ID（正整数字符串）"
+	// @Success 200 {object} response{data=UpdatedResponse}
+	// @Header all {string} X-Request-ID "请求追踪 ID"
+	// @Failure 400 {object} response
+	// @Failure 503 {object} response
+	// @Failure 401 {object} response
+	// @Failure 404 {object} response
+	// @Failure 409 {object} response
+	// @Router /api/v1/groups/{id}/knowledge-bases/{knowledgeBaseId} [delete]
+	r.Delete("/groups/{id}/knowledge-bases/{knowledgeBaseId}", relationEndpoint(m.SetGroupKnowledgeBase, "knowledgeBaseId", false))
 
 }
 

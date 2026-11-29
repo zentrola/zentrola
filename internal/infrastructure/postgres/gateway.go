@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"time"
@@ -97,23 +96,9 @@ func (s *GatewayStore) ResolveCandidates(ctx context.Context, identity appsec.Pr
 	if err != nil {
 		return nil, s.gatewayError(ctx, "get_gateway_token_quota", err)
 	}
-	quotaScopes := make([]domainquota.Scope, 0)
-	if quotaConfiguration.MonthlyTokenLimit != nil {
-		quotaScopes = append(quotaScopes, domainquota.Scope{Type: domainquota.Principal, ID: identity.ID, Limit: *quotaConfiguration.MonthlyTokenLimit})
-	}
-	var groupQuotas []struct {
-		ID    int64  `json:"id"`
-		Limit *int64 `json:"limit"`
-	}
-	if err := json.Unmarshal([]byte(quotaConfiguration.GroupQuotas), &groupQuotas); err != nil {
+	quotaScopes, groupIDs, err := tokenQuotaScopes(identity.ID, quotaConfiguration.MonthlyTokenLimit, quotaConfiguration.GroupQuotas)
+	if err != nil {
 		return nil, s.gatewayError(ctx, "decode_gateway_token_quota", err)
-	}
-	groupIDs := make([]int64, 0, len(groupQuotas))
-	for _, groupQuota := range groupQuotas {
-		groupIDs = append(groupIDs, groupQuota.ID)
-		if groupQuota.Limit != nil {
-			quotaScopes = append(quotaScopes, domainquota.Scope{Type: domainquota.Group, ID: groupQuota.ID, Limit: *groupQuota.Limit})
-		}
 	}
 	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{
 		ModelID: m.ID, PreferredProtocol: preferredProtocol,

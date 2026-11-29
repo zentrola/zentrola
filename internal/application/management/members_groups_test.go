@@ -227,6 +227,9 @@ type groupSessionStub struct {
 	updated       *Group
 	deleted       bool
 	relations     [][3]int64
+	bases         map[int64]KnowledgeBaseSummary
+	currentBases  []KnowledgeBaseSummary
+	baseRelations [][3]int64
 	audits        []Audit
 	quotaAdds     int
 	quotaClears   int
@@ -277,6 +280,24 @@ func (s *groupSessionStub) SetGroupModel(_ context.Context, groupID, modelID int
 	s.relations = append(s.relations, [3]int64{groupID, modelID, value})
 	return true, nil
 }
+func (s *groupSessionStub) KnowledgeBaseSummary(_ context.Context, id int64) (KnowledgeBaseSummary, error) {
+	base, ok := s.bases[id]
+	if !ok {
+		return KnowledgeBaseSummary{}, appsec.ErrNotFound
+	}
+	return base, nil
+}
+func (s *groupSessionStub) GroupKnowledgeBases(context.Context, int64, Page) ([]KnowledgeBaseSummary, error) {
+	return slices.Clone(s.currentBases), nil
+}
+func (s *groupSessionStub) SetGroupKnowledgeBase(_ context.Context, groupID, knowledgeBaseID int64, grant bool) (bool, error) {
+	value := int64(0)
+	if grant {
+		value = 1
+	}
+	s.baseRelations = append(s.baseRelations, [3]int64{groupID, knowledgeBaseID, value})
+	return true, nil
+}
 func (s *groupSessionStub) Audit(_ context.Context, audit Audit, _ appsec.RequestMeta) error {
 	s.audits = append(s.audits, audit)
 	return nil
@@ -292,7 +313,7 @@ func TestCreateGroupWithModelsRejectsInactiveModelBeforeWrite(t *testing.T) {
 	session := &groupSessionStub{models: map[int64]Model{9: {ID: 9, Status: "DISABLED"}}}
 	service := GroupService{store: groupStoreStub{session: session}, ids: fixedMemberID{id: 22}}
 	_, err := service.CreateGroupWithModels(
-		context.Background(), admin.Identity{ID: 1}, "", "分组", "", []int64{9}, appsec.RequestMeta{},
+		context.Background(), admin.Identity{ID: 1}, "", "分组", "", []int64{9}, nil, appsec.RequestMeta{},
 	)
 	if !errors.Is(err, ErrConflict) || session.created != nil || len(session.audits) != 0 {
 		t.Fatalf("err=%v created=%+v audits=%d", err, session.created, len(session.audits))
@@ -303,7 +324,7 @@ func TestCreateGroupWithModelsPersistsRelationsAndAudits(t *testing.T) {
 	session := &groupSessionStub{models: map[int64]Model{9: {ID: 9, Status: "ACTIVE"}}}
 	service := GroupService{store: groupStoreStub{session: session}, ids: fixedMemberID{id: 22}}
 	created, err := service.CreateGroupWithModels(
-		context.Background(), admin.Identity{ID: 1}, "", "分组", "", []int64{9}, appsec.RequestMeta{},
+		context.Background(), admin.Identity{ID: 1}, "", "分组", "", []int64{9}, nil, appsec.RequestMeta{},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -325,7 +346,7 @@ func TestUpdateGroupWithModelsSynchronizesRelations(t *testing.T) {
 	}
 	service := GroupService{store: groupStoreStub{session: session}}
 	updated, err := service.UpdateGroupWithModels(
-		context.Background(), admin.Identity{ID: 1}, 22, "新分组", "", []int64{9, 11}, appsec.RequestMeta{},
+		context.Background(), admin.Identity{ID: 1}, 22, "新分组", "", []int64{9, 11}, nil, appsec.RequestMeta{},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -334,6 +355,130 @@ func TestUpdateGroupWithModelsSynchronizesRelations(t *testing.T) {
 	if updated.Name != "新分组" || session.updated == nil ||
 		!slices.Equal(session.relations, wantRelations) || len(session.audits) != 3 {
 		t.Fatalf("updated=%+v relations=%v audits=%d", session.updated, session.relations, len(session.audits))
+	}
+}
+
+func TestCreateGroupGrantsKnowledgeBases(t *testing.T) {
+	tests := []struct {
+		name          string
+		bases         map[int64]KnowledgeBaseSummary
+		ids           []int64
+		wantErr       error
+		wantRelations [][3]int64
+	}{
+		{"grants ready and reindexing", map[int64]KnowledgeBaseSummary{5: {ID: 5, Status: "READY"}, 6: {ID: 6, Status: "REINDEXING"}},
+			[]int64{5, 6}, nil, [][3]int64{{22, 5, 1}, {22, 6, 1}}},
+		{"rejects disabled before write", map[int64]KnowledgeBaseSummary{5: {ID: 5, Status: "DISABLED"}}, []int64{5}, ErrConflict, nil},
+		{"rejects missing", map[int64]KnowledgeBaseSummary{}, []int64{5}, appsec.ErrNotFound, nil},
+		{"rejects duplicates", map[int64]KnowledgeBaseSummary{5: {ID: 5, Status: "READY"}}, []int64{5, 5}, appsec.ErrInvalidArgument, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			session := &groupSessionStub{bases: tc.bases}
+			service := GroupService{store: groupStoreStub{session: session}, ids: fixedMemberID{id: 22}}
+			_, err := service.CreateGroupWithModels(context.Background(), admin.Identity{ID: 1}, "", "分组", "", nil, tc.ids, appsec.RequestMeta{})
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err=%v want %v", err, tc.wantErr)
+			}
+			if tc.wantErr != nil {
+				if session.created != nil || len(session.audits) != 0 {
+					t.Fatalf("created=%+v audits=%d", session.created, len(session.audits))
+				}
+				return
+			}
+			if !slices.Equal(session.baseRelations, tc.wantRelations) || len(session.audits) != 1+len(tc.ids) {
+				t.Fatalf("relations=%v audits=%d", session.baseRelations, len(session.audits))
+			}
+			if last := session.audits[len(session.audits)-1]; last.Event != operation.GroupKnowledgeBaseGrant {
+				t.Fatalf("last audit=%v", last.Event)
+			}
+		})
+	}
+}
+
+func TestUpdateGroupSynchronizesKnowledgeBases(t *testing.T) {
+	newSession := func(status string) *groupSessionStub {
+		return &groupSessionStub{
+			group: Group{ID: 22, Name: "分组", Status: status},
+			bases: map[int64]KnowledgeBaseSummary{
+				5: {ID: 5, Status: "DISABLED"},
+				6: {ID: 6, Status: "READY"},
+				7: {ID: 7, Status: "DISABLED"},
+			},
+			currentBases: []KnowledgeBaseSummary{{ID: 5}, {ID: 8}},
+		}
+	}
+	update := func(session *groupSessionStub, ids []int64) error {
+		service := GroupService{store: groupStoreStub{session: session}}
+		_, err := service.UpdateGroupWithModels(context.Background(), admin.Identity{ID: 1}, 22, "分组", "", nil, ids, appsec.RequestMeta{})
+		return err
+	}
+
+	t.Run("keeps existing disabled grant, revokes and grants", func(t *testing.T) {
+		session := newSession("ACTIVE")
+		if err := update(session, []int64{5, 6}); err != nil {
+			t.Fatal(err)
+		}
+		if want := [][3]int64{{22, 8, 0}, {22, 6, 1}}; !slices.Equal(session.baseRelations, want) {
+			t.Fatalf("relations=%v", session.baseRelations)
+		}
+	})
+	t.Run("nil keeps grants untouched", func(t *testing.T) {
+		session := newSession("ACTIVE")
+		if err := update(session, nil); err != nil {
+			t.Fatal(err)
+		}
+		if len(session.baseRelations) != 0 {
+			t.Fatalf("relations=%v", session.baseRelations)
+		}
+	})
+	t.Run("empty revokes all", func(t *testing.T) {
+		session := newSession("ACTIVE")
+		if err := update(session, []int64{}); err != nil {
+			t.Fatal(err)
+		}
+		if want := [][3]int64{{22, 5, 0}, {22, 8, 0}}; !slices.Equal(session.baseRelations, want) {
+			t.Fatalf("relations=%v", session.baseRelations)
+		}
+	})
+	t.Run("rejects new disabled grant", func(t *testing.T) {
+		if err := update(newSession("ACTIVE"), []int64{7}); !errors.Is(err, ErrConflict) {
+			t.Fatalf("err=%v", err)
+		}
+	})
+	t.Run("rejects new grant on disabled group", func(t *testing.T) {
+		if err := update(newSession("DISABLED"), []int64{5, 6}); !errors.Is(err, ErrConflict) {
+			t.Fatalf("err=%v", err)
+		}
+	})
+}
+
+func TestSetGroupKnowledgeBase(t *testing.T) {
+	tests := []struct {
+		name    string
+		group   string
+		base    string
+		grant   bool
+		wantErr error
+		audits  int
+	}{
+		{"grant", "ACTIVE", "READY", true, nil, 1},
+		{"grant disabled base", "ACTIVE", "DISABLED", true, ErrConflict, 0},
+		{"grant on disabled group", "DISABLED", "READY", true, ErrConflict, 0},
+		{"revoke from disabled base", "DISABLED", "DISABLED", false, nil, 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			session := &groupSessionStub{
+				group: Group{ID: 22, Name: "分组", Status: tc.group},
+				bases: map[int64]KnowledgeBaseSummary{5: {ID: 5, Status: tc.base}},
+			}
+			service := GroupService{store: groupStoreStub{session: session}}
+			err := service.SetGroupKnowledgeBase(context.Background(), admin.Identity{ID: 1}, 22, 5, tc.grant, appsec.RequestMeta{})
+			if !errors.Is(err, tc.wantErr) || len(session.audits) != tc.audits {
+				t.Fatalf("err=%v audits=%d", err, len(session.audits))
+			}
+		})
 	}
 }
 
