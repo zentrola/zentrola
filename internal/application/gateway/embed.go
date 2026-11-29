@@ -121,7 +121,7 @@ func (s *Service) Embed(ctx context.Context, request EmbedRequest) (EmbedResult,
 		return EmbedResult{}, err
 	}
 	if request.RequestID == "" {
-		request.RequestID = newEmbedRequestID()
+		request.RequestID = newInternalRequestID()
 	}
 	event := &usage.Event{
 		RequestID: request.RequestID, ClientProtocol: OpenAIEmbeddingsProtocol,
@@ -129,7 +129,7 @@ func (s *Service) Embed(ctx context.Context, request EmbedRequest) (EmbedResult,
 		PrincipalID: target.SystemPrincipalID, ModelID: request.ModelID,
 		RequestAt: time.Now().UTC(), Status: usage.Failed, ErrorType: "INVALID_REQUEST",
 	}
-	defer s.submitEmbedUsage(event)
+	defer s.submitInternalUsage(event)
 
 	upstreamRequest := Request{
 		Protocol: OpenAIEmbeddingsProtocol, Path: "/v1/embeddings", Body: body,
@@ -148,7 +148,7 @@ func (s *Service) Embed(ctx context.Context, request EmbedRequest) (EmbedResult,
 		if readErr != nil && ctx.Err() != nil {
 			failure = ErrCancelled
 		}
-		finishEmbedAttempt(event, usage.Failed, failure.Code, nil)
+		finishInternalAttempt(event, usage.Failed, failure.Code, nil)
 		return EmbedResult{}, failure
 	}
 	if response.Status < 200 || response.Status >= 300 {
@@ -156,7 +156,7 @@ func (s *Service) Embed(ctx context.Context, request EmbedRequest) (EmbedResult,
 		if code == "" {
 			code = "UPSTREAM_HTTP_" + strconv.Itoa(response.Status)
 		}
-		finishEmbedAttempt(event, usage.Failed, code, nil)
+		finishInternalAttempt(event, usage.Failed, code, nil)
 		// 只有请求本身的错误（如输入过长）才算拒绝输入；401/402/403/404/429 是凭证或额度问题，拆分输入也无济于事。
 		if clientRequestError(response.Status) {
 			return EmbedResult{}, ErrEmbedRejected
@@ -166,14 +166,15 @@ func (s *Service) Embed(ctx context.Context, request EmbedRequest) (EmbedResult,
 	vectors, inputTokens, err := decodeEmbeddings(data, len(request.Inputs), request.Dimensions)
 	if err != nil {
 		// 上游已经处理并可能计费，Token 照常记录；结果不可用，按失败记录且不返回向量。
-		finishEmbedAttempt(event, usage.Failed, ErrEmbedInvalidResponse.Code, inputTokens)
+		finishInternalAttempt(event, usage.Failed, ErrEmbedInvalidResponse.Code, inputTokens)
 		return EmbedResult{}, ErrEmbedInvalidResponse
 	}
-	finishEmbedAttempt(event, usage.Success, "", inputTokens)
+	finishInternalAttempt(event, usage.Success, "", inputTokens)
 	return EmbedResult{Vectors: vectors, InputTokens: inputTokens}, nil
 }
 
-func finishEmbedAttempt(event *usage.Event, status usage.Status, errorType string, inputTokens *int64) {
+// finishInternalAttempt 结束一次内部调用（知识库的向量化与重排序）的用量记录。
+func finishInternalAttempt(event *usage.Event, status usage.Status, errorType string, inputTokens *int64) {
 	event.CompletedAt = time.Now().UTC()
 	event.Status, event.ErrorType = status, errorType
 	attempt := event.Attempt
@@ -182,13 +183,14 @@ func finishEmbedAttempt(event *usage.Event, status usage.Status, errorType strin
 	}
 	attempt.CompletedAt, attempt.Status, attempt.ErrorType = event.CompletedAt, status, errorType
 	if inputTokens != nil {
-		// 向量化没有输出和缓存命中，记为 0；计费核算要求三项计数齐全。
+		// 向量化与重排序没有输出和缓存命中，记为 0；计费核算要求三项计数齐全。
 		zeroOutput, zeroCached := int64(0), int64(0)
 		attempt.InputTokens, attempt.OutputTokens, attempt.CachedInputTokens = inputTokens, &zeroOutput, &zeroCached
 	}
 }
 
-func (s *Service) submitEmbedUsage(event *usage.Event) {
+// submitInternalUsage 提交内部调用的用量，记在系统主体名下。
+func (s *Service) submitInternalUsage(event *usage.Event) {
 	if s.usage == nil || (event.Attempt == nil && len(event.Attempts) == 0) {
 		return
 	}
@@ -240,7 +242,8 @@ func decodeEmbeddings(data []byte, count, dimensions int) ([][]float32, *int64, 
 
 var errInvalidEmbeddings = errors.New("invalid embeddings response")
 
-func newEmbedRequestID() string {
+// newInternalRequestID 为未带请求号的内部调用生成请求号。
+func newInternalRequestID() string {
 	var random [12]byte
 	_, _ = rand.Read(random[:])
 	return "kb_" + hex.EncodeToString(random[:])

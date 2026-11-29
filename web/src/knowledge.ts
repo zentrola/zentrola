@@ -205,14 +205,19 @@ export const knowledgeApi = {
   getBase: (id: string) => api<KnowledgeBase>(base(id)),
   createBase: (body: { name: string; description: string } & RetrievalConfig & VectorConfig) =>
     api<KnowledgeBase>('/knowledge-bases', 'POST', body),
-  updateBase: (id: string, body: { name: string; description: string }) =>
-    api<KnowledgeBase>(base(id), 'PATCH', body),
-  updateRetrieval: (id: string, body: RetrievalConfig) =>
-    api<KnowledgeBase>(`${base(id)}/retrieval`, 'POST', body),
+  // 名称、说明与检索设置在同一事务中保存；retrieval 不传时不修改检索设置。
+  updateBase: (
+    id: string,
+    body: { name: string; description: string; retrieval?: RetrievalConfig },
+  ) => api<KnowledgeBase>(base(id), 'PATCH', body),
   estimate: (id: string, body: VectorConfig) =>
     api<ReindexEstimate>(`${base(id)}/reindex-estimate`, 'POST', body),
-  reconfigure: (id: string, config: VectorConfig, info?: { name: string; description: string }) =>
-    api<KnowledgeBase>(`${base(id)}/reconfigure`, 'POST', { ...config, info }),
+  reconfigure: (
+    id: string,
+    config: VectorConfig,
+    info?: { name: string; description: string },
+    retrieval?: RetrievalConfig,
+  ) => api<KnowledgeBase>(`${base(id)}/reconfigure`, 'POST', { ...config, info, retrieval }),
   setBaseStatus: (id: string, enabled: boolean) =>
     api<KnowledgeBase>(`${base(id)}/status`, 'POST', { status: enabled ? 'ACTIVE' : 'DISABLED' }),
   deleteBase: (id: string) => api<void>(base(id), 'DELETE'),

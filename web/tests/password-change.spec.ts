@@ -32,6 +32,8 @@ async function fixture(page: Page) {
 
 test('修改成功后清除会话并提示使用新密码登录', async ({ page }) => {
   const state = await fixture(page)
+  // 读屏聚焦新密码输入框时能听到密码规则。
+  await expect(page.getByLabel('新密码', { exact: true })).toHaveAccessibleDescription(/.+/)
   await page.getByLabel('当前密码', { exact: true }).fill('original-password')
   await page.getByLabel('新密码', { exact: true }).fill('123456')
   await page.getByLabel('确认新密码').fill('123456')

@@ -557,7 +557,7 @@ export default {
     apiProtocol: 'API protocol',
     apiBaseUrl: 'Base URL',
     apiAuth: 'Authentication header',
-    apiEndpoints: 'Available endpoints',
+    apiEndpoints: 'Available endpoints (paths relative to the Base URL)',
     apiModels: 'List authorized logical models',
     apiChat: 'Chat completions',
     apiResponses: 'Responses inference',
@@ -1295,7 +1295,7 @@ export default {
     KNOWLEDGE_EMBEDDING_MODEL_UNAVAILABLE:
       'Choose an active embedding model that is served by exactly one provider.',
     KNOWLEDGE_RERANK_MODEL_UNAVAILABLE:
-      'Choose an active rerank model with an OpenAI-compatible provider mapping.',
+      'Choose an active rerank model mapped to a provider with an OpenAI-compatible endpoint and an API key.',
     KNOWLEDGE_BASE_STATE_CONFLICT:
       'The knowledge base status does not allow this: a disabled one cannot be reconfigured, and one that is reprocessing cannot be disabled.',
     KNOWLEDGE_CATEGORY_NOT_FOUND:

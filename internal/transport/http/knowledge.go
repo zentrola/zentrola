@@ -43,7 +43,7 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 	}, func(value kb.KnowledgeBase) int64 { return value.ID }, "status", "keyword"))
 	// @Summary 创建知识库
 	// @Tags 知识库
-	// @Description 向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容的服务商映射。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50，向量相关度阈值不传时为 0.5。
+	// @Description 向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容端点、以 API Key 接入的服务商映射。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50，向量相关度阈值不传时为 0.5。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
@@ -76,19 +76,19 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 		data, err := k.KnowledgeBase(req.Context(), adminFrom(req), id)
 		adminResult(w, req, http.StatusOK, data, err)
 	})
-	// @Summary 修改知识库名称与说明
+	// @Summary 修改知识库名称、说明与检索设置
 	// @Tags 知识库
-	// @Description 只修改名称和说明，不触发重新处理；修改向量模型或切块参数请使用 reconfigure。
+	// @Description 在同一事务中修改名称、说明和可选的检索设置，不触发重新处理；修改向量模型或切块参数请使用 reconfigure。retrieval 不传时不修改检索设置；传入时重排序模型须已启用且有 OpenAI 兼容端点、以 API Key 接入的服务商映射，rerankModelId 为 null 表示不使用；向量相关度阈值是向量候选允许的最大余弦距离（大于 0、不超过 2），修改后下次检索立即生效。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
 	// @Param id path string true "知识库 ID"
-	// @Param body body KnowledgeBaseInfoRequest true "名称与说明"
+	// @Param body body KnowledgeBaseUpdateRequest true "名称、说明与可选的检索设置"
 	// @Success 200 {object} response{data=kb.KnowledgeBase}
 	// @Failure 400,401,404,409,503 {object} response
 	// @Router /api/v1/knowledge-bases/{id} [patch]
 	r.Patch("/knowledge-bases/{id}", func(w http.ResponseWriter, req *http.Request) {
-		input, ok := decodeRequest[KnowledgeBaseInfoRequest](w, req)
+		input, ok := decodeRequest[KnowledgeBaseUpdateRequest](w, req)
 		if !ok {
 			return
 		}
@@ -97,24 +97,9 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 			securityError(w, req, err)
 			return
 		}
-		data, err := k.UpdateKnowledgeBase(req.Context(), adminFrom(req), id, input.Name, input.Description, requestMeta(req))
+		data, err := k.UpdateKnowledgeBase(req.Context(), adminFrom(req), id, input.info(), input.retrieval(), requestMeta(req))
 		adminResult(w, req, http.StatusOK, data, err)
 	})
-	// @Summary 修改知识库检索设置
-	// @Tags 知识库
-	// @Description 修改重排序模型与向量相关度阈值。重排序模型须已启用且有 OpenAI 兼容的服务商映射，null 表示不使用；向量相关度阈值是向量候选允许的最大余弦距离（大于 0、不超过 2）。修改后立即影响检索，不重新处理文档。
-	// @Accept json
-	// @Produce json
-	// @Security AdminBearer
-	// @Param id path string true "知识库 ID"
-	// @Param body body KnowledgeRetrievalRequest true "检索设置"
-	// @Success 200 {object} response{data=kb.KnowledgeBase}
-	// @Failure 400,401,404,409,503 {object} response
-	// @Router /api/v1/knowledge-bases/{id}/retrieval [post]
-	r.Post("/knowledge-bases/{id}/retrieval", idBodyHandler(func(w http.ResponseWriter, req *http.Request, id int64, input KnowledgeRetrievalRequest) {
-		data, err := k.UpdateKnowledgeBaseRetrieval(req.Context(), adminFrom(req), id, input.config(), requestMeta(req))
-		adminResult(w, req, http.StatusOK, data, err)
-	}))
 	// @Summary 预估重新处理的影响
 	// @Tags 知识库
 	// @Description 按新的向量模型、维度和切块参数预估影响范围，不做修改：将删除的切块数、需重新处理的文章与文件数、按现有切块估算的 Token 数。
@@ -141,7 +126,7 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 	})
 	// @Summary 修改向量配置并重新处理
 	// @Tags 知识库
-	// @Description 修改向量模型、维度或切块参数时，删除该库全部切块并重新排队。知识库进入 REINDEXING，处理期间可检索，但结果不完整。可用 info 在同一事务中更新名称与说明。停用的知识库不能修改向量配置。
+	// @Description 修改向量模型、维度或切块参数时，删除该库全部切块并重新排队。知识库进入 REINDEXING，处理期间可检索，但结果不完整。可用 info、retrieval 在同一事务中更新名称、说明与检索设置。停用的知识库不能修改向量配置。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
@@ -164,7 +149,12 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 		if input.Info != nil {
 			info = &kb.BaseInfo{Name: input.Info.Name, Description: input.Info.Description}
 		}
-		data, err := k.ReconfigureWithInfo(req.Context(), adminFrom(req), id, input.config(), info, requestMeta(req))
+		var retrieval *kb.RetrievalConfig
+		if input.Retrieval != nil {
+			config := input.Retrieval.config()
+			retrieval = &config
+		}
+		data, err := k.ReconfigureWithInfo(req.Context(), adminFrom(req), id, input.config(), info, retrieval, requestMeta(req))
 		adminResult(w, req, http.StatusOK, data, err)
 	})
 	// @Summary 启用或停用知识库
@@ -252,7 +242,7 @@ func (r KnowledgeBaseRequest) input() kb.KnowledgeBaseInput {
 	}
 }
 
-// KnowledgeRetrievalRequest 是只影响检索的设置；两个字段都按整体替换，rerankModelId 为 null 表示不使用重排序。
+// KnowledgeRetrievalRequest 是只影响检索的设置，随修改名称或重新处理一起提交；两个字段按整体替换，rerankModelId 为 null 表示不使用重排序。
 type KnowledgeRetrievalRequest struct {
 	RerankModelID     *int64   `json:"rerankModelId,string"`
 	MaxVectorDistance *float64 `json:"maxVectorDistance" binding:"required" minimum:"0" maximum:"2" example:"0.5"`
@@ -310,7 +300,8 @@ func (r KnowledgeVectorConfigRequest) config() kb.VectorConfig {
 
 type KnowledgeReconfigureRequest struct {
 	KnowledgeVectorConfigRequest
-	Info *KnowledgeBaseInfoRequest `json:"info,omitempty"`
+	Info      *KnowledgeBaseInfoRequest  `json:"info,omitempty"`
+	Retrieval *KnowledgeRetrievalRequest `json:"retrieval,omitempty"`
 }
 
 func (r *KnowledgeReconfigureRequest) Normalize() {
@@ -319,11 +310,39 @@ func (r *KnowledgeReconfigureRequest) Normalize() {
 	}
 }
 
+func (r KnowledgeReconfigureRequest) Valid() bool {
+	return r.KnowledgeVectorConfigRequest.Valid() && (r.Info == nil || r.Info.Valid()) &&
+		(r.Retrieval == nil || r.Retrieval.Valid())
+}
+
+// KnowledgeBaseUpdateRequest 修改名称、说明，以及可选的检索设置。
+type KnowledgeBaseUpdateRequest struct {
+	KnowledgeBaseInfoRequest
+	Retrieval *KnowledgeRetrievalRequest `json:"retrieval,omitempty"`
+}
+
+func (r *KnowledgeBaseUpdateRequest) Normalize() { r.KnowledgeBaseInfoRequest.Normalize() }
+func (r KnowledgeBaseUpdateRequest) Valid() bool {
+	return r.KnowledgeBaseInfoRequest.Valid() && (r.Retrieval == nil || r.Retrieval.Valid())
+}
+
+func (r KnowledgeBaseUpdateRequest) info() kb.BaseInfo {
+	return kb.BaseInfo{Name: r.Name, Description: r.Description}
+}
+
+func (r KnowledgeBaseUpdateRequest) retrieval() *kb.RetrievalConfig {
+	if r.Retrieval == nil {
+		return nil
+	}
+	config := r.Retrieval.config()
+	return &config
+}
+
 var knowledgeErrorMappings = []applicationErrorMapping{
 	{kb.ErrConflict, http.StatusConflict, "CONFLICT", "The request conflicts with the current state."},
 	{kb.ErrNameExists, http.StatusConflict, "KNOWLEDGE_BASE_NAME_EXISTS", "A knowledge base with this name already exists."},
 	{kb.ErrEmbeddingModelUnavailable, http.StatusConflict, "KNOWLEDGE_EMBEDDING_MODEL_UNAVAILABLE", "Choose an active embedding model that is served by exactly one provider."},
-	{kb.ErrRerankModelUnavailable, http.StatusConflict, "KNOWLEDGE_RERANK_MODEL_UNAVAILABLE", "Choose an active rerank model with an OpenAI-compatible provider mapping."},
+	{kb.ErrRerankModelUnavailable, http.StatusConflict, "KNOWLEDGE_RERANK_MODEL_UNAVAILABLE", "Choose an active rerank model mapped to a provider with an OpenAI-compatible endpoint and an API key."},
 	{kb.ErrStateConflict, http.StatusConflict, "KNOWLEDGE_BASE_STATE_CONFLICT", "The knowledge base status does not allow this operation."},
 }
 
@@ -332,7 +351,7 @@ var knowledgeMappings = append(append(append([]applicationErrorMapping(nil), man
 	knowledgeErrorMappings...), append(append(knowledgeContentErrorMappings, knowledgeFileErrorMappings...), knowledgeSearchErrorMappings...)...)
 
 var _ requestPayload = (*KnowledgeBaseRequest)(nil)
-var _ requestPayload = (*KnowledgeRetrievalRequest)(nil)
+var _ requestPayload = (*KnowledgeBaseUpdateRequest)(nil)
 var _ requestPayload = (*KnowledgeBaseInfoRequest)(nil)
 var _ requestPayload = (*KnowledgeVectorConfigRequest)(nil)
 var _ requestPayload = (*KnowledgeReconfigureRequest)(nil)

@@ -36,6 +36,13 @@ test.describe('布局与综合流程', () => {
     await governance.click()
     await navigateTo(page, '模型管理')
     await expect(governance).toHaveAttribute('aria-expanded', 'true')
+    // 高亮跟随当前页面所在的分组：展开其他分组时，当前分组仍保持高亮。
+    await expect(governance).toHaveClass(/nav-section-selected/)
+    await records.click()
+    await expect(governance).toHaveAttribute('aria-expanded', 'false')
+    await expect(governance).toHaveClass(/nav-section-selected/)
+    await expect(records).not.toHaveClass(/nav-section-selected/)
+    await records.click()
 
     await page.setViewportSize({ width: 900, height: 768 })
     await expect(knowledge).toBeVisible()
@@ -167,9 +174,9 @@ test.describe('布局与综合流程', () => {
       updatedAt: stamp,
     })
     await page.getByRole('button', { name: '创建用户' }).click()
-    const memberFormRows = modal(page).locator('.member-form-row')
+    const memberFormRows = modal(page).locator('.form-row')
     await expect(memberFormRows).toHaveCount(3)
-    await expect(memberFormRows.locator('.member-form-label')).toHaveText([
+    await expect(memberFormRows.locator('.form-row-label')).toHaveText([
       '用户名',
       '用户分组',
       '备注',

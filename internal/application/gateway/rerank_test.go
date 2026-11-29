@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"testing"
 
+	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/usage"
 )
 
@@ -72,5 +73,23 @@ func TestDecodeRerankRejectsInvalidResults(t *testing.T) {
 				t.Fatalf("error = %v", err)
 			}
 		})
+	}
+}
+
+func TestForwardRejectsRerankProtocol(t *testing.T) {
+	called := false
+	upstream := upstreamFunc(func(context.Context, Route, Request, []byte) (*Response, error) {
+		called = true
+		return nil, errors.New("unexpected upstream call")
+	})
+	service := New(&rerankStoreStub{}, failoverCipher{}, upstream)
+	// 重排序没有对外接口，任何路径都不能经 Forward 转发。
+	for _, path := range []string{"/v1/rerank", "/v1/chat/completions"} {
+		_, err := service.Forward(context.Background(), appsec.PrincipalIdentity{ID: 1, AccessKeyID: 2}, Request{
+			Protocol: OpenAIRerankProtocol, Path: path, Body: []byte(`{"model":"logical-rerank","query":"q","documents":["a"]}`),
+		})
+		if !errors.Is(err, ErrInvalid) || called {
+			t.Fatalf("path %s: err = %v, upstream called = %v", path, err, called)
+		}
 	}
 }

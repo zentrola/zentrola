@@ -409,24 +409,24 @@ async function copyKey() {
     @close="closeMemberForm"
     ><form id="member-form" class="member-form" @submit.prevent="saveMember">
       <div class="member-form-fields">
-        <div class="member-form-row">
-          <label class="member-form-label required-label" for="member-name-input">{{
+        <div class="form-row">
+          <label class="form-row-label required-label" for="member-name-input">{{
             local('member')
           }}</label>
-          <div class="member-form-control">
+          <div class="form-row-control">
             <input id="member-name-input" v-model="name" required autofocus :disabled="busy" />
           </div>
         </div>
-        <div class="member-form-row">
+        <div class="form-row">
           <div
             id="member-groups-title"
-            class="member-form-label"
+            class="form-row-label"
             :class="{ 'required-label': creating }"
           >
             {{ local('groups') }}
           </div>
           <section
-            class="member-form-control member-group-field"
+            class="form-row-control member-group-field"
             aria-labelledby="member-groups-title"
             :aria-required="creating"
           >
@@ -453,11 +453,9 @@ async function copyKey() {
             </div>
           </section>
         </div>
-        <div class="member-form-row">
-          <label class="member-form-label" for="member-remark-input">{{
-            t('common.remark')
-          }}</label>
-          <div class="member-form-control">
+        <div class="form-row">
+          <label class="form-row-label" for="member-remark-input">{{ t('common.remark') }}</label>
+          <div class="form-row-control">
             <textarea
               id="member-remark-input"
               v-model="remark"
@@ -661,36 +659,12 @@ async function copyKey() {
   display: grid;
   gap: 12px;
 }
-.member-form-row {
-  display: grid;
-  grid-template-columns: var(--form-label-width) minmax(0, 1fr);
-  gap: var(--form-label-gap);
-  align-items: start;
-}
-.member-form-label {
-  display: block;
-  margin: 0;
-  padding-top: var(--form-label-offset);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-body);
-  font-weight: 500;
-  line-height: 1.4;
-  text-align: right;
-}
-.member-form-control {
-  min-width: 0;
-}
-.member-form-control > input,
-.member-form-control > textarea {
+.member-form-fields .form-row-control > input,
+.member-form-fields .form-row-control > textarea {
   padding: 8px 10px;
 }
-.member-form-control > textarea {
+.member-form-fields .form-row-control > textarea {
   min-height: 76px;
-}
-.required-label::after {
-  content: '*';
-  margin-left: 4px;
-  color: var(--danger);
 }
 .member-group-field {
   min-width: 0;
@@ -729,14 +703,6 @@ async function copyKey() {
   flex-basis: 100%;
 }
 @media (max-width: 640px) {
-  .member-form-row {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .member-form-label {
-    padding-top: 0;
-    text-align: left;
-  }
   .member-group-option {
     flex-basis: calc(50% - 12px);
   }

@@ -3,36 +3,6 @@
   display: grid;
   gap: 16px;
 }
-.kb-form-row {
-  display: grid;
-  grid-template-columns: var(--form-label-width) minmax(0, 1fr);
-  gap: var(--form-label-gap);
-  align-items: start;
-}
-.kb-form-label {
-  display: block;
-  margin: 0;
-  padding-top: var(--form-label-offset);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-body);
-  font-weight: 500;
-  line-height: 1.4;
-  text-align: right;
-}
-.kb-form-label-with-help {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 5px;
-}
-.kb-form-label-with-help > label {
-  display: inline;
-  margin: 0;
-  font: inherit;
-}
-.kb-form-control {
-  min-width: 0;
-}
 .kb-hint {
   display: block;
   margin: 6px 0 0;
@@ -561,18 +531,10 @@
   }
 }
 @media (max-width: 640px) {
-  .kb-form-row {
+  /* 三组切块参数在窄屏上逐行排列，避免横向溢出弹窗。 */
+  .kb-chunk-fields {
     grid-template-columns: 1fr;
-    gap: 8px;
   }
-  .kb-form-label {
-    padding-top: 0;
-    text-align: left;
-  }
-  .kb-form-label-with-help {
-    justify-content: flex-start;
-  }
-  .kb-chunk-fields,
   .kb-editor-tabs {
     display: flex;
   }

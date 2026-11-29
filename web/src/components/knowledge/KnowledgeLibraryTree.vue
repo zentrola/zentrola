@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import type { KnowledgeBase, KnowledgeCategory } from '../../knowledge'
 import { flattenCategories, type CategoryNode } from '../../knowledgeRules'
 import Icon from '../Icon.vue'
 import KnowledgeCategoryNode from './KnowledgeCategoryNode.vue'
+import { knowledgeTreeKey } from './knowledgeTreeContext'
 
 const props = defineProps<{
   bases: KnowledgeBase[]
@@ -55,6 +56,18 @@ function setExpanded(id: string, open: boolean) {
   else next.delete(id)
   expandedIds.value = next
 }
+provide(knowledgeTreeKey, {
+  branches,
+  expandedIds,
+  selectedId: computed(() => props.selectedId),
+  busy: computed(() => props.busy),
+  countOf: (category) => props.countOf(category),
+  setExpanded,
+  select: (id) => emit('select', id),
+  create: (parent) => emit('create', parent),
+  edit: (category) => emit('edit', category),
+  remove: (category) => emit('delete', category),
+})
 // 选中的分类（例如从地址栏或筛选进入）展开到可见。
 watch(
   () => [props.selectedId, props.categories] as const,
@@ -118,7 +131,7 @@ function createRoot() {
           <button
             type="button"
             class="kb-tree-name"
-            :aria-pressed="base.id === selectedBaseId && !selectedId"
+            :aria-current="base.id === selectedBaseId && !selectedId ? 'true' : undefined"
             :title="base.name"
             @click="selectLibrary(base.id)"
           >
@@ -141,21 +154,7 @@ function createRoot() {
           <p v-if="showLoading" class="kb-hint">{{ t('common.loading') }}</p>
           <p v-else-if="!roots.length" class="kb-hint">{{ t('knowledge.category.empty') }}</p>
           <ul v-else role="list">
-            <KnowledgeCategoryNode
-              v-for="node in roots"
-              :key="node.category.id"
-              :node="node"
-              :branches="branches"
-              :expanded-ids="expandedIds"
-              :selected-id="selectedId"
-              :busy="busy"
-              :count-of="countOf"
-              @toggle="setExpanded"
-              @select="emit('select', $event)"
-              @create="emit('create', $event)"
-              @edit="emit('edit', $event)"
-              @delete="emit('delete', $event)"
-            />
+            <KnowledgeCategoryNode v-for="node in roots" :key="node.category.id" :node="node" />
           </ul>
         </div>
       </li>

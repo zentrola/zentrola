@@ -268,7 +268,7 @@ export const i18n = createI18n({
           OPENAI_RESPONSES: 'OpenAI Responses',
           OPENAI_IMAGES: 'OpenAI Images',
           OPENAI_EMBEDDINGS: 'OpenAI Embeddings',
-          OPENAI_RERANK: '重排序',
+          OPENAI_RERANK: 'Rerank',
           ANTHROPIC_MESSAGES: 'Anthropic Messages',
         },
         principalTypes: { MEMBER: '用户', APPLICATION: '应用', SYSTEM: '系统（知识库）' },
@@ -568,7 +568,7 @@ export const i18n = createI18n({
         apiProtocol: '接口协议',
         apiBaseUrl: 'Base URL',
         apiAuth: '认证请求头',
-        apiEndpoints: '支持的接口',
+        apiEndpoints: '支持的接口（路径相对于 Base URL）',
         apiModels: '查询已授权的逻辑模型',
         apiChat: '对话补全',
         apiResponses: 'Responses 推理',
@@ -1272,7 +1272,7 @@ export const i18n = createI18n({
         KNOWLEDGE_BASE_NAME_EXISTS: '已存在同名的知识库。',
         KNOWLEDGE_EMBEDDING_MODEL_UNAVAILABLE: '请选择已启用、且只由一个服务商提供的向量模型。',
         KNOWLEDGE_RERANK_MODEL_UNAVAILABLE:
-          '请选择已启用、且有 OpenAI 兼容服务商映射的重排序模型。',
+          '请选择已启用、且映射到有 OpenAI 兼容端点和 API Key 凭证的服务商的重排序模型。',
         KNOWLEDGE_BASE_STATE_CONFLICT:
           '知识库当前状态不允许该操作：停用的知识库不能修改配置，重新处理中不能停用。',
         KNOWLEDGE_CATEGORY_NOT_FOUND: '分类不存在或不属于该知识库，请刷新后重试。',

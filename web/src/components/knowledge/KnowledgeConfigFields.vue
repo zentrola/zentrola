@@ -59,12 +59,12 @@ function chooseModel() {
 }
 </script>
 <template>
-  <div class="kb-form-row">
-    <div class="kb-form-label kb-form-label-with-help">
+  <div class="form-row">
+    <div class="form-row-label form-label-with-help">
       <label class="required-label" for="kb-model-input">{{ t('knowledge.base.model') }}</label>
       <FieldHelp :text="t('knowledge.base.modelHint')" symbol="!" />
     </div>
-    <div class="kb-form-control">
+    <div class="form-row-control">
       <select
         id="kb-model-input"
         v-model="form.embeddingModelId"
@@ -87,8 +87,8 @@ function chooseModel() {
       }}</small>
     </div>
   </div>
-  <div class="kb-form-row">
-    <div class="kb-form-label kb-form-label-with-help">
+  <div class="form-row">
+    <div class="form-row-label form-label-with-help">
       <label class="required-label" for="kb-dimensions-input">{{
         t('knowledge.base.dimensions')
       }}</label>
@@ -106,7 +106,7 @@ function chooseModel() {
         symbol="!"
       />
     </div>
-    <div class="kb-form-control">
+    <div class="form-row-control">
       <input
         id="kb-dimensions-input"
         v-model="form.embeddingDimensions"
@@ -117,12 +117,12 @@ function chooseModel() {
       />
     </div>
   </div>
-  <div class="kb-form-row">
-    <div class="kb-form-label kb-form-label-with-help">
+  <div class="form-row">
+    <div class="form-row-label form-label-with-help">
       <span id="kb-chunk-title" class="required-label">{{ t('knowledge.base.chunking') }}</span>
       <FieldHelp :text="t('knowledge.base.chunkHint')" symbol="!" />
     </div>
-    <div class="kb-form-control">
+    <div class="form-row-control">
       <div class="kb-chunk-fields" role="group" aria-labelledby="kb-chunk-title">
         <label
           >{{ t('knowledge.base.chunkTarget')

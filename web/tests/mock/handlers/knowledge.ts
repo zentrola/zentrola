@@ -259,13 +259,33 @@ export function handleKnowledge(ctx: MockContext): MockResult {
     }
   }
 
+  // 与后端一致：重排序模型必须是 RERANK 模型，名称与检索设置一起保存，失败时都不修改。
+  const rerankModelOf = (retrieval: any) =>
+    ctx.state.models.find((item: any) => item.id === retrieval.rerankModelId)
+  const retrievalFailure = (retrieval: any) =>
+    retrieval.rerankModelId && rerankModelOf(retrieval)?.modelType !== 'RERANK'
+      ? 'KNOWLEDGE_RERANK_MODEL_UNAVAILABLE'
+      : ''
+  const applyRetrieval = (base: any, retrieval: any) => {
+    const model = rerankModelOf(retrieval)
+    Object.assign(base, {
+      rerankModelId: retrieval.rerankModelId ?? null,
+      rerankModelCode: model?.code ?? null,
+      rerankModelName: model?.name ?? null,
+      maxVectorDistance: retrieval.maxVectorDistance,
+    })
+  }
+
   if (resource === 'knowledge-bases' && id) {
     const base = state.bases.find((item) => item.id === id)
     if (!base) return notFound()
     if (!action) {
       if (method === 'GET') return reply(baseView(state, base))
       if (method === 'PATCH') {
+        const failure = body.retrieval && retrievalFailure(body.retrieval)
+        if (failure) return reply(null, 409, failure)
         Object.assign(base, { name: body.name, description: body.description })
+        if (body.retrieval) applyRetrieval(base, body.retrieval)
         return reply(baseView(state, base))
       }
       if (method === 'DELETE') {
@@ -275,18 +295,6 @@ export function handleKnowledge(ctx: MockContext): MockResult {
     }
     if (action === 'status' && method === 'POST') {
       base.status = body.status === 'ACTIVE' ? 'READY' : 'DISABLED'
-      return reply(baseView(state, base))
-    }
-    if (action === 'retrieval' && method === 'POST') {
-      const model = ctx.state.models.find((item: any) => item.id === body.rerankModelId)
-      if (body.rerankModelId && model?.modelType !== 'RERANK')
-        return reply(null, 409, 'KNOWLEDGE_RERANK_MODEL_UNAVAILABLE')
-      Object.assign(base, {
-        rerankModelId: body.rerankModelId ?? null,
-        rerankModelCode: model?.code ?? null,
-        rerankModelName: model?.name ?? null,
-        maxVectorDistance: body.maxVectorDistance,
-      })
       return reply(baseView(state, base))
     }
     if (action === 'reindex-estimate' && method === 'POST') {
@@ -311,6 +319,9 @@ export function handleKnowledge(ctx: MockContext): MockResult {
     if (action === 'reconfigure' && method === 'POST') {
       if (body.info && state.bases.some((item) => item !== base && item.name === body.info.name))
         return reply(null, 409, 'KNOWLEDGE_BASE_NAME_EXISTS')
+      const failure = body.retrieval && retrievalFailure(body.retrieval)
+      if (failure) return reply(null, 409, failure)
+      if (body.retrieval) applyRetrieval(base, body.retrieval)
       Object.assign(base, {
         ...body.info,
         status: 'REINDEXING',

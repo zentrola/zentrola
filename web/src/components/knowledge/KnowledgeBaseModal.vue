@@ -30,19 +30,19 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
     @close="emit('close')"
   >
     <form v-if="!estimate" id="kb-base-form" class="kb-form" @submit.prevent="emit('submit')">
-      <div class="kb-form-row">
-        <label class="kb-form-label required-label" for="kb-name-input">{{
+      <div class="form-row">
+        <label class="form-row-label required-label" for="kb-name-input">{{
           t('knowledge.base.name')
         }}</label>
-        <div class="kb-form-control">
+        <div class="form-row-control">
           <input id="kb-name-input" v-model="info.name" required :disabled="busy" autofocus />
         </div>
       </div>
-      <div class="kb-form-row">
-        <label class="kb-form-label" for="kb-description-input">{{
+      <div class="form-row">
+        <label class="form-row-label" for="kb-description-input">{{
           t('knowledge.base.description')
         }}</label>
-        <div class="kb-form-control">
+        <div class="form-row-control">
           <textarea
             id="kb-description-input"
             v-model="info.description"
@@ -61,12 +61,12 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
         :models-loading="modelsLoading"
         :busy="busy || editTarget?.status === 'DISABLED'"
       />
-      <div class="kb-form-row">
-        <div class="kb-form-label kb-form-label-with-help">
+      <div class="form-row">
+        <div class="form-row-label form-label-with-help">
           <label for="kb-rerank-model-input">{{ t('knowledge.base.rerankModel') }}</label>
           <FieldHelp :text="t('knowledge.base.rerankHint')" symbol="!" />
         </div>
-        <div class="kb-form-control">
+        <div class="form-row-control">
           <select
             id="kb-rerank-model-input"
             v-model="retrieval.modelId"
@@ -89,8 +89,8 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
           </select>
         </div>
       </div>
-      <div class="kb-form-row">
-        <div class="kb-form-label kb-form-label-with-help">
+      <div class="form-row">
+        <div class="form-row-label form-label-with-help">
           <label class="required-label" for="kb-vector-distance-input">{{
             t('knowledge.base.maxVectorDistance')
           }}</label>
@@ -99,7 +99,7 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
             symbol="!"
           />
         </div>
-        <div class="kb-form-control">
+        <div class="form-row-control">
           <input
             id="kb-vector-distance-input"
             v-model="retrieval.maxVectorDistance"

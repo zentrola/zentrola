@@ -1,37 +1,25 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import { t } from '../../i18n'
-import type { KnowledgeCategory } from '../../knowledge'
 import { maxCategoryDepth, type CategoryNode } from '../../knowledgeRules'
 import Icon from '../Icon.vue'
+import { knowledgeTreeKey } from './knowledgeTreeContext'
 
-const props = defineProps<{
-  node: CategoryNode
-  branches: ReadonlyMap<string | null, CategoryNode[]>
-  expandedIds: ReadonlySet<string>
-  selectedId: string
-  busy: boolean
-  countOf: (category: KnowledgeCategory) => number
-}>()
-const emit = defineEmits<{
-  toggle: [id: string, open: boolean]
-  select: [id: string]
-  create: [parent: KnowledgeCategory]
-  edit: [category: KnowledgeCategory]
-  delete: [category: KnowledgeCategory]
-}>()
+const props = defineProps<{ node: CategoryNode }>()
+const tree = inject(knowledgeTreeKey)!
 const category = computed(() => props.node.category)
-const children = computed(() => props.branches.get(category.value.id) ?? [])
-const expanded = computed(() => props.expandedIds.has(category.value.id))
+const children = computed(() => tree.branches.value.get(category.value.id) ?? [])
+const expanded = computed(() => tree.expandedIds.value.has(category.value.id))
+const selected = computed(() => tree.selectedId.value === category.value.id)
 function addChild() {
-  emit('toggle', category.value.id, true)
-  emit('create', category.value)
+  tree.setExpanded(category.value.id, true)
+  tree.create(category.value)
 }
 </script>
 
 <template>
   <li>
-    <div class="kb-tree-row" :class="{ selected: selectedId === category.id }">
+    <div class="kb-tree-row" :class="{ selected }">
       <button
         v-if="children.length"
         type="button"
@@ -40,7 +28,7 @@ function addChild() {
         :aria-label="
           t(expanded ? 'knowledge.tree.collapse' : 'knowledge.tree.expand', { name: category.name })
         "
-        @click="emit('toggle', category.id, !expanded)"
+        @click="tree.setExpanded(category.id, !expanded)"
       >
         <Icon name="arrow" :size="13" />
       </button>
@@ -48,19 +36,19 @@ function addChild() {
       <button
         type="button"
         class="kb-tree-name"
-        :aria-pressed="selectedId === category.id"
+        :aria-current="selected ? 'true' : undefined"
         :title="category.name"
-        @click="emit('select', category.id)"
+        @click="tree.select(category.id)"
       >
         <span>{{ category.name }}</span>
-        <small>{{ countOf(category) }}</small>
+        <small>{{ tree.countOf(category) }}</small>
       </button>
       <span class="kb-tree-actions">
         <button
           v-if="node.depth < maxCategoryDepth"
           type="button"
           class="icon-button"
-          :disabled="busy"
+          :disabled="tree.busy.value"
           :aria-label="t('knowledge.category.createChildOf', { name: category.name })"
           :title="t('knowledge.category.createChild')"
           @click="addChild"
@@ -70,41 +58,27 @@ function addChild() {
         <button
           type="button"
           class="icon-button"
-          :disabled="busy"
+          :disabled="tree.busy.value"
           :aria-label="t('knowledge.category.editOf', { name: category.name })"
           :title="t('knowledge.category.edit')"
-          @click="emit('edit', category)"
+          @click="tree.edit(category)"
         >
           <Icon name="edit" :size="14" />
         </button>
         <button
           type="button"
           class="icon-button"
-          :disabled="busy"
+          :disabled="tree.busy.value"
           :aria-label="t('knowledge.category.deleteOf', { name: category.name })"
           :title="t('knowledge.category.delete')"
-          @click="emit('delete', category)"
+          @click="tree.remove(category)"
         >
           <Icon name="trash" :size="14" />
         </button>
       </span>
     </div>
     <ul v-if="children.length" v-show="expanded" class="kb-tree-branch" role="list">
-      <KnowledgeCategoryNode
-        v-for="child in children"
-        :key="child.category.id"
-        :node="child"
-        :branches="branches"
-        :expanded-ids="expandedIds"
-        :selected-id="selectedId"
-        :busy="busy"
-        :count-of="countOf"
-        @toggle="(id, open) => emit('toggle', id, open)"
-        @select="emit('select', $event)"
-        @create="emit('create', $event)"
-        @edit="emit('edit', $event)"
-        @delete="emit('delete', $event)"
-      />
+      <KnowledgeCategoryNode v-for="child in children" :key="child.category.id" :node="child" />
     </ul>
   </li>
 </template>

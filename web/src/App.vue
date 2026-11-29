@@ -196,6 +196,10 @@ const navGroups = [
 ]
 // 首次进入时所有分组折叠；选择分组后只展开当前分组。
 const expandedSection = ref<string | null>(null)
+// 高亮当前页面所在的分组，与展开状态无关：展开其他分组时仍能看出当前位置。
+const currentSection = computed(
+  () => navGroups.find((section) => section.items.includes(String(route.name)))?.key ?? null,
+)
 function sectionExpanded(key: string) {
   return expandedSection.value === key
 }
@@ -449,7 +453,7 @@ async function signOut() {
           <button
             type="button"
             class="nav-section nav-section-button"
-            :class="{ 'nav-section-selected': expandedSection === group.key }"
+            :class="{ 'nav-section-selected': currentSection === group.key }"
             :aria-expanded="sectionExpanded(group.key)"
             :aria-controls="`nav-children-${group.key}`"
             :aria-label="t(group.key)"

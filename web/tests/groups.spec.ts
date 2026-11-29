@@ -19,16 +19,12 @@ test.describe('用户分组', () => {
     await navigateTo(page, '用户分组')
     await page.getByRole('button', { name: '创建分组' }).click()
     const createDialog = modal(page)
-    const createFormRows = createDialog.locator('.group-form-row')
+    const createFormRows = createDialog.locator('.form-row')
     await expect(createFormRows).toHaveCount(3)
-    await expect(createFormRows.locator('.group-form-label')).toHaveText([
-      '名称',
-      '访问模型',
-      '备注',
-    ])
+    await expect(createFormRows.locator('.form-row-label')).toHaveText(['名称', '访问模型', '备注'])
     await expect(createFormRows.first()).toHaveCSS('grid-template-columns', /\S+ \S+/)
     await expect(createDialog.getByLabel('名称', { exact: true })).toHaveAttribute('required', '')
-    await expect(createFormRows.nth(1).locator('.group-form-label')).toHaveClass(/required-label/)
+    await expect(createFormRows.nth(1).locator('.form-row-label')).toHaveClass(/required-label/)
     await expect(createFormRows.nth(1).locator('.group-model-field')).toHaveAttribute(
       'aria-required',
       'true',

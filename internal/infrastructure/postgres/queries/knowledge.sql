@@ -56,10 +56,13 @@ SELECT m.id,m.status,m.model_type,m.display_name,m.embedding_dimensions,m.suppor
 FROM model m WHERE m.id=$1 AND NOT m.is_deleted;
 
 -- name: KnowledgeRerankModel :one
+-- 重排序只走 OpenAI 兼容端点，订阅凭证不支持重排序，因此只统计有已启用 API Key 凭证的服务商映射。
 SELECT m.id,m.status,m.model_type,
-       (SELECT count(*) FROM provider_model pm JOIN provider p ON p.id=pm.provider_id
+       (SELECT count(DISTINCT pm.id) FROM provider_model pm JOIN provider p ON p.id=pm.provider_id
         JOIN provider_endpoint pe ON pe.provider_id=p.id AND pe.protocol_type='OPENAI'
-        WHERE pm.model_id=m.id AND NOT pm.is_deleted AND NOT p.is_deleted AND p.status='ACTIVE')::bigint AS mapping_count
+        WHERE pm.model_id=m.id AND NOT pm.is_deleted AND NOT p.is_deleted AND p.status='ACTIVE'
+          AND EXISTS (SELECT 1 FROM provider_credential r WHERE r.provider_id=p.id AND NOT r.is_deleted
+                      AND r.is_enabled AND r.auth_type='API_KEY'))::bigint AS mapping_count
 FROM model m WHERE m.id=$1 AND NOT m.is_deleted;
 
 -- name: CreateKnowledgeBase :exec
