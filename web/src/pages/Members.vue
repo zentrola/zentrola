@@ -581,7 +581,7 @@ async function copyKey() {
 .key-form-row {
   display: grid;
   grid-template-columns: 150px minmax(0, 1fr);
-  gap: 18px;
+  gap: var(--form-label-gap);
   align-items: center;
 }
 .key-form-label {
@@ -663,8 +663,8 @@ async function copyKey() {
 }
 .member-form-row {
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: var(--form-label-width) minmax(0, 1fr);
+  gap: var(--form-label-gap);
   align-items: start;
 }
 .member-form-label {
@@ -698,7 +698,7 @@ async function copyKey() {
 .member-group-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 24px;
+  gap: 4px 20px;
   max-height: 176px;
   overflow: auto;
   padding: 0;
@@ -707,7 +707,7 @@ async function copyKey() {
   display: flex;
   flex-direction: row;
   align-items: center;
-  flex: 0 1 150px;
+  flex: 0 1 140px;
   gap: 8px;
   padding: 5px 0;
   margin: 0;
