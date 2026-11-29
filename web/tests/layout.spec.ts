@@ -34,7 +34,7 @@ test.describe('布局与综合流程', () => {
     await records.click()
     await expect(records).toHaveAttribute('aria-expanded', 'false')
     await governance.click()
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
     await expect(governance).toHaveAttribute('aria-expanded', 'true')
 
     await page.setViewportSize({ width: 900, height: 768 })
@@ -110,7 +110,7 @@ test.describe('布局与综合流程', () => {
   test('启停状态时保留列表直到当前页重新加载完成', async ({ page }) => {
     await fixture(page)
     await signIn(page)
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
 
     const modelRow = page.getByRole('row').filter({ hasText: 'DeepSeek V4 Flash' })
     const modelSwitch = modelRow.getByRole('switch', { name: 'DeepSeek V4 Flash的启用状态' })
@@ -221,7 +221,7 @@ test.describe('布局与综合流程', () => {
     await expect(modal(page).getByText('DeepSeek V4 Flash', { exact: true })).toHaveCount(2)
     await modal(page).getByRole('button', { name: '关闭', exact: true }).click()
 
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
     const modelSwitch = page.getByRole('switch', { name: 'DeepSeek V4 Flash的启用状态' })
     await expect(modelSwitch).toBeChecked()
     await modelSwitch.press('Space')
@@ -521,8 +521,8 @@ test.describe('布局与综合流程', () => {
     await signIn(page, 'home')
     await expect(page.getByRole('button', { name: '打开导航' })).toBeVisible()
     await page.getByRole('button', { name: '打开导航' }).click()
-    await navigateTo(page, '模型')
-    await expect(page.getByRole('heading', { name: '模型', exact: true })).toBeVisible()
+    await navigateTo(page, '模型管理')
+    await expect(page.getByRole('heading', { name: '模型管理', exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await mkdir('test-results/visual', { recursive: true })
     await page.screenshot({
@@ -570,10 +570,10 @@ test.describe('布局与综合流程', () => {
     expect(
       await memberTableScroll.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     ).toBe(true)
-    const modelLink = page.getByRole('link', { name: '模型', exact: true })
+    const modelLink = page.getByRole('link', { name: '模型管理', exact: true })
     await expect(modelLink).toBeVisible()
     await expect(modelLink.locator('span')).toBeVisible()
-    await expect(modelLink).toHaveAttribute('data-label', '模型')
+    await expect(modelLink).toHaveAttribute('data-label', '模型管理')
 
     await navigateTo(page, '用量分析')
     await expect(page.getByRole('heading', { name: '用量分析', exact: true })).toBeVisible()
@@ -614,7 +614,7 @@ test.describe('布局与综合流程', () => {
     const managementPages = [
       { name: '用户管理', path: 'members' },
       { name: '用户分组', path: 'groups' },
-      { name: '模型', path: 'models' },
+      { name: '模型管理', path: 'models' },
       { name: '服务商', path: 'providers' },
     ]
     const idColumnWidths: Array<{ name: string; width: number }> = []
@@ -724,7 +724,7 @@ test.describe('布局与综合流程', () => {
 
     const sidebar = page.locator('.sidebar')
     const workspace = page.locator('.workspace')
-    const modelLabel = page.getByRole('link', { name: '模型', exact: true }).locator('span')
+    const modelLabel = page.getByRole('link', { name: '模型管理', exact: true }).locator('span')
     const collapse = page.getByRole('button', { name: '收起导航' })
     await expect(collapse).toHaveAttribute('aria-expanded', 'true')
 

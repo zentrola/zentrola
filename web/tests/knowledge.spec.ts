@@ -171,7 +171,7 @@ test.describe('知识库', () => {
       },
     )
     await signIn(page, 'home')
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
     await expect(page.getByRole('row').filter({ hasText: '固定 3072 维' })).toContainText(
       '知识库不可用（上限 2000 维）',
     )

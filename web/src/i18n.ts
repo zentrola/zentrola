@@ -113,7 +113,7 @@ export const i18n = createI18n({
         members: '用户管理',
         applications: '应用管理',
         groups: '用户分组',
-        models: '模型',
+        models: '模型管理',
         providers: '服务商',
         resources: '服务商凭证',
         usage: '用量分析',

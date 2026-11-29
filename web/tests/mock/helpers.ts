@@ -88,7 +88,7 @@ const navigationGroups: Record<string, string> = {
   用户管理: '基础配置',
   应用管理: '基础配置',
   用户分组: '基础配置',
-  模型: '基础配置',
+  模型管理: '基础配置',
   服务商: '基础配置',
   Providers: 'Basic configuration',
   知识库: '知识库',

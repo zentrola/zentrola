@@ -16,7 +16,7 @@ test.describe('模型', () => {
       })
     }
     await signIn(page)
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
     const pagination = page.getByRole('navigation', { name: '列表分页' })
     await page.getByRole('searchbox', { name: '模型名称' }).fill('分页模型')
     await page.getByRole('button', { name: '搜索', exact: true }).click()
@@ -70,7 +70,7 @@ test.describe('模型', () => {
       await route.fallback()
     })
     await signIn(page)
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
     await page.getByRole('combobox', { name: '模型厂商' }).selectOption('81')
     await expect(page.getByRole('searchbox', { name: '模型名称' })).toHaveValue('')
     const pagination = page.getByRole('navigation', { name: '列表分页' })
@@ -95,7 +95,7 @@ test.describe('模型', () => {
     const state = await fixture(page)
     state.providers.push({ ...state.providers[0], id: '901', code: 'xai', name: 'xAI' })
     await signIn(page)
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
     await page.setViewportSize({ width: 900, height: 800 })
     const tableScroll = page.locator('.models-table').locator('..')
     await expect(tableScroll).toBeVisible()
@@ -119,7 +119,7 @@ test.describe('模型', () => {
   test('模型新增编辑、模态校验、冲突恢复和窄屏表单', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page)
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
     await expect.poll(() => state.providerQueries.at(-1)?.get('type')).toBe('OFFICIAL')
     await expect(page.getByRole('columnheader')).toHaveText([
       'ID',
@@ -278,7 +278,7 @@ test.describe('模型', () => {
     expect(state.providerMappings.get('81')![0].priority).toBe(25)
     state.resources.push({ providerId: '81' })
 
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
     const providerTrigger = page
       .getByRole('row')
       .filter({ hasText: 'DeepSeek V4 Flash' })
@@ -331,7 +331,7 @@ test.describe('模型', () => {
       },
     ])
     await signIn(page)
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
     const row = page.getByRole('row').filter({ hasText: 'DeepSeek V4 Flash' })
     const trigger = row.getByRole('button', { name: 'DeepSeek V4 Flash 的服务商优先级' })
     await expect(trigger).toHaveText('服务提供商')
@@ -359,7 +359,7 @@ test.describe('模型', () => {
       await route.fallback()
     })
     await signIn(page)
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
     await page
       .getByRole('row')
       .filter({ hasText: 'DeepSeek V4 Flash' })
@@ -384,7 +384,7 @@ test.describe('模型', () => {
   test('向量模型填写维度与输入上限，列表显示规格', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page)
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
     await page.getByRole('button', { name: '添加模型' }).click()
     const dialog = modal(page)
     await dialog.getByLabel('模型编码', { exact: true }).fill('text-embedding-v4')
