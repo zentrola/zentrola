@@ -69,18 +69,18 @@ The knowledge base needs the `vector` (pgvector 0.8 or later), `pg_bigm`, and `b
 
 ### Upgrading to the knowledge base release
 
-The knowledge base release includes database migrations `00066` through `00072` and requires the database extensions listed in the previous section. In addition to the general steps above:
+The knowledge base release includes database migrations `00066` through `00075` and requires the database extensions listed in the previous section. In addition to the general steps above:
 
 1. **Prepare the database extensions.** Switch the Compose database image or install pgvector and pg_bigm on the external database as described in the previous section. Without them, the new Backend stops before applying migrations and does not modify the database.
 2. **Allow time for migration.** `00069` creates an index on `usage_record` for per-knowledge-base queries with `CREATE INDEX CONCURRENTLY`. It does not lock the table, but takes longer when there are many usage records. If the migration is interrupted, run it again.
-3. **Replace Backend and Admin Web together.** The model management API removes the `outputModalities` field (breaking change); older clients or scripts that still send it get `400`. Models gain `modelType`, `embeddingDimensions`, `supportsCustomDimensions`, and `maxInputTokens`. Existing models become chat models automatically, so gateway behavior is unchanged.
+3. **Replace Backend and Admin Web together.** The model management API removes the `outputModalities` field (breaking change); older clients or scripts that still send it get `400`. Models gain `modelType`, `embeddingDimensions`, `supportsCustomDimensions`, and `maxInputTokens`. Existing models become chat models automatically, so gateway behavior is unchanged. Embedding model dimensions are now limited to 2,000: `00074` lowers existing models that support custom dimensions and were registered above 2,000 to 2,000, while models without custom-dimension support keep their value and can still be edited as long as the dimensions stay unchanged.
 4. **Check the original-file directory.** PDF originals are stored in `KNOWLEDGE_FILE_DIR=data/knowledge` by default. In Compose and container deployments this is already inside the `zentrola_data` volume, so nothing changes. Binary deployments resolve it against the Backend working directory; make sure it is writable and backed up. Multi-instance deployments must use a shared directory. See [Knowledge base file storage](#knowledge-base-file-storage).
 5. **Update the reverse proxy.** Behind Nginx, add the separate `location` for the knowledge base upload path from [`nginx-multi-instance.conf`](nginx-multi-instance.conf) to raise the body size limit and timeouts.
 6. **Update the backup scope.** From now on, the recovery set must include `KNOWLEDGE_FILE_DIR`, backed up at the same point in time as PostgreSQL.
 
 All other `KNOWLEDGE_*` settings have defaults and can be left unset; see `.env.example` to tune them. After upgrading, in addition to the checks above, confirm that the Admin Web shows the knowledge base menu, then create a knowledge base with an embedding model, upload a file, and run a search test. See [Knowledge base](knowledge-base.md).
 
-To roll back to an older version, restore from the pre-upgrade backup. To avoid data loss, the down migrations of these versions refuse to run once related data exists, for example embedding or rerank models, embedding or knowledge base usage records, knowledge bases, or knowledge base operation logs.
+To roll back to an older version, restore from the pre-upgrade backup. To avoid data loss, the down migrations of these versions refuse to run once related data exists, for example embedding or rerank models, embedding or knowledge base usage records, knowledge bases, or knowledge base operation logs. The down migration of `00074` cannot restore the original embedding dimensions it lowered.
 
 ## Backup and recovery
 

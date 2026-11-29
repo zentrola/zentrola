@@ -48,16 +48,16 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 
 ### Upgrade notes / 升级说明
 
-- Migrations `00066` to `00073` are applied at startup when `MIGRATIONS_AUTO_APPLY=true`; otherwise run `zentrola migrate` before starting the new version. `00069` builds an index on `usage_record` with `CREATE INDEX CONCURRENTLY` outside a transaction; it takes longer on large tables, and can be run again if interrupted.
-- 升级需执行迁移 `00066` 至 `00073`：`MIGRATIONS_AUTO_APPLY=true` 时 Backend 启动会自动执行，否则请在启动新版本前运行 `zentrola migrate`。`00069` 在事务外以 `CREATE INDEX CONCURRENTLY` 为 `usage_record` 建索引，数据量大时耗时较长，中断后重新执行迁移即可。
+- Migrations `00066` to `00075` are applied at startup when `MIGRATIONS_AUTO_APPLY=true`; otherwise run `zentrola migrate` before starting the new version. `00069` builds an index on `usage_record` with `CREATE INDEX CONCURRENTLY` outside a transaction; it takes longer on large tables, and can be run again if interrupted.
+- 升级需执行迁移 `00066` 至 `00075`：`MIGRATIONS_AUTO_APPLY=true` 时 Backend 启动会自动执行，否则请在启动新版本前运行 `zentrola migrate`。`00069` 在事务外以 `CREATE INDEX CONCURRENTLY` 为 `usage_record` 建索引，数据量大时耗时较长，中断后重新执行迁移即可。
 - Before upgrading, provide the required extensions: Compose deployments use `longjianghu/postgres:17.11-alpine3.24` (introduced in 1.3.3); external databases need pgvector and pg_bigm installed, and an account allowed to create extensions or a DBA running `CREATE EXTENSION vector; CREATE EXTENSION pg_bigm; CREATE EXTENSION btree_gin;`.
 - 升级前先准备扩展：Compose 部署使用 `longjianghu/postgres:17.11-alpine3.24`（1.3.3 起提供）；外部数据库需安装 pgvector 与 pg_bigm，并使用有权创建扩展的账号，或由 DBA 执行 `CREATE EXTENSION vector; CREATE EXTENSION pg_bigm; CREATE EXTENSION btree_gin;`。
 - Replace Backend and Admin Web together, and update scripts that still send `outputModalities`.
 - Backend 与 Admin Web 需同时替换，仍传入 `outputModalities` 的脚本需同步修改。
 - PDF originals default to `data/knowledge`, inside the `zentrola_data` volume for Compose and container deployments. Binary deployments must make sure the directory is writable; multi-instance deployments must share it across all Backend instances. Back up this directory at the same point in time as PostgreSQL.
 - PDF 原件默认保存在 `data/knowledge`，Compose 与容器部署中位于 `zentrola_data` 卷内；二进制部署需确认该目录可写，多实例部署必须让所有 Backend 实例共享该目录。备份时需与 PostgreSQL 使用同一时间点备份该目录。
-- Down migrations refuse to run once related data exists; to roll back, restore the pre-upgrade backup. See [Upgrading to the knowledge base release](docs/operations.md#upgrading-to-the-knowledge-base-release).
-- 已有相关数据时 Down Migration 会拒绝执行，回滚请使用升级前的备份恢复。见[升级到包含知识库的版本](docs/operations.zh-CN.md#升级到包含知识库的版本)。
+- Down migrations refuse to run once related data exists, and the down migration of `00074` cannot restore embedding dimensions it lowered to 2,000; to roll back, restore the pre-upgrade backup. See [Upgrading to the knowledge base release](docs/operations.md#upgrading-to-the-knowledge-base-release).
+- 已有相关数据时 Down Migration 会拒绝执行，`00074` 的 Down Migration 也无法还原被改为 2000 的向量维度，回滚请使用升级前的备份恢复。见[升级到包含知识库的版本](docs/operations.zh-CN.md#升级到包含知识库的版本)。
 
 ## [1.3.5] - 2026-11-25
 
