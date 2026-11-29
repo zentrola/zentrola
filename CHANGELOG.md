@@ -21,6 +21,25 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - Migration `00076` adds the table `principal_group_knowledge_base_permission` and the operation types `GROUP_KNOWLEDGE_BASE_GRANT` and `GROUP_KNOWLEDGE_BASE_REVOKE`. It only adds objects and is backward compatible.
 - 迁移 `00076` 新增表 `principal_group_knowledge_base_permission` 与操作类型 `GROUP_KNOWLEDGE_BASE_GRANT`、`GROUP_KNOWLEDGE_BASE_REVOKE`，只新增对象，向后兼容。
 
+## [1.4.1] - 2026-11-29
+
+### Security / 安全
+
+- Build with Go 1.26.11 to fix GO-2026-6859, a race on request headers when `http.MaxBytesReader` is used by the net/http HTTP/1 server.
+- 使用 Go 1.26.11 构建，修复 GO-2026-6859：net/http HTTP/1 服务端使用 `http.MaxBytesReader` 时请求头存在竞态。
+- Upgrade OpenTelemetry to 1.47.0 and `otelhttp` to 0.72.0 to fix GO-2026-6975 and GO-2026-6974: excessive memory use when parsing baggage, and a bypass of attribute length limits. Third-party license notices are updated accordingly.
+- 升级 OpenTelemetry 至 1.47.0、`otelhttp` 至 0.72.0，修复 GO-2026-6975 与 GO-2026-6974：解析 baggage 时内存占用放大，以及属性长度限制可被绕过；第三方许可证声明同步更新。
+
+### Documentation / 文档
+
+- Remove the description of the article Markdown preview, which the knowledge base editor no longer provides.
+- 删除知识库文档中关于文章 Markdown 预览的说明，编辑器已不再提供该功能。
+
+### Upgrade / 升级
+
+- No database migrations or configuration changes. Replace the Backend and Admin Web binaries or pull the new image.
+- 不含数据库迁移和配置变更，替换 Backend 与 Admin Web 程序或拉取新镜像即可。
+
 ## [1.4.0] - 2026-11-29
 
 ### Added / 新增
@@ -422,6 +441,7 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - 支持协议转换、流式响应、工具调用和服务商故障切换的 OpenAI/Anthropic 兼容网关。
 - 中英文管理界面、独立发布包和 Docker Compose 部署方式。
 
+[1.4.1]: https://github.com/zentrola/zentrola/releases/tag/v1.4.1
 [1.4.0]: https://github.com/zentrola/zentrola/releases/tag/v1.4.0
 [1.3.4]: https://github.com/zentrola/zentrola/releases/tag/v1.3.4
 [1.3.3]: https://github.com/zentrola/zentrola/releases/tag/v1.3.3
