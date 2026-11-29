@@ -132,6 +132,12 @@ func sameOptionalModel(a, b *int64) bool {
 	return a == nil && b == nil || a != nil && b != nil && *a == *b
 }
 
+func validRetrievalConfig(c RetrievalConfig) bool {
+	// 取反比较让 NaN 也被拒绝。
+	return (c.RerankModelID == nil || *c.RerankModelID > 0) &&
+		c.MaxVectorDistance > 0 && !(c.MaxVectorDistance > MaxVectorDistanceLimit)
+}
+
 func (s *Service) KnowledgeBases(ctx context.Context, actor admin.Identity, page Page, filter BaseFilter) (PageData[KnowledgeBase], error) {
 	filter.Keyword = strings.TrimSpace(filter.Keyword)
 	if page.After < 0 || page.Limit < 1 || !validStatusFilter(filter.Status) ||
@@ -165,7 +171,7 @@ func (s *Service) KnowledgeBase(ctx context.Context, actor admin.Identity, id in
 
 func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity, input KnowledgeBaseInput, meta appsec.RequestMeta) (KnowledgeBase, error) {
 	if !validText(input.Name, 128) || !validDescription(input.Description) || !validVectorConfig(input.VectorConfig) ||
-		(input.RerankModelID != nil && *input.RerankModelID <= 0) {
+		!validRetrievalConfig(input.RetrievalConfig) {
 		return KnowledgeBase{}, appsec.ErrInvalidArgument
 	}
 	id, err := s.nextID(ctx)
@@ -175,7 +181,7 @@ func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity,
 	record := KnowledgeBaseRecord{
 		ID: id, Status: StatusReady, Name: input.Name, Description: input.Description,
 		EmbeddingModelID: input.EmbeddingModelID, EmbeddingDimensions: input.EmbeddingDimensions, EmbeddingVersion: 1,
-		RerankModelID:     input.RerankModelID,
+		RerankModelID: input.RerankModelID, MaxVectorDistance: input.MaxVectorDistance,
 		ChunkTargetTokens: input.ChunkTargetTokens, ChunkMaxTokens: input.ChunkMaxTokens,
 		ChunkOverlapTokens: input.ChunkOverlapTokens, ChunkConfigVersion: 1,
 	}
@@ -212,22 +218,24 @@ func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity,
 	return created, nil
 }
 
-// UpdateKnowledgeBaseRerank 修改检索模型，不修改向量代次或重新处理文档。
-func (s *Service) UpdateKnowledgeBaseRerank(ctx context.Context, actor admin.Identity, id int64, modelID *int64, meta appsec.RequestMeta) (KnowledgeBase, error) {
-	if id <= 0 || (modelID != nil && *modelID <= 0) {
+// UpdateKnowledgeBaseRetrieval 修改重排序模型与向量相关度阈值，立即影响检索，不修改向量代次或重新处理文档。
+func (s *Service) UpdateKnowledgeBaseRetrieval(ctx context.Context, actor admin.Identity, id int64, config RetrievalConfig, meta appsec.RequestMeta) (KnowledgeBase, error) {
+	if id <= 0 || !validRetrievalConfig(config) {
 		return KnowledgeBase{}, appsec.ErrInvalidArgument
 	}
+	modelID := config.RerankModelID
 	var result KnowledgeBase
 	err := s.store.Write(ctx, actor, func(w Writer) error {
 		current, err := w.LockKnowledgeBase(ctx, id)
 		if err != nil {
 			return err
 		}
-		if sameOptionalModel(current.RerankModelID, modelID) {
+		modelChanged := !sameOptionalModel(current.RerankModelID, modelID)
+		if !modelChanged && current.MaxVectorDistance == config.MaxVectorDistance {
 			result, err = w.KnowledgeBase(ctx, id)
 			return err
 		}
-		if modelID != nil {
+		if modelChanged && modelID != nil {
 			model, err := w.RerankModel(ctx, *modelID)
 			if err != nil {
 				return err
@@ -236,14 +244,15 @@ func (s *Service) UpdateKnowledgeBaseRerank(ctx context.Context, actor admin.Ide
 				return err
 			}
 		}
-		if err := w.UpdateKnowledgeBaseRerank(ctx, id, modelID, s.businessTime()); err != nil {
+		if err := w.UpdateKnowledgeBaseRetrieval(ctx, id, config, s.businessTime()); err != nil {
 			return err
 		}
 		if result, err = w.KnowledgeBase(ctx, id); err != nil {
 			return err
 		}
 		return w.Audit(ctx, Audit{Event: operation.KnowledgeBaseUpdate, Target: TargetKnowledgeBase, ID: id, Name: current.Name,
-			Before: map[string]any{"rerankModelId": current.RerankModelID}, After: map[string]any{"rerankModelId": modelID}}, meta)
+			Before: map[string]any{"rerankModelId": current.RerankModelID, "maxVectorDistance": current.MaxVectorDistance},
+			After:  map[string]any{"rerankModelId": modelID, "maxVectorDistance": config.MaxVectorDistance}}, meta)
 	})
 	return result, err
 }

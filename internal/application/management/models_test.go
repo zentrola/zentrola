@@ -45,13 +45,13 @@ func TestModelProviderPrioritiesValidateSnapshotAndAudit(t *testing.T) {
 
 func TestModelInputValidation(t *testing.T) {
 	valid := ModelInput{Code: "official-model-v1", Name: "官方模型", Type: "CHAT", InputModalities: []string{"TEXT", "IMAGE"}}
-	if !validModelInput(valid) {
+	if !valid.Valid() {
 		t.Fatal("valid model rejected")
 	}
 	for _, values := range [][]string{nil, {}, {"TEXT", "TEXT"}, {"text"}, {"UNKNOWN"}, {"TEXT", ""}} {
 		model := valid
 		model.InputModalities = values
-		if validModelInput(model) {
+		if model.Valid() {
 			t.Errorf("invalid modalities accepted: %v", values)
 		}
 	}
@@ -76,7 +76,7 @@ func TestModelInputValidation(t *testing.T) {
 	} {
 		model := valid
 		mutate(&model)
-		if validModelInput(model) {
+		if model.Valid() {
 			t.Errorf("invalid model accepted: %+v", model)
 		}
 	}

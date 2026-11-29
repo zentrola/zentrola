@@ -33,6 +33,9 @@ export default {
     rerankNone: 'Do not use',
     rerankHint:
       'Optional. Reranks retrieved text and can use a different provider from embeddings. Changing it does not reprocess documents.',
+    maxVectorDistance: 'Vector relevance threshold',
+    maxVectorDistanceHint:
+      'The maximum cosine distance allowed for vector candidates, from 0.01 to 2 (default {value}). Lower values are stricter, so unrelated questions are more likely to return no results; keyword matches are not affected. Distance ranges differ between embedding models, so tune it with search tests. Changing it does not reprocess documents.',
     noModels:
       'No embedding model is available for knowledge bases. Check its dimensions, custom dimension support, and provider mapping.',
     dimensions: 'Dimensions',
@@ -43,7 +46,7 @@ export default {
     chunkMax: 'Maximum',
     chunkOverlap: 'Overlap',
     chunkHint:
-      'Switching models sets target and maximum from the input limit; existing settings stay as they are. Only overlap can be adjusted and must stay below the target.',
+      'New knowledge bases set target and maximum from the model input limit. When editing, existing values are kept unless they exceed the new model limit. Only overlap can be adjusted and must stay below the target.',
     chunkRecommend: 'Use model recommendations',
     create: 'New knowledge base',
     edit: 'Edit knowledge base',
@@ -96,6 +99,8 @@ export default {
     name: 'Enter a name of at most 128 bytes',
     description: 'The description can be at most 2000 bytes',
     rerankModel: 'Choose an available rerank model',
+    maxVectorDistance:
+      'The vector relevance threshold must be between 0.01 and 2 with at most two decimals',
     categoryName: 'Enter a category name of at most 128 bytes',
     sortOrder: 'The sort order must be an integer',
     title: 'Enter a title of at most 512 bytes',

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -24,13 +25,15 @@ type fakeStore struct {
 	bases        map[int64]*KnowledgeBaseRecord
 	models       map[int64]EmbeddingModel
 	rerankModels map[int64]RerankModel
-	estimate     ReindexEstimate
-	audits       []Audit
-	writes       int
-	reads        int
-	reconfigs    []KnowledgeBaseRecord
-	deleted      []int64
-	deleteKeys   []string
+	// retrievalUpdates 统计检索设置的写入次数。
+	retrievalUpdates int
+	estimate         ReindexEstimate
+	audits           []Audit
+	writes           int
+	reads            int
+	reconfigs        []KnowledgeBaseRecord
+	deleted          []int64
+	deleteKeys       []string
 	// 分类与文章（content_test.go）。
 	categories    map[int64]*CategoryRecord
 	articles      map[int64]*ArticleRecord
@@ -90,7 +93,7 @@ func (f *fakeStore) Write(_ context.Context, _ admin.Identity, fn func(Writer) e
 func (f *fakeStore) view(r KnowledgeBaseRecord) KnowledgeBase {
 	return KnowledgeBase{
 		ID: r.ID, Status: r.Status, Name: r.Name, Description: r.Description, EmbeddingModelID: r.EmbeddingModelID,
-		RerankModelID:       r.RerankModelID,
+		RerankModelID: r.RerankModelID, MaxVectorDistance: r.MaxVectorDistance,
 		EmbeddingDimensions: r.EmbeddingDimensions, EmbeddingVersion: r.EmbeddingVersion, ChunkTargetTokens: r.ChunkTargetTokens,
 		ChunkMaxTokens: r.ChunkMaxTokens, ChunkOverlapTokens: r.ChunkOverlapTokens, ChunkConfigVersion: r.ChunkConfigVersion,
 	}
@@ -141,8 +144,9 @@ func (f *fakeStore) CreateKnowledgeBase(_ context.Context, r KnowledgeBaseRecord
 	f.bases[r.ID] = &r
 	return nil
 }
-func (f *fakeStore) UpdateKnowledgeBaseRerank(_ context.Context, id int64, modelID *int64, _ time.Time) error {
-	f.bases[id].RerankModelID = modelID
+func (f *fakeStore) UpdateKnowledgeBaseRetrieval(_ context.Context, id int64, c RetrievalConfig, _ time.Time) error {
+	f.bases[id].RerankModelID, f.bases[id].MaxVectorDistance = c.RerankModelID, c.MaxVectorDistance
+	f.retrievalUpdates++
 	return nil
 }
 func (f *fakeStore) UpdateKnowledgeBaseInfo(_ context.Context, id int64, name, description string, _ time.Time) error {
@@ -205,9 +209,10 @@ func (f *fakeFiles) Delete(_ context.Context, key string) error {
 var actor = admin.Identity{ID: 1}
 
 func validInput() KnowledgeBaseInput {
-	return KnowledgeBaseInput{Name: "制度库", VectorConfig: VectorConfig{
-		EmbeddingModelID: 7, EmbeddingDimensions: 1024, ChunkTargetTokens: 400, ChunkMaxTokens: 800, ChunkOverlapTokens: 50,
-	}}
+	return KnowledgeBaseInput{Name: "制度库", RetrievalConfig: RetrievalConfig{MaxVectorDistance: DefaultMaxVectorDistance},
+		VectorConfig: VectorConfig{
+			EmbeddingModelID: 7, EmbeddingDimensions: 1024, ChunkTargetTokens: 400, ChunkMaxTokens: 800, ChunkOverlapTokens: 50,
+		}}
 }
 
 func TestKnowledgeBaseRerankConfigDoesNotReindex(t *testing.T) {
@@ -220,17 +225,31 @@ func TestKnowledgeBaseRerankConfigDoesNotReindex(t *testing.T) {
 		t.Fatalf("created base = %+v, %v", base, err)
 	}
 	store.bases[base.ID].Status = StatusDisabled
-	updated, err := service.UpdateKnowledgeBaseRerank(context.Background(), actor, base.ID, nil, appsec.RequestMeta{})
-	if err != nil || updated.RerankModelID != nil || updated.EmbeddingVersion != 1 || len(store.reconfigs) != 0 {
+	retrieval := func(modelID *int64, distance float64) (KnowledgeBase, error) {
+		return service.UpdateKnowledgeBaseRetrieval(context.Background(), actor, base.ID,
+			RetrievalConfig{RerankModelID: modelID, MaxVectorDistance: distance}, appsec.RequestMeta{})
+	}
+	updated, err := retrieval(nil, 0.65)
+	if err != nil || updated.RerankModelID != nil || updated.MaxVectorDistance != 0.65 || updated.EmbeddingVersion != 1 || len(store.reconfigs) != 0 {
 		t.Fatalf("updated base = %+v, %v; reconfigs=%d", updated, err, len(store.reconfigs))
 	}
-	if _, err := service.UpdateKnowledgeBaseRerank(context.Background(), actor, base.ID, ptr(7), appsec.RequestMeta{}); !errors.Is(err, appsec.ErrNotFound) {
+	// 配置没有变化时不写入。
+	writes := store.retrievalUpdates
+	if _, err := retrieval(nil, 0.65); err != nil || store.retrievalUpdates != writes {
+		t.Fatalf("unchanged retrieval wrote again: %v, updates=%d", err, store.retrievalUpdates)
+	}
+	for _, distance := range []float64{0, -0.1, 2.01, math.NaN()} {
+		if _, err := retrieval(nil, distance); !errors.Is(err, appsec.ErrInvalidArgument) {
+			t.Fatalf("distance %v error = %v", distance, err)
+		}
+	}
+	if _, err := retrieval(ptr(7), 0.65); !errors.Is(err, appsec.ErrNotFound) {
 		t.Fatalf("wrong model error = %v", err)
 	}
 	wrong := store.rerankModels[10]
 	wrong.Type = "CHAT"
 	store.rerankModels[10] = wrong
-	if _, err := service.UpdateKnowledgeBaseRerank(context.Background(), actor, base.ID, ptr(10), appsec.RequestMeta{}); !errors.Is(err, ErrRerankModelUnavailable) {
+	if _, err := retrieval(ptr(10), 0.65); !errors.Is(err, ErrRerankModelUnavailable) {
 		t.Fatalf("wrong type error = %v", err)
 	}
 }

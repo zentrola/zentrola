@@ -1,7 +1,7 @@
 -- name: KnowledgeBases :many
 SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code AS embedding_model_code,
        m.display_name AS embedding_model_name,kb.rerank_model_id,
-       rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,
+       rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,kb.max_vector_distance,
        kb.embedding_dimensions,kb.embedding_version,
        kb.chunk_target_tokens,kb.chunk_max_tokens,kb.chunk_overlap_tokens,kb.chunk_config_version,
        kb.reindex_started_at,kb.created_at,kb.updated_at,
@@ -30,7 +30,7 @@ WHERE NOT is_deleted AND (sqlc.arg(status)::text = '' OR status = sqlc.arg(statu
 -- name: KnowledgeBase :one
 SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code AS embedding_model_code,
        m.display_name AS embedding_model_name,kb.rerank_model_id,
-       rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,
+       rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,kb.max_vector_distance,
        kb.embedding_dimensions,kb.embedding_version,
        kb.chunk_target_tokens,kb.chunk_max_tokens,kb.chunk_overlap_tokens,kb.chunk_config_version,
        kb.reindex_started_at,kb.created_at,kb.updated_at,
@@ -63,12 +63,13 @@ SELECT m.id,m.status,m.model_type,
 FROM model m WHERE m.id=$1 AND NOT m.is_deleted;
 
 -- name: CreateKnowledgeBase :exec
-INSERT INTO knowledge_base(id,status,name,description,embedding_model_id,rerank_model_id,embedding_dimensions,
-    chunk_target_tokens,chunk_max_tokens,chunk_overlap_tokens,created_by,updated_by,created_at,updated_at)
-VALUES($1,'READY',$2,$3,$4,sqlc.narg(rerank_model_id),$5,$6,$7,$8,$9,$9,$10,$10);
+INSERT INTO knowledge_base(id,status,name,description,embedding_model_id,rerank_model_id,max_vector_distance,
+    embedding_dimensions,chunk_target_tokens,chunk_max_tokens,chunk_overlap_tokens,created_by,updated_by,created_at,updated_at)
+VALUES($1,'READY',$2,$3,$4,sqlc.narg(rerank_model_id),sqlc.arg(max_vector_distance),$5,$6,$7,$8,$9,$9,$10,$10);
 
--- name: UpdateKnowledgeBaseRerank :exec
-UPDATE knowledge_base SET rerank_model_id=sqlc.narg(rerank_model_id),updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
+-- name: UpdateKnowledgeBaseRetrieval :exec
+UPDATE knowledge_base SET rerank_model_id=sqlc.narg(rerank_model_id),max_vector_distance=sqlc.arg(max_vector_distance),
+    updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
 WHERE id=sqlc.arg(id) AND NOT is_deleted;
 
 -- name: UpdateKnowledgeBaseInfo :exec

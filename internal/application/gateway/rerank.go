@@ -16,6 +16,9 @@ import (
 
 const maxRerankResponseBytes = 1 << 20
 
+// MaxRerankDocuments 是单次内部重排序的最大文档数，由调用方（知识库检索）控制候选数。
+const MaxRerankDocuments = 50
+
 type RerankRequest struct {
 	ModelID         int64
 	KnowledgeBaseID int64
@@ -43,7 +46,7 @@ type RerankStore interface {
 // 校验响应索引完整且评分有限，防止上游异常结果改变候选集。
 func (s *Service) Rerank(ctx context.Context, request RerankRequest) ([]RerankItem, error) {
 	if request.ModelID <= 0 || request.KnowledgeBaseID <= 0 || strings.TrimSpace(request.Query) == "" ||
-		len(request.Documents) == 0 || len(request.Documents) > 50 || len(request.RequestID) > 64 {
+		len(request.Documents) == 0 || len(request.Documents) > MaxRerankDocuments || len(request.RequestID) > 64 {
 		return nil, ErrInvalid
 	}
 	for _, document := range request.Documents {

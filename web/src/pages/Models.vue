@@ -60,7 +60,7 @@ function openEdit(model: Model | null = null) {
   editing.value = true
 }
 function save() {
-  const invalid = modelFormError(form)
+  const invalid = modelFormError(form, editTarget.value)
   if (invalid) {
     showErrorToast(invalid)
     return

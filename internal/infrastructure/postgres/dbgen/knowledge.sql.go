@@ -131,9 +131,9 @@ func (q *Queries) CreateKnowledgeArticle(ctx context.Context, arg CreateKnowledg
 }
 
 const createKnowledgeBase = `-- name: CreateKnowledgeBase :exec
-INSERT INTO knowledge_base(id,status,name,description,embedding_model_id,rerank_model_id,embedding_dimensions,
-    chunk_target_tokens,chunk_max_tokens,chunk_overlap_tokens,created_by,updated_by,created_at,updated_at)
-VALUES($1,'READY',$2,$3,$4,$11,$5,$6,$7,$8,$9,$9,$10,$10)
+INSERT INTO knowledge_base(id,status,name,description,embedding_model_id,rerank_model_id,max_vector_distance,
+    embedding_dimensions,chunk_target_tokens,chunk_max_tokens,chunk_overlap_tokens,created_by,updated_by,created_at,updated_at)
+VALUES($1,'READY',$2,$3,$4,$11,$12,$5,$6,$7,$8,$9,$9,$10,$10)
 `
 
 type CreateKnowledgeBaseParams struct {
@@ -148,6 +148,7 @@ type CreateKnowledgeBaseParams struct {
 	CreatedBy           string
 	CreatedAt           pgtype.Timestamptz
 	RerankModelID       *int64
+	MaxVectorDistance   float64
 }
 
 func (q *Queries) CreateKnowledgeBase(ctx context.Context, arg CreateKnowledgeBaseParams) error {
@@ -163,6 +164,7 @@ func (q *Queries) CreateKnowledgeBase(ctx context.Context, arg CreateKnowledgeBa
 		arg.CreatedBy,
 		arg.CreatedAt,
 		arg.RerankModelID,
+		arg.MaxVectorDistance,
 	)
 	return err
 }
@@ -524,7 +526,7 @@ func (q *Queries) KnowledgeArticles(ctx context.Context, arg KnowledgeArticlesPa
 const knowledgeBase = `-- name: KnowledgeBase :one
 SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code AS embedding_model_code,
        m.display_name AS embedding_model_name,kb.rerank_model_id,
-       rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,
+       rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,kb.max_vector_distance,
        kb.embedding_dimensions,kb.embedding_version,
        kb.chunk_target_tokens,kb.chunk_max_tokens,kb.chunk_overlap_tokens,kb.chunk_config_version,
        kb.reindex_started_at,kb.created_at,kb.updated_at,
@@ -552,6 +554,7 @@ type KnowledgeBaseRow struct {
 	RerankModelID       *int64
 	RerankModelCode     *string
 	RerankModelName     *string
+	MaxVectorDistance   float64
 	EmbeddingDimensions int32
 	EmbeddingVersion    int32
 	ChunkTargetTokens   int32
@@ -582,6 +585,7 @@ func (q *Queries) KnowledgeBase(ctx context.Context, id int64) (KnowledgeBaseRow
 		&i.RerankModelID,
 		&i.RerankModelCode,
 		&i.RerankModelName,
+		&i.MaxVectorDistance,
 		&i.EmbeddingDimensions,
 		&i.EmbeddingVersion,
 		&i.ChunkTargetTokens,
@@ -614,7 +618,7 @@ func (q *Queries) KnowledgeBaseExists(ctx context.Context, id int64) (bool, erro
 const knowledgeBases = `-- name: KnowledgeBases :many
 SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code AS embedding_model_code,
        m.display_name AS embedding_model_name,kb.rerank_model_id,
-       rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,
+       rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,kb.max_vector_distance,
        kb.embedding_dimensions,kb.embedding_version,
        kb.chunk_target_tokens,kb.chunk_max_tokens,kb.chunk_overlap_tokens,kb.chunk_config_version,
        kb.reindex_started_at,kb.created_at,kb.updated_at,
@@ -654,6 +658,7 @@ type KnowledgeBasesRow struct {
 	RerankModelID       *int64
 	RerankModelCode     *string
 	RerankModelName     *string
+	MaxVectorDistance   float64
 	EmbeddingDimensions int32
 	EmbeddingVersion    int32
 	ChunkTargetTokens   int32
@@ -695,6 +700,7 @@ func (q *Queries) KnowledgeBases(ctx context.Context, arg KnowledgeBasesParams) 
 			&i.RerankModelID,
 			&i.RerankModelCode,
 			&i.RerankModelName,
+			&i.MaxVectorDistance,
 			&i.EmbeddingDimensions,
 			&i.EmbeddingVersion,
 			&i.ChunkTargetTokens,
@@ -1392,7 +1398,7 @@ func (q *Queries) LockKnowledgeArticle(ctx context.Context, id int64) (LockKnowl
 }
 
 const lockKnowledgeBase = `-- name: LockKnowledgeBase :one
-SELECT id, is_deleted, status, name, description, embedding_model_id, embedding_dimensions, embedding_version, chunk_target_tokens, chunk_max_tokens, chunk_overlap_tokens, chunk_config_version, reindex_started_at, created_by, updated_by, created_at, updated_at, rerank_model_id FROM knowledge_base WHERE id=$1 AND NOT is_deleted FOR UPDATE
+SELECT id, is_deleted, status, name, description, embedding_model_id, embedding_dimensions, embedding_version, chunk_target_tokens, chunk_max_tokens, chunk_overlap_tokens, chunk_config_version, reindex_started_at, created_by, updated_by, created_at, updated_at, rerank_model_id, max_vector_distance FROM knowledge_base WHERE id=$1 AND NOT is_deleted FOR UPDATE
 `
 
 // 修改配置、状态或删除前锁定知识库记录，避免与 worker 的完成判定交错。
@@ -1418,6 +1424,7 @@ func (q *Queries) LockKnowledgeBase(ctx context.Context, id int64) (KnowledgeBas
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RerankModelID,
+		&i.MaxVectorDistance,
 	)
 	return i, err
 }
@@ -1805,21 +1812,24 @@ func (q *Queries) UpdateKnowledgeBaseInfo(ctx context.Context, arg UpdateKnowled
 	return err
 }
 
-const updateKnowledgeBaseRerank = `-- name: UpdateKnowledgeBaseRerank :exec
-UPDATE knowledge_base SET rerank_model_id=$1,updated_by=$2,updated_at=$3
-WHERE id=$4 AND NOT is_deleted
+const updateKnowledgeBaseRetrieval = `-- name: UpdateKnowledgeBaseRetrieval :exec
+UPDATE knowledge_base SET rerank_model_id=$1,max_vector_distance=$2,
+    updated_by=$3,updated_at=$4
+WHERE id=$5 AND NOT is_deleted
 `
 
-type UpdateKnowledgeBaseRerankParams struct {
-	RerankModelID *int64
-	UpdatedBy     string
-	UpdatedAt     pgtype.Timestamptz
-	ID            int64
+type UpdateKnowledgeBaseRetrievalParams struct {
+	RerankModelID     *int64
+	MaxVectorDistance float64
+	UpdatedBy         string
+	UpdatedAt         pgtype.Timestamptz
+	ID                int64
 }
 
-func (q *Queries) UpdateKnowledgeBaseRerank(ctx context.Context, arg UpdateKnowledgeBaseRerankParams) error {
-	_, err := q.db.Exec(ctx, updateKnowledgeBaseRerank,
+func (q *Queries) UpdateKnowledgeBaseRetrieval(ctx context.Context, arg UpdateKnowledgeBaseRetrievalParams) error {
+	_, err := q.db.Exec(ctx, updateKnowledgeBaseRetrieval,
 		arg.RerankModelID,
+		arg.MaxVectorDistance,
 		arg.UpdatedBy,
 		arg.UpdatedAt,
 		arg.ID,

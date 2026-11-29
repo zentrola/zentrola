@@ -4,6 +4,7 @@ import { t } from '../../i18n'
 import type { KnowledgeBase } from '../../knowledge'
 import {
   defaultKnowledgeDimensions,
+  chunksFitModel,
   maxVectorDimensions,
   recommendedChunkConfig,
   type BaseConfigForm,
@@ -41,9 +42,19 @@ function useRecommendedChunks() {
   props.form.chunkMaxTokens = String(max)
   props.form.chunkOverlapTokens = String(overlap)
 }
+// 编辑时换回原模型恢复原配置；换成其他模型时保留仍在新模型输入上限内的切块参数，避免无谓地重新切块。
 function chooseModel() {
   const model = selectedModel.value
+  const current = props.current
+  if (current && model?.id === current.embeddingModelId) {
+    props.form.embeddingDimensions = String(current.embeddingDimensions)
+    props.form.chunkTargetTokens = String(current.chunkTargetTokens)
+    props.form.chunkMaxTokens = String(current.chunkMaxTokens)
+    props.form.chunkOverlapTokens = String(current.chunkOverlapTokens)
+    return
+  }
   props.form.embeddingDimensions = model ? defaultKnowledgeDimensions(model) : ''
+  if (current && model && chunksFitModel(props.form, model)) return
   useRecommendedChunks()
 }
 </script>

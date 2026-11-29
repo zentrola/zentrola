@@ -12,6 +12,10 @@ const (
 // 向量维度上限与知识库的 pgvector HNSW 索引上限一致。
 const MaxEmbeddingDimensions = 2000
 
+// LegacyMaxEmbeddingDimensions 是早期允许登记的维度上限，数据库约束仍按它校验。超过 MaxEmbeddingDimensions
+// 且不支持自定义维度的存量模型无法收敛到新上限，只允许在维度不变时保存其他字段。
+const LegacyMaxEmbeddingDimensions = 4000
+
 func ValidModelType(value string) bool {
 	switch value {
 	case ModelTypeChat, ModelTypeEmbedding, ModelTypeRerank:
@@ -30,7 +34,23 @@ type ModelSpec struct {
 }
 
 // Valid 校验跨字段不变量：向量规格只属于向量模型，向量模型必须完整声明。
-func (s ModelSpec) Valid() bool {
+func (s ModelSpec) Valid() bool { return s.valid(MaxEmbeddingDimensions) }
+
+// KeepsLegacyDimensions 判断规格是否只因沿用超过上限的存量维度而无效：前后都是不支持自定义维度的向量模型、
+// 维度不变且不超过 LegacyMaxEmbeddingDimensions。
+func (s ModelSpec) KeepsLegacyDimensions(previous ModelSpec) bool {
+	return s.LegacyDimensionsCandidate() && previous.Type == ModelTypeEmbedding && !previous.SupportsCustomDimensions &&
+		previous.EmbeddingDimensions != nil && *previous.EmbeddingDimensions == *s.EmbeddingDimensions
+}
+
+// LegacyDimensionsCandidate 判断规格在放宽到 LegacyMaxEmbeddingDimensions 后是否有效，且维度确实超过新上限；
+// 是否真的沿用存量值要读取原模型后用 KeepsLegacyDimensions 确认。
+func (s ModelSpec) LegacyDimensionsCandidate() bool {
+	return s.Type == ModelTypeEmbedding && !s.SupportsCustomDimensions && s.EmbeddingDimensions != nil &&
+		*s.EmbeddingDimensions > MaxEmbeddingDimensions && s.valid(LegacyMaxEmbeddingDimensions)
+}
+
+func (s ModelSpec) valid(maxDimensions int32) bool {
 	if !ValidModelType(s.Type) {
 		return false
 	}
@@ -41,7 +61,7 @@ func (s ModelSpec) Valid() bool {
 		return s.EmbeddingDimensions == nil && !s.SupportsCustomDimensions
 	}
 	return s.EmbeddingDimensions != nil &&
-		*s.EmbeddingDimensions >= 1 && *s.EmbeddingDimensions <= MaxEmbeddingDimensions &&
+		*s.EmbeddingDimensions >= 1 && *s.EmbeddingDimensions <= maxDimensions &&
 		s.MaxInputTokens != nil
 }
 

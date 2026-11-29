@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { maxEmbeddingDimensions, modalities, modelTypes, type ModelForm } from '../../modelForm'
+import {
+  dimensionsInputMax,
+  maxEmbeddingDimensions,
+  modalities,
+  modelTypes,
+  type ModelForm,
+} from '../../modelForm'
 import type { Model, Provider } from '../../types'
 import FieldHelp from '../FieldHelp.vue'
 import Modal from '../Modal.vue'
@@ -117,7 +123,7 @@ const emit = defineEmits<{ close: []; submit: [] }>()
               type="number"
               inputmode="numeric"
               min="1"
-              :max="maxEmbeddingDimensions"
+              :max="dimensionsInputMax(editTarget)"
               step="1"
               :value="form.embeddingDimensions"
               :placeholder="`1-${maxEmbeddingDimensions}`"

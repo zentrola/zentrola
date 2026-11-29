@@ -17,6 +17,7 @@ export interface KnowledgeBase {
   rerankModelId: string | null
   rerankModelCode: string | null
   rerankModelName: string | null
+  maxVectorDistance: number
   embeddingDimensions: number
   embeddingVersion: number
   chunkTargetTokens: number
@@ -39,6 +40,12 @@ export interface VectorConfig {
   chunkTargetTokens: number
   chunkMaxTokens: number
   chunkOverlapTokens: number
+}
+
+// 只影响检索、不触发重新处理的设置。
+export interface RetrievalConfig {
+  rerankModelId: string | null
+  maxVectorDistance: number
 }
 
 export interface ReindexEstimate {
@@ -196,13 +203,12 @@ const searchTimeoutMs = 60 * 1000
 export const knowledgeApi = {
   allBases: (signal?: AbortSignal) => all<KnowledgeBase>('/knowledge-bases', { signal }),
   getBase: (id: string) => api<KnowledgeBase>(base(id)),
-  createBase: (
-    body: { name: string; description: string; rerankModelId: string | null } & VectorConfig,
-  ) => api<KnowledgeBase>('/knowledge-bases', 'POST', body),
+  createBase: (body: { name: string; description: string } & RetrievalConfig & VectorConfig) =>
+    api<KnowledgeBase>('/knowledge-bases', 'POST', body),
   updateBase: (id: string, body: { name: string; description: string }) =>
     api<KnowledgeBase>(base(id), 'PATCH', body),
-  updateRerank: (id: string, rerankModelId: string | null) =>
-    api<KnowledgeBase>(`${base(id)}/rerank`, 'POST', { rerankModelId }),
+  updateRetrieval: (id: string, body: RetrievalConfig) =>
+    api<KnowledgeBase>(`${base(id)}/retrieval`, 'POST', body),
   estimate: (id: string, body: VectorConfig) =>
     api<ReindexEstimate>(`${base(id)}/reindex-estimate`, 'POST', body),
   reconfigure: (id: string, config: VectorConfig, info?: { name: string; description: string }) =>

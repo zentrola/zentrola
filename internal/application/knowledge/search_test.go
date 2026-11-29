@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 )
@@ -29,13 +30,15 @@ type fakeSearchStore struct {
 }
 
 type fakeReranker struct {
-	items []RerankResult
-	err   error
-	calls int
+	items     []RerankResult
+	err       error
+	calls     int
+	documents []string
 }
 
 func (f *fakeReranker) Rerank(_ context.Context, _ int64, _ int64, _ string, documents []string) ([]RerankResult, error) {
 	f.calls++
+	f.documents = documents
 	if len(documents) != 2 {
 		return nil, errors.New("unexpected candidate count")
 	}
@@ -125,6 +128,50 @@ func TestSearchExcludesUnrelatedVectorCandidates(t *testing.T) {
 	if err != nil || len(result.Results) != 2 || result.Results[1].ChunkID != 12 || result.Results[1].KeywordRank == nil ||
 		result.RerankErrorCode != "RERANK_UNAVAILABLE" {
 		t.Fatalf("keyword result = %+v, %v", result, err)
+	}
+}
+
+func TestSearchUsesKnowledgeBaseVectorDistance(t *testing.T) {
+	service, store, search, kbID := searchService(t, &fakeEmbedder{})
+	search.vector = []VectorMatch{{ID: 11, Distance: 0.6}, {ID: 12, Distance: 0.75}}
+	store.bases[kbID].MaxVectorDistance = 0.7
+	result, err := service.Search(context.Background(), actor, kbID, SearchInput{Query: "ai应该如何转型"})
+	if err != nil || len(result.Results) != 1 || result.Results[0].ChunkID != 11 {
+		t.Fatalf("result = %+v, %v", result, err)
+	}
+	store.bases[kbID].MaxVectorDistance = 0.8
+	result, err = service.Search(context.Background(), actor, kbID, SearchInput{Query: "ai应该如何转型"})
+	if err != nil || len(result.Results) != 2 {
+		t.Fatalf("looser result = %+v, %v", result, err)
+	}
+}
+
+func TestRerankCandidateLimit(t *testing.T) {
+	for topK, want := range map[int]int{1: 20, 5: 20, 6: 24, 12: 48, 13: 50, MaxSearchTopK: 50} {
+		if got := rerankCandidateLimit(topK); got != want {
+			t.Errorf("rerankCandidateLimit(%d) = %d, want %d", topK, got, want)
+		}
+	}
+}
+
+func TestSearchTruncatesLongRerankDocuments(t *testing.T) {
+	service, store, search, kbID := searchService(t, &fakeEmbedder{})
+	store.bases[kbID].RerankModelID = ptr(10)
+	long := strings.Repeat("知", maxRerankDocumentRunes+10)
+	chunk := search.chunks[12]
+	chunk.Content = long
+	search.chunks[12] = chunk
+	search.vector = []VectorMatch{{ID: 11, Distance: 0.1}, {ID: 12, Distance: 0.2}}
+	reranker := &fakeReranker{items: []RerankResult{{Index: 1, Score: 0.9}, {Index: 0, Score: 0.2}}}
+	service.reranker = reranker
+	result, err := service.Search(context.Background(), actor, kbID, SearchInput{Query: "是什么"})
+	if err != nil || !result.RerankApplied || len(reranker.documents) != 2 ||
+		utf8.RuneCountInString(reranker.documents[1]) != maxRerankDocumentRunes || reranker.documents[0] != search.chunks[11].Content {
+		t.Fatalf("documents = %d runes, result = %+v, %v", utf8.RuneCountInString(reranker.documents[1]), result, err)
+	}
+	// 返回给调用方的是完整正文。
+	if result.Results[0].ChunkID != 12 || result.Results[0].Content != long {
+		t.Fatal("search hit content was truncated")
 	}
 }
 

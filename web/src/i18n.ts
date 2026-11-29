@@ -1271,6 +1271,8 @@ export const i18n = createI18n({
       errors: {
         KNOWLEDGE_BASE_NAME_EXISTS: '已存在同名的知识库。',
         KNOWLEDGE_EMBEDDING_MODEL_UNAVAILABLE: '请选择已启用、且只由一个服务商提供的向量模型。',
+        KNOWLEDGE_RERANK_MODEL_UNAVAILABLE:
+          '请选择已启用、且有 OpenAI 兼容服务商映射的重排序模型。',
         KNOWLEDGE_BASE_STATE_CONFLICT:
           '知识库当前状态不允许该操作：停用的知识库不能修改配置，重新处理中不能停用。',
         KNOWLEDGE_CATEGORY_NOT_FOUND: '分类不存在或不属于该知识库，请刷新后重试。',
@@ -1312,6 +1314,8 @@ export const i18n = createI18n({
           '向量模型只能由一个服务商提供，请先移除该模型在其他服务商上的映射。',
         EMBEDDING_MODEL_IN_USE:
           '该向量模型正被知识库使用，不能停用、删除，也不能修改编码、类型、向量规格或服务商映射。请先编辑知识库，切换到其他向量模型。',
+        RERANK_MODEL_IN_USE:
+          '该重排序模型正被知识库使用，不能停用、删除，也不能修改编码或类型。请先编辑知识库，取消或更换重排序模型。',
         PROXY_CONFIGURATION_UNRECOVERABLE: '代理配置无法解密，请重新保存服务商代理配置。',
         PROXY_AUTH_REJECTED: '代理拒绝认证，请检查代理用户名、密码或访问规则。',
         PROXY_SERVER_UNAVAILABLE: '服务商代理服务器不可用，请检查代理服务器状态或配置后重试。',

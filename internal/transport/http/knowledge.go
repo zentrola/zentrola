@@ -43,7 +43,7 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 	}, func(value kb.KnowledgeBase) int64 { return value.ID }, "status", "keyword"))
 	// @Summary 创建知识库
 	// @Tags 知识库
-	// @Description 向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容的服务商映射。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50。
+	// @Description 向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容的服务商映射。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50，向量相关度阈值不传时为 0.5。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
@@ -100,19 +100,19 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 		data, err := k.UpdateKnowledgeBase(req.Context(), adminFrom(req), id, input.Name, input.Description, requestMeta(req))
 		adminResult(w, req, http.StatusOK, data, err)
 	})
-	// @Summary 修改知识库重排序模型
+	// @Summary 修改知识库检索设置
 	// @Tags 知识库
-	// @Description 可选的重排序模型须已启用且有 OpenAI 兼容的服务商映射；null 表示不使用。修改后立即影响检索，不重新处理文档。
+	// @Description 修改重排序模型与向量相关度阈值。重排序模型须已启用且有 OpenAI 兼容的服务商映射，null 表示不使用；向量相关度阈值是向量候选允许的最大余弦距离（大于 0、不超过 2）。修改后立即影响检索，不重新处理文档。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
 	// @Param id path string true "知识库 ID"
-	// @Param body body KnowledgeRerankRequest true "重排序模型"
+	// @Param body body KnowledgeRetrievalRequest true "检索设置"
 	// @Success 200 {object} response{data=kb.KnowledgeBase}
 	// @Failure 400,401,404,409,503 {object} response
-	// @Router /api/v1/knowledge-bases/{id}/rerank [post]
-	r.Post("/knowledge-bases/{id}/rerank", idBodyHandler(func(w http.ResponseWriter, req *http.Request, id int64, input KnowledgeRerankRequest) {
-		data, err := k.UpdateKnowledgeBaseRerank(req.Context(), adminFrom(req), id, input.RerankModelID, requestMeta(req))
+	// @Router /api/v1/knowledge-bases/{id}/retrieval [post]
+	r.Post("/knowledge-bases/{id}/retrieval", idBodyHandler(func(w http.ResponseWriter, req *http.Request, id int64, input KnowledgeRetrievalRequest) {
+		data, err := k.UpdateKnowledgeBaseRetrieval(req.Context(), adminFrom(req), id, input.config(), requestMeta(req))
 		adminResult(w, req, http.StatusOK, data, err)
 	}))
 	// @Summary 预估重新处理的影响
@@ -208,14 +208,16 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 
 // KnowledgeBaseRequest 是创建知识库的 HTTP 契约；切块参数不传时使用默认值。
 type KnowledgeBaseRequest struct {
-	Name                string `json:"name" binding:"required"`
-	Description         string `json:"description"`
-	EmbeddingModelID    int64  `json:"embeddingModelId,string" binding:"required"`
-	RerankModelID       *int64 `json:"rerankModelId,string"`
-	EmbeddingDimensions int    `json:"embeddingDimensions" binding:"required" minimum:"1" maximum:"2000"`
-	ChunkTargetTokens   *int   `json:"chunkTargetTokens" minimum:"50" maximum:"8000" example:"400"`
-	ChunkMaxTokens      *int   `json:"chunkMaxTokens" minimum:"50" maximum:"8000" example:"800"`
-	ChunkOverlapTokens  *int   `json:"chunkOverlapTokens" minimum:"0" example:"50"`
+	Name             string `json:"name" binding:"required"`
+	Description      string `json:"description"`
+	EmbeddingModelID int64  `json:"embeddingModelId,string" binding:"required"`
+	RerankModelID    *int64 `json:"rerankModelId,string"`
+	// MaxVectorDistance 是向量候选允许的最大余弦距离，不传时为 0.5。
+	MaxVectorDistance   *float64 `json:"maxVectorDistance" minimum:"0" maximum:"2" example:"0.5"`
+	EmbeddingDimensions int      `json:"embeddingDimensions" binding:"required" minimum:"1" maximum:"2000"`
+	ChunkTargetTokens   *int     `json:"chunkTargetTokens" minimum:"50" maximum:"8000" example:"400"`
+	ChunkMaxTokens      *int     `json:"chunkMaxTokens" minimum:"50" maximum:"8000" example:"800"`
+	ChunkOverlapTokens  *int     `json:"chunkOverlapTokens" minimum:"0" example:"50"`
 }
 
 func (r *KnowledgeBaseRequest) Normalize() {
@@ -223,7 +225,8 @@ func (r *KnowledgeBaseRequest) Normalize() {
 }
 
 func (r KnowledgeBaseRequest) Valid() bool {
-	return r.EmbeddingModelID > 0 && r.EmbeddingDimensions > 0 && (r.RerankModelID == nil || *r.RerankModelID > 0)
+	return r.EmbeddingModelID > 0 && r.EmbeddingDimensions > 0 && (r.RerankModelID == nil || *r.RerankModelID > 0) &&
+		(r.MaxVectorDistance == nil || validMaxVectorDistance(*r.MaxVectorDistance))
 }
 
 func (r KnowledgeBaseRequest) input() kb.KnowledgeBaseInput {
@@ -233,8 +236,13 @@ func (r KnowledgeBaseRequest) input() kb.KnowledgeBaseInput {
 		}
 		return *v
 	}
+	distance := kb.DefaultMaxVectorDistance
+	if r.MaxVectorDistance != nil {
+		distance = *r.MaxVectorDistance
+	}
 	return kb.KnowledgeBaseInput{
-		Name: r.Name, Description: r.Description, RerankModelID: r.RerankModelID,
+		Name: r.Name, Description: r.Description,
+		RetrievalConfig: kb.RetrievalConfig{RerankModelID: r.RerankModelID, MaxVectorDistance: distance},
 		VectorConfig: kb.VectorConfig{
 			EmbeddingModelID: r.EmbeddingModelID, EmbeddingDimensions: r.EmbeddingDimensions,
 			ChunkTargetTokens:  value(r.ChunkTargetTokens, kb.DefaultTargetTokens),
@@ -244,12 +252,26 @@ func (r KnowledgeBaseRequest) input() kb.KnowledgeBaseInput {
 	}
 }
 
-type KnowledgeRerankRequest struct {
-	RerankModelID *int64 `json:"rerankModelId,string"`
+// KnowledgeRetrievalRequest 是只影响检索的设置；两个字段都按整体替换，rerankModelId 为 null 表示不使用重排序。
+type KnowledgeRetrievalRequest struct {
+	RerankModelID     *int64   `json:"rerankModelId,string"`
+	MaxVectorDistance *float64 `json:"maxVectorDistance" binding:"required" minimum:"0" maximum:"2" example:"0.5"`
 }
 
-func (*KnowledgeRerankRequest) Normalize()   {}
-func (r KnowledgeRerankRequest) Valid() bool { return r.RerankModelID == nil || *r.RerankModelID > 0 }
+func (*KnowledgeRetrievalRequest) Normalize() {}
+func (r KnowledgeRetrievalRequest) Valid() bool {
+	return (r.RerankModelID == nil || *r.RerankModelID > 0) && r.MaxVectorDistance != nil &&
+		validMaxVectorDistance(*r.MaxVectorDistance)
+}
+
+func (r KnowledgeRetrievalRequest) config() kb.RetrievalConfig {
+	return kb.RetrievalConfig{RerankModelID: r.RerankModelID, MaxVectorDistance: *r.MaxVectorDistance}
+}
+
+// validMaxVectorDistance 只做形状检查，取值规则由 application 统一校验；取反比较让 NaN 也被拒绝。
+func validMaxVectorDistance(value float64) bool {
+	return value > 0 && !(value > kb.MaxVectorDistanceLimit)
+}
 
 type KnowledgeBaseInfoRequest struct {
 	Name        string `json:"name" binding:"required"`
@@ -310,7 +332,7 @@ var knowledgeMappings = append(append(append([]applicationErrorMapping(nil), man
 	knowledgeErrorMappings...), append(append(knowledgeContentErrorMappings, knowledgeFileErrorMappings...), knowledgeSearchErrorMappings...)...)
 
 var _ requestPayload = (*KnowledgeBaseRequest)(nil)
-var _ requestPayload = (*KnowledgeRerankRequest)(nil)
+var _ requestPayload = (*KnowledgeRetrievalRequest)(nil)
 var _ requestPayload = (*KnowledgeBaseInfoRequest)(nil)
 var _ requestPayload = (*KnowledgeVectorConfigRequest)(nil)
 var _ requestPayload = (*KnowledgeReconfigureRequest)(nil)

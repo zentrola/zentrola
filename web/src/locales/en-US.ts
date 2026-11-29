@@ -1294,6 +1294,8 @@ export default {
     KNOWLEDGE_BASE_NAME_EXISTS: 'A knowledge base with this name already exists.',
     KNOWLEDGE_EMBEDDING_MODEL_UNAVAILABLE:
       'Choose an active embedding model that is served by exactly one provider.',
+    KNOWLEDGE_RERANK_MODEL_UNAVAILABLE:
+      'Choose an active rerank model with an OpenAI-compatible provider mapping.',
     KNOWLEDGE_BASE_STATE_CONFLICT:
       'The knowledge base status does not allow this: a disabled one cannot be reconfigured, and one that is reprocessing cannot be disabled.',
     KNOWLEDGE_CATEGORY_NOT_FOUND:
@@ -1346,6 +1348,8 @@ export default {
       'An embedding model can be served by only one provider. Remove its mappings on other providers first.',
     EMBEDDING_MODEL_IN_USE:
       'This embedding model is used by a knowledge base. It cannot be disabled or deleted, and its code, type, vector specifications, and provider mappings cannot be changed. Switch the knowledge base to another model in its vector settings first.',
+    RERANK_MODEL_IN_USE:
+      'This rerank model is used by a knowledge base. It cannot be disabled or deleted, and its code and type cannot be changed. Remove or replace the rerank model in the knowledge base first.',
     PROXY_CONFIGURATION_UNRECOVERABLE:
       'The proxy configuration cannot be decrypted. Save the provider proxy configuration again.',
     PROXY_AUTH_REJECTED:

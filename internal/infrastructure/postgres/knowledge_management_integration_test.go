@@ -134,6 +134,21 @@ WHERE n.nspname=current_schema() AND c.relname=$1)`, knowledgeVectorIndexName(cr
 	if !indexExists(1) {
 		t.Fatal("vector index was not created with the knowledge base")
 	}
+	// 检索设置：阈值默认 0.5，修改后持久化且不触发重新处理；重排序模型必须是可用的 RERANK 模型。两次修改各写一条审计。
+	if created.MaxVectorDistance != kb.DefaultMaxVectorDistance || created.RerankModelID != nil {
+		t.Fatalf("created retrieval = %v, %v", created.MaxVectorDistance, created.RerankModelID)
+	}
+	var tuned kb.KnowledgeBase
+	decode(request("POST", path+"/retrieval", map[string]any{"rerankModelId": nil, "maxVectorDistance": 0.65}, 200), &tuned)
+	if tuned.MaxVectorDistance != 0.65 || tuned.EmbeddingVersion != 1 || tuned.Status != "READY" {
+		t.Fatalf("tuned = %+v", tuned)
+	}
+	request("POST", path+"/retrieval", map[string]any{"rerankModelId": nil, "maxVectorDistance": 2.5}, 400)
+	request("POST", path+"/retrieval", map[string]any{"rerankModelId": nil}, 400)
+	if e := request("POST", path+"/retrieval", map[string]any{"rerankModelId": "701", "maxVectorDistance": 0.65}, 409); e.Code != "KNOWLEDGE_RERANK_MODEL_UNAVAILABLE" {
+		t.Fatalf("embedding model as rerank code = %s", e.Code)
+	}
+	decode(request("POST", path+"/retrieval", map[string]any{"rerankModelId": nil, "maxVectorDistance": 0.5}, 200), &tuned)
 	if e := create("制度库", "701", 1024, 409); e.Code != "KNOWLEDGE_BASE_NAME_EXISTS" {
 		t.Fatalf("duplicate name code = %s", e.Code)
 	}
@@ -218,7 +233,7 @@ WHERE n.nspname=current_schema() AND c.relname=$1)`, knowledgeVectorIndexName(cr
 	}
 
 	var audits int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM operation_log WHERE module='KNOWLEDGE' AND target_type='KNOWLEDGE_BASE' AND target_id=$1`, created.ID).Scan(&audits); err != nil || audits != 5 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM operation_log WHERE module='KNOWLEDGE' AND target_type='KNOWLEDGE_BASE' AND target_id=$1`, created.ID).Scan(&audits); err != nil || audits != 7 {
 		t.Fatalf("knowledge audit rows = %d err=%v", audits, err)
 	}
 

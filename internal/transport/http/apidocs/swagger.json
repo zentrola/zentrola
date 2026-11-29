@@ -4459,7 +4459,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容的服务商映射。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50。",
+                "description": "向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容的服务商映射。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50，向量相关度阈值不传时为 0.5。",
                 "consumes": [
                     "application/json"
                 ],
@@ -5484,14 +5484,14 @@
                 }
             }
         },
-        "/api/v1/knowledge-bases/{id}/rerank": {
+        "/api/v1/knowledge-bases/{id}/retrieval": {
             "post": {
                 "security": [
                     {
                         "AdminBearer": []
                     }
                 ],
-                "description": "可选的重排序模型须已启用且有 OpenAI 兼容的服务商映射；null 表示不使用。修改后立即影响检索，不重新处理文档。",
+                "description": "修改重排序模型与向量相关度阈值。重排序模型须已启用且有 OpenAI 兼容的服务商映射，null 表示不使用；向量相关度阈值是向量候选允许的最大余弦距离（大于 0、不超过 2）。修改后立即影响检索，不重新处理文档。",
                 "consumes": [
                     "application/json"
                 ],
@@ -5501,7 +5501,7 @@
                 "tags": [
                     "知识库"
                 ],
-                "summary": "修改知识库重排序模型",
+                "summary": "修改知识库检索设置",
                 "parameters": [
                     {
                         "type": "string",
@@ -5511,12 +5511,12 @@
                         "required": true
                     },
                     {
-                        "description": "重排序模型",
+                        "description": "检索设置",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/http.KnowledgeRerankRequest"
+                            "$ref": "#/definitions/http.KnowledgeRetrievalRequest"
                         }
                     }
                 ],
@@ -5579,7 +5579,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "混合检索：向量与 pg_bigm 关键词两路结果按 RRF 融合；余弦距离超过 0.5 的向量候选会被过滤，关键词命中不受此限制。配置重排序模型时对最多 50 条候选重排，再返回前 topK 条（默认 5，最多 20）。重排失败时回退 RRF，并返回 rerankErrorCode。问题向量化失败时只用关键词检索（mode=KEYWORD_ONLY），拆不出关键词时只用向量检索（mode=VECTOR_ONLY）；两路都无法进行时返回 KNOWLEDGE_SEARCH_UNAVAILABLE。重新处理中结果只覆盖已处理完的内容。停用的知识库不能检索。",
+                "description": "混合检索：向量与 pg_bigm 关键词两路结果按 RRF 融合；余弦距离超过知识库向量相关度阈值（默认 0.5）的向量候选会被过滤，关键词命中不受此限制。配置重排序模型时对 max(topK×4, 20) 条、最多 50 条候选重排（正文超过 2000 字的切块截断后送去重排），再返回前 topK 条（默认 5，最多 20）。重排失败时回退 RRF，并返回 rerankErrorCode。问题向量化失败时只用关键词检索（mode=KEYWORD_ONLY），拆不出关键词时只用向量检索（mode=VECTOR_ONLY）；两路都无法进行时返回 KNOWLEDGE_SEARCH_UNAVAILABLE。重新处理中结果只覆盖已处理完的内容。停用的知识库不能检索。",
                 "consumes": [
                     "application/json"
                 ],
@@ -13422,6 +13422,13 @@
                     "type": "string",
                     "example": "0"
                 },
+                "maxVectorDistance": {
+                    "description": "MaxVectorDistance 是向量候选允许的最大余弦距离，不传时为 0.5。",
+                    "type": "number",
+                    "maximum": 2,
+                    "minimum": 0,
+                    "example": 0.5
+                },
                 "name": {
                     "type": "string"
                 },
@@ -13525,9 +13532,18 @@
                 }
             }
         },
-        "http.KnowledgeRerankRequest": {
+        "http.KnowledgeRetrievalRequest": {
             "type": "object",
+            "required": [
+                "maxVectorDistance"
+            ],
             "properties": {
+                "maxVectorDistance": {
+                    "type": "number",
+                    "maximum": 2,
+                    "minimum": 0,
+                    "example": 0.5
+                },
                 "rerankModelId": {
                     "type": "string",
                     "example": "0"
@@ -14854,6 +14870,9 @@
                 "id": {
                     "type": "string",
                     "example": "0"
+                },
+                "maxVectorDistance": {
+                    "type": "number"
                 },
                 "name": {
                     "type": "string"

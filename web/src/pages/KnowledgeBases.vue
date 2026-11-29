@@ -7,11 +7,14 @@ import {
   knowledgeApi,
   type KnowledgeBase,
   type ReindexEstimate,
+  type RetrievalConfig,
   type VectorConfig,
 } from '../knowledge'
 import {
   configForm,
+  defaultMaxVectorDistance,
   knowledgeModelCompatible,
+  parseMaxVectorDistance,
   vectorConfigError,
   vectorConfigPayload,
   type BaseConfigForm,
@@ -77,18 +80,19 @@ const editReview = ref<{
   estimate: ReindexEstimate
   info: { name: string; description: string }
   config: VectorConfig
-  rerankModelId: string | null
+  retrieval: RetrievalConfig
 } | null>(null)
 const info = reactive({ name: '', description: '' })
 const config = reactive<BaseConfigForm>(configForm(null))
-const rerank = reactive({ modelId: '' })
+const retrieval = reactive({ modelId: '', maxVectorDistance: '' })
 function openEdit(base: KnowledgeBase | null = null) {
   editTarget.value = base
   editReview.value = null
   info.name = base?.name ?? ''
   info.description = base?.description ?? ''
   Object.assign(config, configForm(base, models.value[0]))
-  rerank.modelId = base?.rerankModelId ?? ''
+  retrieval.modelId = base?.rerankModelId ?? ''
+  retrieval.maxVectorDistance = String(base?.maxVectorDistance ?? defaultMaxVectorDistance)
   editing.value = true
   if (!models.value.length && !modelsLoading.value) void loadModels()
 }
@@ -101,14 +105,20 @@ function save() {
   if (!validText(name, 128)) return showErrorToast(t('knowledge.errors.name'))
   if (!validText(description, 2000, false)) return showErrorToast(t('knowledge.errors.description'))
   const target = editTarget.value
-  const rerankModelId = rerank.modelId || null
+  const rerankModelId = retrieval.modelId || null
   const rerankChanged = Boolean(target && rerankModelId !== target.rerankModelId)
   if (
     rerankModelId &&
-    rerankChanged &&
+    (!target || rerankChanged) &&
     !rerankModels.value.some((model) => model.id === rerankModelId)
   )
     return showErrorToast(t('knowledge.errors.rerankModel'))
+  const maxVectorDistance = parseMaxVectorDistance(retrieval.maxVectorDistance)
+  if (maxVectorDistance === null) return showErrorToast(t('knowledge.errors.maxVectorDistance'))
+  const nextRetrieval: RetrievalConfig = { rerankModelId, maxVectorDistance }
+  const retrievalChanged = Boolean(
+    target && (rerankChanged || maxVectorDistance !== target.maxVectorDistance),
+  )
   const nextConfig = vectorConfigPayload(config)
   const configChanged = Boolean(
     target &&
@@ -128,15 +138,15 @@ function save() {
           estimate,
           info: { name, description },
           config: nextConfig,
-          rerankModelId,
+          retrieval: nextRetrieval,
         }
         return
       }
     }
     if (target) {
       await knowledgeApi.updateBase(target.id, { name, description })
-      if (rerankChanged) await knowledgeApi.updateRerank(target.id, rerankModelId)
-    } else await knowledgeApi.createBase({ name, description, rerankModelId, ...nextConfig })
+      if (retrievalChanged) await knowledgeApi.updateRetrieval(target.id, nextRetrieval)
+    } else await knowledgeApi.createBase({ name, description, ...nextRetrieval, ...nextConfig })
     editing.value = false
     showSuccessToast(t('common.saved'))
     await (target ? refresh() : load())
@@ -148,8 +158,11 @@ function confirmEdit() {
   if (!target || !review) return
   void run(async () => {
     await knowledgeApi.reconfigure(target.id, review.config, review.info)
-    if (review.rerankModelId !== target.rerankModelId)
-      await knowledgeApi.updateRerank(target.id, review.rerankModelId)
+    if (
+      review.retrieval.rerankModelId !== target.rerankModelId ||
+      review.retrieval.maxVectorDistance !== target.maxVectorDistance
+    )
+      await knowledgeApi.updateRetrieval(target.id, review.retrieval)
     editing.value = false
     editReview.value = null
     showSuccessToast(t('knowledge.config.started'))
@@ -289,7 +302,7 @@ onMounted(() => {
     :info="info"
     :config="config"
     :models="models"
-    :rerank="rerank"
+    :retrieval="retrieval"
     :rerank-models="rerankModels"
     :models-loading="modelsLoading"
     :busy="busy"

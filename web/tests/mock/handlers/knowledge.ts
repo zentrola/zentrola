@@ -17,6 +17,7 @@ export function createKnowledgeState() {
       rerankModelId: null,
       rerankModelCode: null,
       rerankModelName: null,
+      maxVectorDistance: 0.5,
       embeddingDimensions: 1024,
       embeddingVersion: 1,
       chunkTargetTokens: 400,
@@ -242,6 +243,7 @@ export function handleKnowledge(ctx: MockContext): MockResult {
         rerankModelId: body.rerankModelId ?? null,
         rerankModelCode: rerankModel?.code ?? null,
         rerankModelName: rerankModel?.name ?? null,
+        maxVectorDistance: body.maxVectorDistance ?? 0.5,
         embeddingDimensions: body.embeddingDimensions,
         embeddingVersion: 1,
         chunkTargetTokens: body.chunkTargetTokens,
@@ -275,12 +277,15 @@ export function handleKnowledge(ctx: MockContext): MockResult {
       base.status = body.status === 'ACTIVE' ? 'READY' : 'DISABLED'
       return reply(baseView(state, base))
     }
-    if (action === 'rerank' && method === 'POST') {
+    if (action === 'retrieval' && method === 'POST') {
       const model = ctx.state.models.find((item: any) => item.id === body.rerankModelId)
+      if (body.rerankModelId && model?.modelType !== 'RERANK')
+        return reply(null, 409, 'KNOWLEDGE_RERANK_MODEL_UNAVAILABLE')
       Object.assign(base, {
         rerankModelId: body.rerankModelId ?? null,
         rerankModelCode: model?.code ?? null,
         rerankModelName: model?.name ?? null,
+        maxVectorDistance: body.maxVectorDistance,
       })
       return reply(baseView(state, base))
     }
