@@ -52,20 +52,25 @@ test.describe('知识库', () => {
     await row.getByRole('button', { name: '编辑', exact: true }).click()
     await expect(dialog.getByLabel('重排序模型', { exact: true })).toHaveValue('94')
     await dialog.getByLabel('重排序模型', { exact: true }).selectOption('')
-    const distance = dialog.getByLabel('向量相关度阈值', { exact: true })
+    const distance = dialog.getByLabel('相关度阈值', { exact: true })
     await expect(distance).toHaveValue('0.5')
     await distance.fill('2.5')
     await dialog.getByRole('button', { name: '保存' }).click()
-    await expect(page.locator('.toast')).toContainText('向量相关度阈值必须在 0.01 至 2 之间')
+    await expect(page.locator('.toast')).toContainText('相关度阈值必须在 0.01 至 2 之间')
     await distance.fill('0.65')
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog).toHaveCount(0)
     expect(state.knowledge.requests.some((request) => request.path.endsWith('/reconfigure'))).toBe(
       false,
     )
-    expect(
-      state.knowledge.requests.find((request) => request.path.endsWith('/retrieval'))?.body,
-    ).toEqual({ rerankModelId: null, maxVectorDistance: 0.65 })
+    // 名称、说明与检索设置一次提交。
+    const updates = state.knowledge.requests.filter((request) => request.method === 'PATCH')
+    expect(updates).toHaveLength(1)
+    expect(updates[0].body).toEqual({
+      name: '重排序测试库',
+      description: '',
+      retrieval: { rerankModelId: null, maxVectorDistance: 0.65 },
+    })
     const saved = state.knowledge.bases.find((base) => base.name === '重排序测试库')
     expect(saved?.rerankModelId).toBeNull()
     expect(saved?.maxVectorDistance).toBe(0.65)
@@ -84,9 +89,9 @@ test.describe('知识库', () => {
       .getByRole('button', { name: '编辑', exact: true })
       .click()
     const dialog = modal(page)
-    await dialog.getByLabel('向量相关度阈值', { exact: true }).fill('0.6')
+    await dialog.getByLabel('相关度阈值', { exact: true }).fill('0.6')
     await dialog.getByRole('button', { name: '保存' }).click()
-    await expect(page.locator('.toast')).toContainText('有 OpenAI 兼容服务商映射的重排序模型')
+    await expect(page.locator('.toast')).toContainText('API Key 凭证的服务商的重排序模型')
   })
   test('知识库名称与状态共同筛选，翻页保留条件，重置恢复完整列表', async ({ page }) => {
     const state = await fixture(page)
@@ -136,7 +141,7 @@ test.describe('知识库', () => {
     await expect(dialog.getByLabel('说明')).toHaveValue('对外产品资料')
     await expect(dialog.getByLabel('向量模型', { exact: true })).toHaveValue('91')
     await expect(dialog.getByLabel('向量维度')).toHaveValue('1024')
-    await expect(dialog.locator('.kb-form-label-with-help .field-help')).toHaveText([
+    await expect(dialog.locator('.form-label-with-help .field-help')).toHaveText([
       '!',
       '!',
       '!',
@@ -367,7 +372,7 @@ test.describe('知识库', () => {
 
     const tree = page.getByRole('navigation', { name: '知识库', exact: true })
     await expect(tree.getByRole('button', { name: '产品手册', exact: true })).toHaveAttribute(
-      'aria-pressed',
+      'aria-current',
       'true',
     )
     await expect(tree.getByRole('button', { name: '重处理中的资料', exact: true })).toBeVisible()
@@ -484,14 +489,14 @@ test.describe('知识库', () => {
     await expect(tree.getByText('已停用的资料')).toHaveCount(0)
     const category = tree.getByRole('button', { name: /^产品\s+1$/ })
     await category.click()
-    await expect(category).toHaveAttribute('aria-pressed', 'true')
+    await expect(category).toHaveAttribute('aria-current', 'true')
     await expect(pdf).toBeVisible()
     await expect.poll(() => state.knowledge.requests.at(-1)?.query.get('categoryId')).toBe('4101')
 
     await tree.getByRole('button', { name: '展开 备用知识库', exact: true }).click()
     await expect(page).toHaveURL(/kb=4000$/)
     await expect(tree.getByRole('button', { name: '备用知识库', exact: true })).toHaveAttribute(
-      'aria-pressed',
+      'aria-current',
       'true',
     )
     await expect(category).toHaveCount(0)

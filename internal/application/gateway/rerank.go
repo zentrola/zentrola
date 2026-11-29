@@ -77,7 +77,7 @@ func (s *Service) Rerank(ctx context.Context, request RerankRequest) ([]RerankIt
 		return nil, err
 	}
 	if request.RequestID == "" {
-		request.RequestID = newEmbedRequestID()
+		request.RequestID = newInternalRequestID()
 	}
 	event := &usage.Event{
 		RequestID: request.RequestID, ClientProtocol: OpenAIRerankProtocol,
@@ -85,7 +85,7 @@ func (s *Service) Rerank(ctx context.Context, request RerankRequest) ([]RerankIt
 		PrincipalID: target.SystemPrincipalID, ModelID: request.ModelID,
 		RequestAt: time.Now().UTC(), Status: usage.Failed, ErrorType: "INVALID_REQUEST",
 	}
-	defer s.submitEmbedUsage(event)
+	defer s.submitInternalUsage(event)
 	response, err := s.forwardCandidates(ctx, appsec.PrincipalIdentity{ID: target.SystemPrincipalID}, Request{
 		Protocol: OpenAIRerankProtocol, Path: "/v1/rerank", Body: body,
 		RequestID: request.RequestID, Trace: event,
@@ -97,7 +97,7 @@ func (s *Service) Rerank(ctx context.Context, request RerankRequest) ([]RerankIt
 	defer response.Body.Close()
 	data, readErr := io.ReadAll(io.LimitReader(response.Body, maxRerankResponseBytes+1))
 	if readErr != nil || len(data) > maxRerankResponseBytes {
-		finishEmbedAttempt(event, usage.Failed, ErrUpstream.Code, nil)
+		finishInternalAttempt(event, usage.Failed, ErrUpstream.Code, nil)
 		return nil, ErrUpstream
 	}
 	if response.Status < 200 || response.Status >= 300 {
@@ -105,15 +105,15 @@ func (s *Service) Rerank(ctx context.Context, request RerankRequest) ([]RerankIt
 		if code == "" {
 			code = "UPSTREAM_HTTP_" + strconv.Itoa(response.Status)
 		}
-		finishEmbedAttempt(event, usage.Failed, code, nil)
+		finishInternalAttempt(event, usage.Failed, code, nil)
 		return nil, ErrUpstream
 	}
 	items, tokens, err := decodeRerank(data, len(request.Documents))
 	if err != nil {
-		finishEmbedAttempt(event, usage.Failed, "UPSTREAM_INVALID_RESPONSE", tokens)
+		finishInternalAttempt(event, usage.Failed, "UPSTREAM_INVALID_RESPONSE", tokens)
 		return nil, ErrUpstream
 	}
-	finishEmbedAttempt(event, usage.Success, "", tokens)
+	finishInternalAttempt(event, usage.Success, "", tokens)
 	return items, nil
 }
 

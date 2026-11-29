@@ -218,43 +218,29 @@ func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity,
 	return created, nil
 }
 
-// UpdateKnowledgeBaseRetrieval 修改重排序模型与向量相关度阈值，立即影响检索，不修改向量代次或重新处理文档。
-func (s *Service) UpdateKnowledgeBaseRetrieval(ctx context.Context, actor admin.Identity, id int64, config RetrievalConfig, meta appsec.RequestMeta) (KnowledgeBase, error) {
-	if id <= 0 || !validRetrievalConfig(config) {
-		return KnowledgeBase{}, appsec.ErrInvalidArgument
-	}
+// updateRetrieval 在当前事务中修改重排序模型与向量相关度阈值；只影响检索，不修改向量代次或重新处理文档。
+// 配置没有变化时不写入、不记审计。
+func (s *Service) updateRetrieval(ctx context.Context, w Writer, current KnowledgeBaseRecord, config RetrievalConfig, meta appsec.RequestMeta) error {
 	modelID := config.RerankModelID
-	var result KnowledgeBase
-	err := s.store.Write(ctx, actor, func(w Writer) error {
-		current, err := w.LockKnowledgeBase(ctx, id)
+	modelChanged := !sameOptionalModel(current.RerankModelID, modelID)
+	if !modelChanged && current.MaxVectorDistance == config.MaxVectorDistance {
+		return nil
+	}
+	if modelChanged && modelID != nil {
+		model, err := w.RerankModel(ctx, *modelID)
 		if err != nil {
 			return err
 		}
-		modelChanged := !sameOptionalModel(current.RerankModelID, modelID)
-		if !modelChanged && current.MaxVectorDistance == config.MaxVectorDistance {
-			result, err = w.KnowledgeBase(ctx, id)
+		if err := checkRerankModel(model); err != nil {
 			return err
 		}
-		if modelChanged && modelID != nil {
-			model, err := w.RerankModel(ctx, *modelID)
-			if err != nil {
-				return err
-			}
-			if err := checkRerankModel(model); err != nil {
-				return err
-			}
-		}
-		if err := w.UpdateKnowledgeBaseRetrieval(ctx, id, config, s.businessTime()); err != nil {
-			return err
-		}
-		if result, err = w.KnowledgeBase(ctx, id); err != nil {
-			return err
-		}
-		return w.Audit(ctx, Audit{Event: operation.KnowledgeBaseUpdate, Target: TargetKnowledgeBase, ID: id, Name: current.Name,
-			Before: map[string]any{"rerankModelId": current.RerankModelID, "maxVectorDistance": current.MaxVectorDistance},
-			After:  map[string]any{"rerankModelId": modelID, "maxVectorDistance": config.MaxVectorDistance}}, meta)
-	})
-	return result, err
+	}
+	if err := w.UpdateKnowledgeBaseRetrieval(ctx, current.ID, config, s.businessTime()); err != nil {
+		return err
+	}
+	return w.Audit(ctx, Audit{Event: operation.KnowledgeBaseUpdate, Target: TargetKnowledgeBase, ID: current.ID, Name: current.Name,
+		Before: map[string]any{"rerankModelId": current.RerankModelID, "maxVectorDistance": current.MaxVectorDistance},
+		After:  map[string]any{"rerankModelId": modelID, "maxVectorDistance": config.MaxVectorDistance}}, meta)
 }
 
 // Close 等待进行中的向量索引维护任务结束；超过 ctx 期限时返回 ctx 的错误。中断的 CONCURRENTLY 建索引会留下
@@ -338,8 +324,10 @@ func (s *Service) dropIndexes(ctx context.Context, id int64, keepVersion int) {
 }
 
 // UpdateKnowledgeBase 只修改名称与说明，不触发重新处理。
-func (s *Service) UpdateKnowledgeBase(ctx context.Context, actor admin.Identity, id int64, name, description string, meta appsec.RequestMeta) (KnowledgeBase, error) {
-	if id <= 0 || !validText(name, 128) || !validDescription(description) {
+// UpdateKnowledgeBase 在同一事务中修改名称、说明和可选的检索设置（retrieval 为 nil 时不修改），不触发重新处理。
+func (s *Service) UpdateKnowledgeBase(ctx context.Context, actor admin.Identity, id int64, info BaseInfo, retrieval *RetrievalConfig, meta appsec.RequestMeta) (KnowledgeBase, error) {
+	if id <= 0 || !validText(info.Name, 128) || !validDescription(info.Description) ||
+		(retrieval != nil && !validRetrievalConfig(*retrieval)) {
 		return KnowledgeBase{}, appsec.ErrInvalidArgument
 	}
 	var result KnowledgeBase
@@ -348,8 +336,14 @@ func (s *Service) UpdateKnowledgeBase(ctx context.Context, actor admin.Identity,
 		if err != nil {
 			return err
 		}
-		if err := s.updateBaseInfo(ctx, w, current, BaseInfo{Name: name, Description: description}, meta); err != nil {
+		if err := s.updateBaseInfo(ctx, w, current, info, meta); err != nil {
 			return err
+		}
+		if retrieval != nil {
+			current.Name = info.Name
+			if err := s.updateRetrieval(ctx, w, current, *retrieval, meta); err != nil {
+				return err
+			}
 		}
 		result, err = w.KnowledgeBase(ctx, id)
 		return err
@@ -410,12 +404,13 @@ func (s *Service) EstimateReindex(ctx context.Context, actor admin.Identity, id 
 // 文章和文件全部重新排队，库里任何时刻只有一代切块。配置没有变化时不做任何事。
 // 事务提交后删除旧代次索引并创建新索引。
 func (s *Service) Reconfigure(ctx context.Context, actor admin.Identity, id int64, config VectorConfig, meta appsec.RequestMeta) (KnowledgeBase, error) {
-	return s.ReconfigureWithInfo(ctx, actor, id, config, nil, meta)
+	return s.ReconfigureWithInfo(ctx, actor, id, config, nil, nil, meta)
 }
 
-// ReconfigureWithInfo 在确认重新处理时，可在同一事务中保存名称与说明。
-func (s *Service) ReconfigureWithInfo(ctx context.Context, actor admin.Identity, id int64, config VectorConfig, info *BaseInfo, meta appsec.RequestMeta) (KnowledgeBase, error) {
-	if id <= 0 || !validVectorConfig(config) || (info != nil && (!validText(info.Name, 128) || !validDescription(info.Description))) {
+// ReconfigureWithInfo 在确认重新处理时，可在同一事务中保存名称、说明与检索设置；info、retrieval 为 nil 时不修改。
+func (s *Service) ReconfigureWithInfo(ctx context.Context, actor admin.Identity, id int64, config VectorConfig, info *BaseInfo, retrieval *RetrievalConfig, meta appsec.RequestMeta) (KnowledgeBase, error) {
+	if id <= 0 || !validVectorConfig(config) || (info != nil && (!validText(info.Name, 128) || !validDescription(info.Description))) ||
+		(retrieval != nil && !validRetrievalConfig(*retrieval)) {
 		return KnowledgeBase{}, appsec.ErrInvalidArgument
 	}
 	var result KnowledgeBase
@@ -429,12 +424,23 @@ func (s *Service) ReconfigureWithInfo(ctx context.Context, actor admin.Identity,
 		if current.Status == StatusDisabled {
 			return ErrStateConflict
 		}
-		embedding, chunking := changes(current, config)
-		if !embedding {
+		// 名称、说明与检索设置先保存；它们不影响是否需要重新处理。
+		saveSettings := func(record KnowledgeBaseRecord) error {
 			if info != nil {
-				if err := s.updateBaseInfo(ctx, w, current, *info, meta); err != nil {
+				if err := s.updateBaseInfo(ctx, w, record, *info, meta); err != nil {
 					return err
 				}
+				record.Name = info.Name
+			}
+			if retrieval != nil {
+				return s.updateRetrieval(ctx, w, record, *retrieval, meta)
+			}
+			return nil
+		}
+		embedding, chunking := changes(current, config)
+		if !embedding {
+			if err := saveSettings(current); err != nil {
+				return err
 			}
 			result, err = w.KnowledgeBase(ctx, id)
 			return err
@@ -457,10 +463,10 @@ func (s *Service) ReconfigureWithInfo(ctx context.Context, actor admin.Identity,
 		if err := w.ReconfigureKnowledgeBase(ctx, next, s.businessTime()); err != nil {
 			return err
 		}
+		if err := saveSettings(current); err != nil {
+			return err
+		}
 		if info != nil {
-			if err := s.updateBaseInfo(ctx, w, current, *info, meta); err != nil {
-				return err
-			}
 			next.Name, next.Description = info.Name, info.Description
 		}
 		if result, err = w.KnowledgeBase(ctx, id); err != nil {

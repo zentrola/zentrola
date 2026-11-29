@@ -344,11 +344,11 @@ function deleteGroup() {
   <Modal v-if="creating" :title="t('groups.create')" :busy="busy" wide @close="creating = false"
     ><form id="group-create-form" class="group-form" @submit.prevent="create">
       <div class="group-form-fields">
-        <div class="group-form-row">
-          <label class="group-form-label required-label" for="create-group-name-input">{{
+        <div class="form-row">
+          <label class="form-row-label required-label" for="create-group-name-input">{{
             t('common.name')
           }}</label>
-          <div class="group-form-control">
+          <div class="form-row-control">
             <input
               id="create-group-name-input"
               v-model="name"
@@ -358,12 +358,12 @@ function deleteGroup() {
             />
           </div>
         </div>
-        <div class="group-form-row">
-          <div id="create-models-title" class="group-form-label group-model-label required-label">
+        <div class="form-row">
+          <div id="create-models-title" class="form-row-label group-model-label required-label">
             {{ t('groups.allowedModels') }}
           </div>
           <section
-            class="group-form-control group-model-field"
+            class="form-row-control group-model-field"
             aria-labelledby="create-models-title"
             aria-required="true"
           >
@@ -382,11 +382,11 @@ function deleteGroup() {
             </p>
           </section>
         </div>
-        <div class="group-form-row">
-          <label class="group-form-label" for="create-group-remark-input">{{
+        <div class="form-row">
+          <label class="form-row-label" for="create-group-remark-input">{{
             t('common.remark')
           }}</label>
-          <div class="group-form-control">
+          <div class="form-row-control">
             <textarea
               id="create-group-remark-input"
               v-model="remark"
@@ -425,11 +425,11 @@ function deleteGroup() {
   >
     <form id="group-edit-form" class="group-form" @submit.prevent="saveEdit">
       <div class="group-form-fields">
-        <div class="group-form-row">
-          <label class="group-form-label required-label" for="edit-group-name-input">{{
+        <div class="form-row">
+          <label class="form-row-label required-label" for="edit-group-name-input">{{
             t('common.name')
           }}</label>
-          <div class="group-form-control">
+          <div class="form-row-control">
             <input
               id="edit-group-name-input"
               v-model="editName"
@@ -439,11 +439,11 @@ function deleteGroup() {
             />
           </div>
         </div>
-        <div class="group-form-row">
-          <div id="edit-models-title" class="group-form-label group-model-label">
+        <div class="form-row">
+          <div id="edit-models-title" class="form-row-label group-model-label">
             {{ t('groups.allowedModels') }}
           </div>
-          <section class="group-form-control group-model-field" aria-labelledby="edit-models-title">
+          <section class="form-row-control group-model-field" aria-labelledby="edit-models-title">
             <GroupModelSelector
               v-if="relationReady && modelCandidates.length"
               v-model:model-ids="editModelIDs"
@@ -459,11 +459,11 @@ function deleteGroup() {
             </p>
           </section>
         </div>
-        <div class="group-form-row">
-          <label class="group-form-label" for="edit-group-remark-input">{{
+        <div class="form-row">
+          <label class="form-row-label" for="edit-group-remark-input">{{
             t('common.remark')
           }}</label>
-          <div class="group-form-control">
+          <div class="form-row-control">
             <textarea
               id="edit-group-remark-input"
               v-model="editRemark"
@@ -543,42 +543,13 @@ function deleteGroup() {
   display: grid;
   gap: 16px;
 }
-.group-form-row {
-  display: grid;
-  grid-template-columns: var(--form-label-width) minmax(0, 1fr);
-  gap: var(--form-label-gap);
-  align-items: start;
-}
-.group-form-label {
-  display: block;
-  margin: 0;
-  padding-top: var(--form-label-offset);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-body);
-  font-weight: 500;
-  line-height: 1.4;
-  text-align: right;
-}
-.group-form-control {
-  min-width: 0;
-}
 .group-model-field {
   container: group-model-selector / inline-size;
 }
 .group-model-label {
   padding-top: 2px;
 }
-.required-label::after {
-  content: '*';
-  margin-left: 4px;
-  color: var(--danger);
-}
 @media (max-width: 640px) {
-  .group-form-row {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .group-form-label,
   .group-model-label {
     padding-top: 0;
     text-align: left;

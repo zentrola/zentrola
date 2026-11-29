@@ -153,10 +153,10 @@ test.describe('模型', () => {
     await expect(page.locator('tbody tr')).toHaveCount(2)
     await page.getByRole('button', { name: '添加模型' }).click()
     const dialog = modal(page)
-    const modelFormRows = dialog.locator('.model-form-row')
+    const modelFormRows = dialog.locator('.form-row')
     await expect(modelFormRows).toHaveCount(7)
     // 带字段说明的标签后跟感叹号图标，说明文字悬停显示。
-    await expect(modelFormRows.locator('.model-form-label')).toHaveText([
+    await expect(modelFormRows.locator('.form-row-label')).toHaveText([
       '模型编码',
       '模型名称',
       '模型厂商!',

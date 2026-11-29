@@ -432,11 +432,6 @@ function save() {
   font-size: 12px;
   line-height: 1.55;
 }
-.required-label::after {
-  margin-left: 4px;
-  color: var(--danger);
-  content: '*';
-}
 .config-editor {
   display: grid;
   min-height: 0;

@@ -16,37 +16,38 @@ const baseUrl = computed(() => (protocol.value === 'openai' ? codexUrl : claudeU
 const authHeader = computed(() =>
   protocol.value === 'openai' ? 'Authorization: Bearer <App Key>' : 'x-api-key: <App Key>',
 )
+// 接口路径相对于 Base URL：OpenAI 的 Base URL 已含 /v1，Anthropic 的 Base URL 已含 /anthropic。
 const endpoints = computed<Endpoint[]>(() =>
   protocol.value === 'openai'
     ? [
-        { method: 'GET', path: '/v1/models', description: t('applications.apiModels') },
+        { method: 'GET', path: '/models', description: t('applications.apiModels') },
         {
           method: 'POST',
-          path: '/v1/chat/completions',
+          path: '/chat/completions',
           description: t('applications.apiChat'),
         },
-        { method: 'POST', path: '/v1/responses', description: t('applications.apiResponses') },
+        { method: 'POST', path: '/responses', description: t('applications.apiResponses') },
         {
           method: 'POST',
-          path: '/v1/images/generations',
+          path: '/images/generations',
           description: t('applications.apiImages'),
         },
-        { method: 'POST', path: '/v1/embeddings', description: t('applications.apiEmbeddings') },
+        { method: 'POST', path: '/embeddings', description: t('applications.apiEmbeddings') },
       ]
     : [
         {
           method: 'GET',
-          path: '/anthropic/v1/models',
+          path: '/v1/models',
           description: t('applications.apiModels'),
         },
         {
           method: 'POST',
-          path: '/anthropic/v1/messages',
+          path: '/v1/messages',
           description: t('applications.apiMessages'),
         },
         {
           method: 'POST',
-          path: '/anthropic/v1/messages/count_tokens',
+          path: '/v1/messages/count_tokens',
           description: t('applications.apiCountTokens'),
         },
       ],

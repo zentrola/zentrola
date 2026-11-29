@@ -88,11 +88,11 @@ function resultText(item: UploadItem) {
 <template>
   <Modal :title="t('knowledge.upload.title')" :busy="busy" medium @close="emit('close')">
     <div class="kb-form">
-      <div class="kb-form-row">
-        <label class="kb-form-label" for="kb-upload-category">{{
+      <div class="form-row">
+        <label class="form-row-label" for="kb-upload-category">{{
           t('knowledge.category.label')
         }}</label>
-        <div class="kb-form-control">
+        <div class="form-row-control">
           <select id="kb-upload-category" v-model="categoryId" :disabled="busy">
             <option value="">{{ t('knowledge.category.none') }}</option>
             <option v-for="node in nodes" :key="node.category.id" :value="node.category.id">

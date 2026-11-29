@@ -15,8 +15,10 @@ test.describe('用户与应用', () => {
     const docs = page.getByRole('dialog', { name: 'API 调用文档' })
     await expect(docs).toBeVisible()
     await expect(docs.getByText('Authorization: Bearer <App Key>', { exact: true })).toBeVisible()
-    await expect(docs.getByText('/v1/chat/completions', { exact: true })).toBeVisible()
-    await expect(docs.getByText('/v1/embeddings', { exact: true })).toBeVisible()
+    // 路径相对于 Base URL，拼接后不会出现重复的 /v1。
+    await expect(docs.getByText('/chat/completions', { exact: true })).toBeVisible()
+    await expect(docs.getByText('/embeddings', { exact: true })).toBeVisible()
+    await expect(docs.getByText('/v1/chat/completions', { exact: true })).toHaveCount(0)
     await docs.getByRole('button', { name: '复制' }).click()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
       'Authorization: Bearer <App Key>',
@@ -24,10 +26,9 @@ test.describe('用户与应用', () => {
 
     await docs.getByRole('tab', { name: 'Anthropic' }).click()
     await expect(docs.getByText('x-api-key: <App Key>', { exact: true })).toBeVisible()
-    await expect(
-      docs.getByText('/anthropic/v1/messages/count_tokens', { exact: true }),
-    ).toBeVisible()
-    await expect(docs.getByText('/v1/chat/completions', { exact: true })).toHaveCount(0)
+    await expect(docs.getByText('/v1/messages/count_tokens', { exact: true })).toBeVisible()
+    await expect(docs.getByText('/anthropic/v1/messages', { exact: true })).toHaveCount(0)
+    await expect(docs.getByText('/chat/completions', { exact: true })).toHaveCount(0)
     await docs.getByRole('button', { name: '复制' }).click()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
       'anthropic-version: 2023-06-01',

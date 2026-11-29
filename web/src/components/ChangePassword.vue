@@ -105,7 +105,7 @@ async function submit() {
         <div class="form-row">
           <div class="form-row-label form-label-with-help">
             <label for="new-password">{{ t('passwordChange.new') }}</label>
-            <FieldHelp :text="t('passwordChange.hint')" symbol="!" />
+            <FieldHelp id="new-password-hint" :text="t('passwordChange.hint')" symbol="!" />
           </div>
           <div class="form-row-control">
             <input
@@ -117,7 +117,11 @@ async function submit() {
               required
               :disabled="busy"
               :aria-invalid="submitted && !!errors.newPassword"
-              :aria-describedby="submitted && errors.newPassword ? 'new-password-error' : undefined"
+              :aria-describedby="
+                submitted && errors.newPassword
+                  ? 'new-password-hint new-password-error'
+                  : 'new-password-hint'
+              "
             />
             <p
               v-if="submitted && errors.newPassword"

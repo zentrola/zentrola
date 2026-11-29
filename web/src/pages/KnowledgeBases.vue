@@ -67,6 +67,9 @@ async function loadModels() {
     rerankModels.value = list.filter(
       (model) => model.status === 'ACTIVE' && model.modelType === 'RERANK',
     )
+    // 打开新建弹窗时模型列表还没加载完：加载后再按第一个模型套用默认配置。
+    if (editing.value && !editTarget.value && !config.embeddingModelId && models.value[0])
+      Object.assign(config, configForm(null, models.value[0]))
   } catch (e) {
     showErrorToast(errorText(e))
   } finally {
@@ -80,7 +83,8 @@ const editReview = ref<{
   estimate: ReindexEstimate
   info: { name: string; description: string }
   config: VectorConfig
-  retrieval: RetrievalConfig
+  // 检索设置没有变化时为 undefined，不随请求提交。
+  retrieval?: RetrievalConfig
 } | null>(null)
 const info = reactive({ name: '', description: '' })
 const config = reactive<BaseConfigForm>(configForm(null))
@@ -116,9 +120,10 @@ function save() {
   const maxVectorDistance = parseMaxVectorDistance(retrieval.maxVectorDistance)
   if (maxVectorDistance === null) return showErrorToast(t('knowledge.errors.maxVectorDistance'))
   const nextRetrieval: RetrievalConfig = { rerankModelId, maxVectorDistance }
-  const retrievalChanged = Boolean(
-    target && (rerankChanged || maxVectorDistance !== target.maxVectorDistance),
-  )
+  const changedRetrieval =
+    target && (rerankChanged || maxVectorDistance !== target.maxVectorDistance)
+      ? nextRetrieval
+      : undefined
   const nextConfig = vectorConfigPayload(config)
   const configChanged = Boolean(
     target &&
@@ -138,15 +143,14 @@ function save() {
           estimate,
           info: { name, description },
           config: nextConfig,
-          retrieval: nextRetrieval,
+          retrieval: changedRetrieval,
         }
         return
       }
     }
-    if (target) {
-      await knowledgeApi.updateBase(target.id, { name, description })
-      if (retrievalChanged) await knowledgeApi.updateRetrieval(target.id, nextRetrieval)
-    } else await knowledgeApi.createBase({ name, description, ...nextRetrieval, ...nextConfig })
+    if (target)
+      await knowledgeApi.updateBase(target.id, { name, description, retrieval: changedRetrieval })
+    else await knowledgeApi.createBase({ name, description, ...nextRetrieval, ...nextConfig })
     editing.value = false
     showSuccessToast(t('common.saved'))
     await (target ? refresh() : load())
@@ -157,12 +161,7 @@ function confirmEdit() {
   const review = editReview.value
   if (!target || !review) return
   void run(async () => {
-    await knowledgeApi.reconfigure(target.id, review.config, review.info)
-    if (
-      review.retrieval.rerankModelId !== target.rerankModelId ||
-      review.retrieval.maxVectorDistance !== target.maxVectorDistance
-    )
-      await knowledgeApi.updateRetrieval(target.id, review.retrieval)
+    await knowledgeApi.reconfigure(target.id, review.config, review.info, review.retrieval)
     editing.value = false
     editReview.value = null
     showSuccessToast(t('knowledge.config.started'))

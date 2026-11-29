@@ -134,21 +134,55 @@ WHERE n.nspname=current_schema() AND c.relname=$1)`, knowledgeVectorIndexName(cr
 	if !indexExists(1) {
 		t.Fatal("vector index was not created with the knowledge base")
 	}
-	// 检索设置：阈值默认 0.5，修改后持久化且不触发重新处理；重排序模型必须是可用的 RERANK 模型。两次修改各写一条审计。
+	// 检索设置：阈值默认 0.5，修改后持久化且不触发重新处理；重排序模型必须是可用的 RERANK 模型。三次实际修改各写一条审计。
 	if created.MaxVectorDistance != kb.DefaultMaxVectorDistance || created.RerankModelID != nil {
 		t.Fatalf("created retrieval = %v, %v", created.MaxVectorDistance, created.RerankModelID)
 	}
 	var tuned kb.KnowledgeBase
-	decode(request("POST", path+"/retrieval", map[string]any{"rerankModelId": nil, "maxVectorDistance": 0.65}, 200), &tuned)
+	patch := func(name string, retrieval map[string]any, want int) envelope {
+		return request("PATCH", path, map[string]any{"name": name, "description": "公司制度", "retrieval": retrieval}, want)
+	}
+	decode(patch("制度库", map[string]any{"rerankModelId": nil, "maxVectorDistance": 0.65}, 200), &tuned)
 	if tuned.MaxVectorDistance != 0.65 || tuned.EmbeddingVersion != 1 || tuned.Status != "READY" {
 		t.Fatalf("tuned = %+v", tuned)
 	}
-	request("POST", path+"/retrieval", map[string]any{"rerankModelId": nil, "maxVectorDistance": 2.5}, 400)
-	request("POST", path+"/retrieval", map[string]any{"rerankModelId": nil}, 400)
-	if e := request("POST", path+"/retrieval", map[string]any{"rerankModelId": "701", "maxVectorDistance": 0.65}, 409); e.Code != "KNOWLEDGE_RERANK_MODEL_UNAVAILABLE" {
+	patch("制度库", map[string]any{"rerankModelId": nil, "maxVectorDistance": 2.5}, 400)
+	patch("制度库", map[string]any{"rerankModelId": nil}, 400)
+	if e := patch("制度库", map[string]any{"rerankModelId": "701", "maxVectorDistance": 0.65}, 409); e.Code != "KNOWLEDGE_RERANK_MODEL_UNAVAILABLE" {
 		t.Fatalf("embedding model as rerank code = %s", e.Code)
 	}
-	decode(request("POST", path+"/retrieval", map[string]any{"rerankModelId": nil, "maxVectorDistance": 0.5}, 200), &tuned)
+	// 重排序模型只映射到没有 API Key 凭证的服务商时不可选；名称与检索设置在同一事务中，失败时名称也不变。
+	for _, statement := range []string{
+		`INSERT INTO model (id,model_code,display_name,model_type,status,created_by,updated_by,created_at,updated_at)
+         VALUES (704,'kb-rerank','KB Rerank','RERANK','ACTIVE','system','system',now(),now())`,
+		`INSERT INTO provider_model (id,provider_id,model_id,upstream_model_code,priority,created_by,updated_by,created_at,updated_at)
+         VALUES (905,802,704,'',100,'system','system',now(),now())`,
+		`INSERT INTO provider_endpoint (provider_id,protocol_type,base_url,created_by,updated_by,created_at,updated_at)
+         VALUES (802,'OPENAI','https://rerank.example.com/v1','system','system',now(),now())`,
+	} {
+		if _, err := pool.Exec(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e := patch("改名失败", map[string]any{"rerankModelId": "704", "maxVectorDistance": 0.65}, 409); e.Code != "KNOWLEDGE_RERANK_MODEL_UNAVAILABLE" {
+		t.Fatalf("rerank model without api key code = %s", e.Code)
+	}
+	decode(request("GET", path, nil, 200), &tuned)
+	if tuned.Name != "制度库" || tuned.RerankModelID != nil {
+		t.Fatalf("failed update partly saved: %+v", tuned)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO provider_credential (
+             id,provider_id,resource_name,credential_ciphertext,credential_nonce,key_version,
+             auth_type,auth_adapter,created_by,updated_by,created_at,updated_at
+         ) VALUES (961,802,'Rerank Key',decode(repeat('00',32),'hex'),decode(repeat('00',12),'hex'),1,
+             'API_KEY','OPENAI','system','system',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	decode(patch("制度库", map[string]any{"rerankModelId": "704", "maxVectorDistance": 0.5}, 200), &tuned)
+	if tuned.RerankModelID == nil || *tuned.RerankModelID != 704 || tuned.MaxVectorDistance != 0.5 {
+		t.Fatalf("rerank with api key = %+v", tuned)
+	}
+	decode(patch("制度库", map[string]any{"rerankModelId": nil, "maxVectorDistance": 0.5}, 200), &tuned)
 	if e := create("制度库", "701", 1024, 409); e.Code != "KNOWLEDGE_BASE_NAME_EXISTS" {
 		t.Fatalf("duplicate name code = %s", e.Code)
 	}
@@ -233,7 +267,7 @@ WHERE n.nspname=current_schema() AND c.relname=$1)`, knowledgeVectorIndexName(cr
 	}
 
 	var audits int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM operation_log WHERE module='KNOWLEDGE' AND target_type='KNOWLEDGE_BASE' AND target_id=$1`, created.ID).Scan(&audits); err != nil || audits != 7 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM operation_log WHERE module='KNOWLEDGE' AND target_type='KNOWLEDGE_BASE' AND target_id=$1`, created.ID).Scan(&audits); err != nil || audits != 8 {
 		t.Fatalf("knowledge audit rows = %d err=%v", audits, err)
 	}
 

@@ -92,20 +92,20 @@ function confirmDelete() {
     @close="editing = false"
   >
     <form id="kb-category-form" class="kb-form" @submit.prevent="save">
-      <div class="kb-form-row">
-        <label class="kb-form-label required-label" for="kb-category-name">{{
+      <div class="form-row">
+        <label class="form-row-label required-label" for="kb-category-name">{{
           t('knowledge.category.name')
         }}</label>
-        <div class="kb-form-control">
+        <div class="form-row-control">
           <input id="kb-category-name" v-model="form.name" required :disabled="busy" autofocus />
         </div>
       </div>
-      <div class="kb-form-row">
-        <div class="kb-form-label form-label-with-help">
+      <div class="form-row">
+        <div class="form-row-label form-label-with-help">
           <label for="kb-category-parent">{{ t('knowledge.category.parent') }}</label>
           <FieldHelp :text="t('knowledge.category.parentHint')" symbol="!" />
         </div>
-        <div class="kb-form-control">
+        <div class="form-row-control">
           <select id="kb-category-parent" v-model="form.parentId" :disabled="busy">
             <option value="">{{ t('knowledge.category.rootLevel') }}</option>
             <option v-for="node in options" :key="node.category.id" :value="node.category.id">
@@ -114,12 +114,12 @@ function confirmDelete() {
           </select>
         </div>
       </div>
-      <div class="kb-form-row">
-        <div class="kb-form-label form-label-with-help">
+      <div class="form-row">
+        <div class="form-row-label form-label-with-help">
           <label for="kb-category-sort">{{ t('knowledge.sortOrder') }}</label>
           <FieldHelp :text="t('knowledge.sortOrderHint')" symbol="!" />
         </div>
-        <div class="kb-form-control">
+        <div class="form-row-control">
           <input
             id="kb-category-sort"
             v-model="form.sortOrder"

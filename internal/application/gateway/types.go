@@ -379,7 +379,8 @@ func (s *Service) Forward(ctx context.Context, identity appsec.PrincipalIdentity
 		(request.Protocol == OpenAIResponsesProtocol && request.Path != "/v1/responses") ||
 		(request.Protocol == OpenAIImagesProtocol && request.Path != "/v1/images/generations") ||
 		(request.Protocol == OpenAIEmbeddingsProtocol && request.Path != "/v1/embeddings") ||
-		(request.Protocol == OpenAIRerankProtocol && request.Path != "/v1/rerank") ||
+		// 重排序没有对外接口，只由知识库检索经 Rerank 在内部调用。
+		request.Protocol == OpenAIRerankProtocol ||
 		(request.Protocol != AnthropicProtocol && !IsOpenAIProtocol(request.Protocol)) {
 		return nil, ErrInvalid
 	}
@@ -392,7 +393,7 @@ func (s *Service) Forward(ctx context.Context, identity appsec.PrincipalIdentity
 		return nil, err
 	}
 	// 向量化接口没有流式响应。
-	if (request.Path == "/v1/messages/count_tokens" || request.Protocol == OpenAIEmbeddingsProtocol || request.Protocol == OpenAIRerankProtocol) && parsed.Stream {
+	if (request.Path == "/v1/messages/count_tokens" || request.Protocol == OpenAIEmbeddingsProtocol) && parsed.Stream {
 		return nil, ErrInvalid
 	}
 	routes, err := s.routes(ctx, identity, parsed.Model, request.Protocol)

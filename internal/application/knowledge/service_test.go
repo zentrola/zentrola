@@ -225,9 +225,10 @@ func TestKnowledgeBaseRerankConfigDoesNotReindex(t *testing.T) {
 		t.Fatalf("created base = %+v, %v", base, err)
 	}
 	store.bases[base.ID].Status = StatusDisabled
+	info := BaseInfo{Name: base.Name}
 	retrieval := func(modelID *int64, distance float64) (KnowledgeBase, error) {
-		return service.UpdateKnowledgeBaseRetrieval(context.Background(), actor, base.ID,
-			RetrievalConfig{RerankModelID: modelID, MaxVectorDistance: distance}, appsec.RequestMeta{})
+		return service.UpdateKnowledgeBase(context.Background(), actor, base.ID, info,
+			&RetrievalConfig{RerankModelID: modelID, MaxVectorDistance: distance}, appsec.RequestMeta{})
 	}
 	updated, err := retrieval(nil, 0.65)
 	if err != nil || updated.RerankModelID != nil || updated.MaxVectorDistance != 0.65 || updated.EmbeddingVersion != 1 || len(store.reconfigs) != 0 {
@@ -251,6 +252,38 @@ func TestKnowledgeBaseRerankConfigDoesNotReindex(t *testing.T) {
 	store.rerankModels[10] = wrong
 	if _, err := retrieval(ptr(10), 0.65); !errors.Is(err, ErrRerankModelUnavailable) {
 		t.Fatalf("wrong type error = %v", err)
+	}
+	// 名称与检索设置在同一次修改中保存，各记一条审计；不传检索设置时保持原值。
+	audits := len(store.audits)
+	info.Name = "检索调优库"
+	updated, err = retrieval(nil, 0.4)
+	if err != nil || updated.Name != "检索调优库" || updated.MaxVectorDistance != 0.4 || len(store.audits) != audits+2 {
+		t.Fatalf("combined update = %+v, %v; audits=%d", updated, err, len(store.audits)-audits)
+	}
+	updated, err = service.UpdateKnowledgeBase(context.Background(), actor, base.ID, BaseInfo{Name: "检索调优库", Description: "说明"}, nil, appsec.RequestMeta{})
+	if err != nil || updated.MaxVectorDistance != 0.4 || updated.Description != "说明" {
+		t.Fatalf("info-only update = %+v, %v", updated, err)
+	}
+}
+
+func TestReconfigureSavesRetrievalInSameCall(t *testing.T) {
+	store, indexes := newFakeStore(), &fakeIndexes{}
+	service, id := createdBase(t, store, indexes)
+	config := validInput().VectorConfig
+	retrieval := &RetrievalConfig{MaxVectorDistance: 0.7}
+	// 向量配置没有变化时仍保存检索设置，不进入重新处理。
+	result, err := service.ReconfigureWithInfo(context.Background(), actor, id, config, nil, retrieval, appsec.RequestMeta{})
+	if err != nil || result.MaxVectorDistance != 0.7 || result.Status != StatusReady || len(store.reconfigs) != 0 {
+		t.Fatalf("unchanged config = %+v, %v; reconfigs=%d", result, err, len(store.reconfigs))
+	}
+	config.EmbeddingDimensions = 512
+	retrieval.MaxVectorDistance = 0.6
+	result, err = service.ReconfigureWithInfo(context.Background(), actor, id, config, &BaseInfo{Name: "新名称"}, retrieval, appsec.RequestMeta{})
+	if err != nil || result.MaxVectorDistance != 0.6 || result.Name != "新名称" || result.Status != StatusReindexing || len(store.reconfigs) != 1 {
+		t.Fatalf("reconfigured = %+v, %v; reconfigs=%d", result, err, len(store.reconfigs))
+	}
+	if _, err := service.ReconfigureWithInfo(context.Background(), actor, id, config, nil, &RetrievalConfig{MaxVectorDistance: 3}, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrInvalidArgument) {
+		t.Fatalf("invalid retrieval error = %v", err)
 	}
 }
 
@@ -458,10 +491,10 @@ func TestKnowledgeBaseStatusTransitions(t *testing.T) {
 func TestUpdateKnowledgeBaseIsIdempotent(t *testing.T) {
 	store, indexes := newFakeStore(), &fakeIndexes{}
 	service, id := createdBase(t, store, indexes)
-	if _, err := service.UpdateKnowledgeBase(context.Background(), actor, id, "制度库", "", appsec.RequestMeta{}); err != nil || len(store.audits) != 0 {
+	if _, err := service.UpdateKnowledgeBase(context.Background(), actor, id, BaseInfo{Name: "制度库"}, nil, appsec.RequestMeta{}); err != nil || len(store.audits) != 0 {
 		t.Fatalf("unchanged update audited: err=%v audits=%d", err, len(store.audits))
 	}
-	result, err := service.UpdateKnowledgeBase(context.Background(), actor, id, "人事制度库", "公司制度", appsec.RequestMeta{})
+	result, err := service.UpdateKnowledgeBase(context.Background(), actor, id, BaseInfo{Name: "人事制度库", Description: "公司制度"}, nil, appsec.RequestMeta{})
 	if err != nil || result.Name != "人事制度库" || result.Description != "公司制度" || len(store.audits) != 1 {
 		t.Fatalf("update = %+v err=%v audits=%d", result, err, len(store.audits))
 	}

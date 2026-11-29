@@ -4459,7 +4459,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容的服务商映射。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50，向量相关度阈值不传时为 0.5。",
+                "description": "向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容端点、以 API Key 接入的服务商映射。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50，向量相关度阈值不传时为 0.5。",
                 "consumes": [
                     "application/json"
                 ],
@@ -4663,7 +4663,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "只修改名称和说明，不触发重新处理；修改向量模型或切块参数请使用 reconfigure。",
+                "description": "在同一事务中修改名称、说明和可选的检索设置，不触发重新处理；修改向量模型或切块参数请使用 reconfigure。retrieval 不传时不修改检索设置；传入时重排序模型须已启用且有 OpenAI 兼容端点、以 API Key 接入的服务商映射，rerankModelId 为 null 表示不使用；向量相关度阈值是向量候选允许的最大余弦距离（大于 0、不超过 2），修改后下次检索立即生效。",
                 "consumes": [
                     "application/json"
                 ],
@@ -4673,7 +4673,7 @@
                 "tags": [
                     "知识库"
                 ],
-                "summary": "修改知识库名称与说明",
+                "summary": "修改知识库名称、说明与检索设置",
                 "parameters": [
                     {
                         "type": "string",
@@ -4683,12 +4683,12 @@
                         "required": true
                     },
                     {
-                        "description": "名称与说明",
+                        "description": "名称、说明与可选的检索设置",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/http.KnowledgeBaseInfoRequest"
+                            "$ref": "#/definitions/http.KnowledgeBaseUpdateRequest"
                         }
                     }
                 ],
@@ -5315,7 +5315,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "修改向量模型、维度或切块参数时，删除该库全部切块并重新排队。知识库进入 REINDEXING，处理期间可检索，但结果不完整。可用 info 在同一事务中更新名称与说明。停用的知识库不能修改向量配置。",
+                "description": "修改向量模型、维度或切块参数时，删除该库全部切块并重新排队。知识库进入 REINDEXING，处理期间可检索，但结果不完整。可用 info、retrieval 在同一事务中更新名称、说明与检索设置。停用的知识库不能修改向量配置。",
                 "consumes": [
                     "application/json"
                 ],
@@ -5445,94 +5445,6 @@
                                     "properties": {
                                         "data": {
                                             "$ref": "#/definitions/knowledge.ReindexEstimate"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
-                        }
-                    },
-                    "503": {
-                        "description": "Service Unavailable",
-                        "schema": {
-                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/knowledge-bases/{id}/retrieval": {
-            "post": {
-                "security": [
-                    {
-                        "AdminBearer": []
-                    }
-                ],
-                "description": "修改重排序模型与向量相关度阈值。重排序模型须已启用且有 OpenAI 兼容的服务商映射，null 表示不使用；向量相关度阈值是向量候选允许的最大余弦距离（大于 0、不超过 2）。修改后立即影响检索，不重新处理文档。",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "知识库"
-                ],
-                "summary": "修改知识库检索设置",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "知识库 ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "检索设置",
-                        "name": "body",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/http.KnowledgeRetrievalRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/knowledge.KnowledgeBase"
                                         }
                                     }
                                 }
@@ -13438,6 +13350,23 @@
                 }
             }
         },
+        "http.KnowledgeBaseUpdateRequest": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "retrieval": {
+                    "$ref": "#/definitions/http.KnowledgeRetrievalRequest"
+                }
+            }
+        },
         "http.KnowledgeCategoryRequest": {
             "type": "object",
             "required": [
@@ -13529,6 +13458,9 @@
                 },
                 "info": {
                     "$ref": "#/definitions/http.KnowledgeBaseInfoRequest"
+                },
+                "retrieval": {
+                    "$ref": "#/definitions/http.KnowledgeRetrievalRequest"
                 }
             }
         },

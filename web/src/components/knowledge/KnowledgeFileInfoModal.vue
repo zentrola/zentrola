@@ -21,19 +21,19 @@ const nodes = computed(() => flattenCategories(props.categories))
       {{ t('knowledge.file.readonlyHint', { name: file.fileName }) }}
     </p>
     <form id="kb-file-form" class="kb-form" @submit.prevent="emit('submit')">
-      <div class="kb-form-row">
-        <label class="kb-form-label required-label" for="kb-file-title">{{
+      <div class="form-row">
+        <label class="form-row-label required-label" for="kb-file-title">{{
           t('knowledge.file.title')
         }}</label>
-        <div class="kb-form-control">
+        <div class="form-row-control">
           <input id="kb-file-title" v-model="form.title" required :disabled="busy" autofocus />
         </div>
       </div>
-      <div class="kb-form-row">
-        <label class="kb-form-label" for="kb-file-category">{{
+      <div class="form-row">
+        <label class="form-row-label" for="kb-file-category">{{
           t('knowledge.category.label')
         }}</label>
-        <div class="kb-form-control">
+        <div class="form-row-control">
           <select id="kb-file-category" v-model="form.categoryId" :disabled="busy">
             <option value="">{{ t('knowledge.category.none') }}</option>
             <option v-for="node in nodes" :key="node.category.id" :value="node.category.id">
@@ -42,9 +42,9 @@ const nodes = computed(() => flattenCategories(props.categories))
           </select>
         </div>
       </div>
-      <div class="kb-form-row">
-        <label class="kb-form-label" for="kb-file-sort">{{ t('knowledge.sortOrder') }}</label>
-        <div class="kb-form-control">
+      <div class="form-row">
+        <label class="form-row-label" for="kb-file-sort">{{ t('knowledge.sortOrder') }}</label>
+        <div class="form-row-control">
           <input id="kb-file-sort" v-model="form.sortOrder" inputmode="numeric" :disabled="busy" />
         </div>
       </div>

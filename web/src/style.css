@@ -437,7 +437,7 @@ label textarea {
 .form-row-control {
   min-width: 0;
 }
-/* 必填字段标签后的星号；模型、分组等组件内也有同样的定义。 */
+/* 必填字段标签后的星号，所有表单共用。 */
 .required-label::after {
   content: '*';
   margin-left: 4px;
@@ -451,7 +451,7 @@ label textarea {
 @media (max-width: 640px) {
   .form-row {
     grid-template-columns: 1fr;
-    gap: 6px;
+    gap: 8px;
   }
   .form-row-label {
     padding-top: 0;
