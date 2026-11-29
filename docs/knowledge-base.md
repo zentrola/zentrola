@@ -65,7 +65,7 @@ Articles and files share one category tree, which can be maintained on the left 
 
 On the **Articles** page, select a knowledge base to write, edit, and delete articles:
 
-- The body is always Markdown, up to 1 MiB, and the title is up to 512 bytes. The editor shows a live preview that renders basic formatting only; links, images, and HTML are not rendered.
+- The body is always Markdown, up to 1 MiB, and the title is up to 512 bytes. The editor does not render a preview: the body is parsed as Markdown and headings shape the chunks. After the article is processed, select **View chunks** in the article list to check the actual chunks.
 - Headings are used for chunking: each chunk carries its heading path, which is shown in search results.
 - After saving, an article becomes **Pending** and the processing worker chunks and embeds it, after which it becomes **Searchable**. Changing only the title, category, or sort order does not trigger reprocessing.
 - After the body changes, only the changed sections are embedded again; unchanged chunks reuse their existing vectors.
