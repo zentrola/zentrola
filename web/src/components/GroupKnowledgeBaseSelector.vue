@@ -29,7 +29,6 @@ const selectable = computed(() => new Set(props.selectableIds))
     </label>
     <p v-if="!bases.length" class="empty-compact">{{ t('groups.noKnowledgeBases') }}</p>
   </div>
-  <p class="field-hint group-knowledge-hint">{{ t('groups.knowledgeBaseHint') }}</p>
 </template>
 
 <style scoped>
@@ -67,9 +66,6 @@ const selectable = computed(() => new Set(props.selectableIds))
   flex: none;
   color: var(--muted);
   font-size: var(--font-size-small);
-}
-.group-knowledge-hint {
-  margin-bottom: 0;
 }
 .group-knowledge-list > .empty-compact {
   flex-basis: 100%;
