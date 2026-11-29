@@ -569,3 +569,9 @@ func (s *GatewayStore) AnthropicModels(ctx context.Context, identity appsec.Prin
 	}
 	return result, nil
 }
+
+// 知识库的向量化与重排序经网关服务按类型断言取用这些能力，在编译期确认已实现。
+var (
+	_ gw.EmbeddingStore = (*GatewayStore)(nil)
+	_ gw.RerankStore    = (*GatewayStore)(nil)
+)
