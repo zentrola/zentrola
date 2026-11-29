@@ -3,6 +3,7 @@ import { computed, ref, nextTick } from 'vue'
 import { api, ApiError, errorText } from '../api'
 import { t } from '../i18n'
 import { showErrorToast } from '../toast'
+import FieldHelp from './FieldHelp.vue'
 import Modal from './Modal.vue'
 
 defineProps<{ username: string }>()
@@ -69,14 +70,7 @@ async function submit() {
 
 <template>
   <Modal :title="t('passwordChange.title')" :busy="busy" @close="emit('close')">
-    <p class="password-hint" id="password-change-hint">{{ t('passwordChange.hint') }}</p>
-    <form
-      id="password-change-form"
-      ref="form"
-      novalidate
-      aria-describedby="password-change-hint"
-      @submit.prevent="submit"
-    >
+    <form id="password-change-form" ref="form" novalidate @submit.prevent="submit">
       <input type="text" name="username" autocomplete="username" :value="username" hidden />
       <div class="form-rows">
         <div class="form-row">
@@ -109,7 +103,10 @@ async function submit() {
           </div>
         </div>
         <div class="form-row">
-          <label class="form-row-label" for="new-password">{{ t('passwordChange.new') }}</label>
+          <div class="form-row-label form-label-with-help">
+            <label for="new-password">{{ t('passwordChange.new') }}</label>
+            <FieldHelp :text="t('passwordChange.hint')" symbol="!" />
+          </div>
           <div class="form-row-control">
             <input
               id="new-password"
@@ -172,11 +169,3 @@ async function submit() {
     </template>
   </Modal>
 </template>
-
-<style scoped>
-.password-hint {
-  color: var(--muted);
-  margin: 0 0 20px;
-  line-height: 1.7;
-}
-</style>
