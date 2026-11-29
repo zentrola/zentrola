@@ -402,7 +402,7 @@ function save() {
   display: grid;
   grid-template-columns: var(--provider-field-label-width) minmax(0, 1fr);
   align-items: start;
-  gap: 12px;
+  gap: var(--form-label-gap);
 }
 .provider-field-label {
   display: block;
@@ -490,7 +490,7 @@ function save() {
 .proxy-editor {
   display: grid;
   grid-template-columns: var(--provider-field-label-width) minmax(0, 1fr);
-  column-gap: 12px;
+  column-gap: var(--form-label-gap);
 }
 .mapping-editor {
   display: grid;

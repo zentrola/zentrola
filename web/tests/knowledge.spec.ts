@@ -182,7 +182,9 @@ test.describe('知识库', () => {
         name: '编辑',
       })
       .click()
-    await expect(modal(page)).toContainText('本平台使用的向量维度，最多 2000 维')
+    await expect(
+      modal(page).getByRole('img', { name: /本平台使用的向量维度，最多 2000 维/ }),
+    ).toHaveText('!')
     await modal(page).getByRole('button', { name: '取消' }).click()
 
     await navigateTo(page, '知识库')

@@ -197,7 +197,7 @@ function removeHeader(index: number) {
   display: grid;
   grid-template-columns: var(--provider-field-label-width) minmax(0, 1fr);
   align-items: start;
-  gap: 12px;
+  gap: var(--form-label-gap);
 }
 .provider-field-label {
   display: block;
@@ -289,7 +289,7 @@ function removeHeader(index: number) {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  column-gap: 12px;
+  column-gap: var(--form-label-gap);
   row-gap: 9px;
 }
 .proxy-header-row {

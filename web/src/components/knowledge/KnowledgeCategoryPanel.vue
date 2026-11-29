@@ -6,6 +6,7 @@ import { knowledgeApi, type KnowledgeBase, type KnowledgeCategory } from '../../
 import { parentOptions, validCategoryName, validSortOrder } from '../../knowledgeRules'
 import { showErrorToast, showSuccessToast } from '../../toast'
 import ConfirmDialog from '../ConfirmDialog.vue'
+import FieldHelp from '../FieldHelp.vue'
 import Modal from '../Modal.vue'
 import KnowledgeLibraryTree from './KnowledgeLibraryTree.vue'
 
@@ -100,9 +101,10 @@ function confirmDelete() {
         </div>
       </div>
       <div class="kb-form-row">
-        <label class="kb-form-label" for="kb-category-parent">{{
-          t('knowledge.category.parent')
-        }}</label>
+        <div class="kb-form-label form-label-with-help">
+          <label for="kb-category-parent">{{ t('knowledge.category.parent') }}</label>
+          <FieldHelp :text="t('knowledge.category.parentHint')" symbol="!" />
+        </div>
         <div class="kb-form-control">
           <select id="kb-category-parent" v-model="form.parentId" :disabled="busy">
             <option value="">{{ t('knowledge.category.rootLevel') }}</option>
@@ -110,11 +112,13 @@ function confirmDelete() {
               {{ '　'.repeat(node.depth - 1) + node.category.name }}
             </option>
           </select>
-          <small class="kb-hint">{{ t('knowledge.category.parentHint') }}</small>
         </div>
       </div>
       <div class="kb-form-row">
-        <label class="kb-form-label" for="kb-category-sort">{{ t('knowledge.sortOrder') }}</label>
+        <div class="kb-form-label form-label-with-help">
+          <label for="kb-category-sort">{{ t('knowledge.sortOrder') }}</label>
+          <FieldHelp :text="t('knowledge.sortOrderHint')" symbol="!" />
+        </div>
         <div class="kb-form-control">
           <input
             id="kb-category-sort"
@@ -122,7 +126,6 @@ function confirmDelete() {
             inputmode="numeric"
             :disabled="busy"
           />
-          <small class="kb-hint">{{ t('knowledge.sortOrderHint') }}</small>
         </div>
       </div>
     </form>

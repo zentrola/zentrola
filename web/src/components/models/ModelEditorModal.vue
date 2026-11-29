@@ -2,6 +2,7 @@
 import { t } from '../../i18n'
 import { maxEmbeddingDimensions, modalities, modelTypes, type ModelForm } from '../../modelForm'
 import type { Model, Provider } from '../../types'
+import FieldHelp from '../FieldHelp.vue'
 import Modal from '../Modal.vue'
 
 // form 由父组件持有，弹窗只负责字段编辑与提交。
@@ -51,9 +52,10 @@ const emit = defineEmits<{ close: []; submit: [] }>()
         {{ t('models.codeChange') }}
       </p>
       <div class="model-form-row">
-        <label class="model-form-label" for="model-publisher-input">{{
-          t('models.publisher')
-        }}</label>
+        <div class="model-form-label form-label-with-help">
+          <label for="model-publisher-input">{{ t('models.publisher') }}</label>
+          <FieldHelp :text="t('models.publisherHint')" symbol="!" />
+        </div>
         <div class="model-form-control">
           <select
             id="model-publisher-input"
@@ -65,25 +67,25 @@ const emit = defineEmits<{ close: []; submit: [] }>()
               {{ provider.name }}
             </option>
           </select>
-          <small class="model-field-hint">{{ t('models.publisherHint') }}</small>
         </div>
       </div>
       <div class="model-form-row">
-        <label class="model-form-label required-label" for="model-type-input">{{
-          t('models.type')
-        }}</label>
+        <div class="model-form-label form-label-with-help">
+          <label class="required-label" for="model-type-input">{{ t('models.type') }}</label>
+          <FieldHelp :text="t('models.typeHint')" symbol="!" />
+        </div>
         <div class="model-form-control">
           <select id="model-type-input" v-model="form.modelType" :disabled="busy">
             <option v-for="value in modelTypes" :key="value" :value="value">
               {{ t(`models.${value}`) }}
             </option>
           </select>
-          <small class="model-field-hint">{{ t('models.typeHint') }}</small>
         </div>
       </div>
       <div v-if="form.modelType === 'CHAT'" class="model-form-row">
-        <div id="model-input-title" class="model-form-label required-label">
-          {{ t('models.input') }}
+        <div class="model-form-label form-label-with-help">
+          <span id="model-input-title" class="required-label">{{ t('models.input') }}</span>
+          <FieldHelp :text="t('models.inputHint')" symbol="!" />
         </div>
         <div class="model-form-control">
           <div class="modality-options" role="group" aria-labelledby="model-input-title">
@@ -96,14 +98,19 @@ const emit = defineEmits<{ close: []; submit: [] }>()
               />{{ t(`models.${value}`) }}</label
             >
           </div>
-          <small class="model-field-hint">{{ t('models.inputHint') }}</small>
         </div>
       </div>
       <template v-if="form.modelType === 'EMBEDDING'">
         <div class="model-form-row">
-          <label class="model-form-label required-label" for="model-dimensions-input">{{
-            t('models.dimensions')
-          }}</label>
+          <div class="model-form-label form-label-with-help">
+            <label class="required-label" for="model-dimensions-input">{{
+              t('models.dimensions')
+            }}</label>
+            <FieldHelp
+              :text="t('models.dimensionsHint', { max: maxEmbeddingDimensions })"
+              symbol="!"
+            />
+          </div>
           <div class="model-form-control">
             <input
               id="model-dimensions-input"
@@ -118,9 +125,6 @@ const emit = defineEmits<{ close: []; submit: [] }>()
               :disabled="busy"
               @input="form.embeddingDimensions = ($event.target as HTMLInputElement).value"
             />
-            <small class="model-field-hint">{{
-              t('models.dimensionsHint', { max: maxEmbeddingDimensions })
-            }}</small>
           </div>
         </div>
         <div class="model-form-row">
@@ -135,12 +139,14 @@ const emit = defineEmits<{ close: []; submit: [] }>()
         </div>
       </template>
       <div class="model-form-row">
-        <label
-          class="model-form-label"
-          :class="{ 'required-label': form.modelType === 'EMBEDDING' }"
-          for="model-max-input-input"
-          >{{ t('models.maxInputTokens') }}</label
-        >
+        <div class="model-form-label form-label-with-help">
+          <label
+            :class="{ 'required-label': form.modelType === 'EMBEDDING' }"
+            for="model-max-input-input"
+            >{{ t('models.maxInputTokens') }}</label
+          >
+          <FieldHelp :text="t('models.maxInputTokensHint')" symbol="!" />
+        </div>
         <div class="model-form-control">
           <input
             id="model-max-input-input"
@@ -149,7 +155,6 @@ const emit = defineEmits<{ close: []; submit: [] }>()
             :required="form.modelType === 'EMBEDDING'"
             :disabled="busy"
           />
-          <small class="model-field-hint">{{ t('models.maxInputTokensHint') }}</small>
         </div>
       </div>
       <div class="model-form-row">
@@ -190,8 +195,8 @@ const emit = defineEmits<{ close: []; submit: [] }>()
 }
 .model-form-row {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: var(--form-label-width) minmax(0, 1fr);
+  gap: var(--form-label-gap);
   align-items: start;
 }
 .model-form-label {
@@ -206,12 +211,6 @@ const emit = defineEmits<{ close: []; submit: [] }>()
 }
 .model-form-control {
   min-width: 0;
-}
-.model-field-hint {
-  display: block;
-  margin-top: 6px;
-  color: var(--muted);
-  line-height: 1.5;
 }
 .required-label::after {
   content: '*';

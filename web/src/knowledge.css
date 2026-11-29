@@ -5,8 +5,8 @@
 }
 .kb-form-row {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: var(--form-label-width) minmax(0, 1fr);
+  gap: var(--form-label-gap);
   align-items: start;
 }
 .kb-form-label {
@@ -57,13 +57,17 @@
   margin: 6px 0 0 auto;
 }
 .kb-chunk-fields label,
+/* 文章编辑顶部的标题、分类、排序：同一行内左右结构，标签在控件左侧。 */
 .kb-field {
   display: grid;
-  gap: 6px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
   margin: 0;
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-body);
   font-weight: 500;
+  white-space: nowrap;
 }
 .kb-filter {
   display: flex;
@@ -328,8 +332,8 @@
 }
 .kb-article-meta {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 96px;
-  gap: 12px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 140px;
+  gap: 16px;
 }
 .kb-editor-tabs {
   display: none;

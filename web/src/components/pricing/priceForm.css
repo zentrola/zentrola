@@ -3,7 +3,7 @@
 .price-feedback {
   margin: 5px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-size-small);
   line-height: 1.55;
 }
 .price-feedback {
@@ -20,16 +20,24 @@
 .price-dialog-form .price-feedback {
   margin: 0;
 }
+/* 每个字段一行，左右结构：标签在左右对齐，控件在右，与全局 .form-row 一致。 */
 .price-fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 16px;
 }
 .price-fields label {
   display: grid;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--color-text);
+  grid-template-columns: var(--form-label-width) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--form-label-gap);
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  line-height: 1.4;
+}
+.price-fields label > span {
+  text-align: right;
 }
 .price-fields input,
 .price-fields select {
@@ -47,7 +55,11 @@
   outline-offset: 2px;
 }
 @media (max-width: 640px) {
-  .price-fields {
+  .price-fields label {
     grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .price-fields label > span {
+    text-align: left;
   }
 }

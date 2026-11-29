@@ -155,13 +155,14 @@ test.describe('模型', () => {
     const dialog = modal(page)
     const modelFormRows = dialog.locator('.model-form-row')
     await expect(modelFormRows).toHaveCount(7)
+    // 带字段说明的标签后跟感叹号图标，说明文字悬停显示。
     await expect(modelFormRows.locator('.model-form-label')).toHaveText([
       '模型编码',
       '模型名称',
-      '模型厂商',
-      '模型类型',
-      '输入类型',
-      '最大输入长度',
+      '模型厂商!',
+      '模型类型!',
+      '输入类型!',
+      '最大输入长度!',
       '备注',
     ])
     await expect(dialog.getByLabel('模型类型', { exact: true })).toHaveValue('CHAT')

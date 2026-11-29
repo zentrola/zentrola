@@ -545,8 +545,8 @@ function deleteGroup() {
 }
 .group-form-row {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: var(--form-label-width) minmax(0, 1fr);
+  gap: var(--form-label-gap);
   align-items: start;
 }
 .group-form-label {

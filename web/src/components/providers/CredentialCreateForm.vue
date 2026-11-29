@@ -9,6 +9,7 @@ import {
 } from '../../providerCredentials'
 import { showErrorToast } from '../../toast'
 import type { Provider } from '../../types'
+import FieldHelp from '../FieldHelp.vue'
 import SubscriptionImport, { type SubscriptionInputMode } from './SubscriptionImport.vue'
 
 // 表单由外层弹窗的页脚按钮通过 form 属性提交。
@@ -89,9 +90,10 @@ async function save() {
       </div>
     </div>
     <div v-if="authType === 'API_KEY'" class="credential-form-row">
-      <label class="credential-form-label" for="credential-api-key">{{
-        t('resources.apiKey')
-      }}</label>
+      <div class="credential-form-label form-label-with-help">
+        <label for="credential-api-key">{{ t('resources.apiKey') }}</label>
+        <FieldHelp :text="t('resources.credentialHint')" symbol="!" />
+      </div>
       <div class="credential-form-control">
         <input
           id="credential-api-key"
@@ -105,9 +107,6 @@ async function save() {
         />
       </div>
     </div>
-    <p v-if="authType === 'API_KEY'" class="field-hint credential-form-hint">
-      {{ t('resources.credentialHint') }}
-    </p>
     <SubscriptionImport
       v-else
       v-model:mode="inputMode"
@@ -131,8 +130,8 @@ async function save() {
 }
 .credential-form-row {
   display: grid;
-  grid-template-columns: 86px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: var(--form-label-width) minmax(0, 1fr);
+  gap: var(--form-label-gap);
   align-items: start;
 }
 .credential-form-label {
@@ -145,9 +144,6 @@ async function save() {
 }
 .credential-form-control {
   min-width: 0;
-}
-.credential-form-hint {
-  margin: -2px 0 0 100px;
 }
 .subscription-import {
   display: grid;
@@ -162,9 +158,6 @@ async function save() {
   .credential-form-label {
     padding-top: 0;
     text-align: left;
-  }
-  .credential-form-hint {
-    margin-left: 0;
   }
 }
 </style>

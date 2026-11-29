@@ -1158,7 +1158,7 @@ test.describe('服务商', () => {
       exact: true,
     })
     await expect(proxyUrlCredentialHint).toHaveAttribute('tabindex', '0')
-    await expect(proxyUrlCredentialHint).toHaveAttribute('title', '用户名和密码将加密保存')
+    await expect(proxyUrlCredentialHint).toHaveAttribute('data-tooltip', '用户名和密码将加密保存')
     const proxyURLLabelBox = await dialog
         .locator('.proxy-url-row .provider-field-label')
         .boundingBox(),
@@ -1311,8 +1311,9 @@ test.describe('服务商', () => {
     await expect(credentialFormRows).toHaveCount(2)
     await expect(credentialFormRows.locator('.credential-form-label')).toHaveText([
       '认证方式',
-      'API Key',
+      'API Key!',
     ])
+    await expect(dialog.getByRole('img', { name: /API Key 仅录入时可见/ })).toHaveText('!')
     await expect(credentialFormRows.first()).toHaveCSS('grid-template-columns', /\S+ \S+/)
     const apiKeyInput = dialog.getByLabel('API Key', { exact: true })
     await expect(apiKeyInput).toHaveAttribute('type', 'text')

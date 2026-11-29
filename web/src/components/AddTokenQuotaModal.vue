@@ -4,6 +4,7 @@ import { api } from '../api'
 import { useAction, validText } from '../composables'
 import { activeLocale, t } from '../i18n'
 import { showErrorToast, showSuccessToast } from '../toast'
+import FieldHelp from './FieldHelp.vue'
 import Modal from './Modal.vue'
 
 const props = defineProps<{ name: string; path: string }>()
@@ -53,46 +54,52 @@ function submit() {
 
 <template>
   <Modal :title="t('tokenQuota.addTitle', { name })" :busy="busy" @close="emit('close')">
-    <form id="token-quota-form" @submit.prevent="submit">
-      <label>
-        <span class="quota-amount-label">
-          <span>{{ t('tokenQuota.amount') }}</span>
-          <strong v-if="formattedAmount">{{ formattedAmount }}</strong>
-        </span>
-        <input
-          v-model.trim="amount"
-          inputmode="numeric"
-          autocomplete="off"
-          required
-          autofocus
-          :placeholder="t('tokenQuota.amountPlaceholder')"
-          :disabled="busy"
-        />
-      </label>
-      <div class="quota-presets" role="group" :aria-label="t('tokenQuota.commonAmounts')">
-        <button
-          v-for="preset in presets"
-          :key="preset.value"
-          type="button"
-          class="quota-preset"
-          :class="{ selected: amount === preset.value }"
-          :aria-pressed="amount === preset.value"
-          :disabled="busy"
-          @click="amount = preset.value"
-        >
-          {{ t(preset.label) }}
-        </button>
+    <form id="token-quota-form" class="form-rows" @submit.prevent="submit">
+      <div class="form-row">
+        <div class="form-row-label form-label-with-help">
+          <label for="token-quota-amount">{{ t('tokenQuota.amount') }}</label>
+          <FieldHelp :text="t('tokenQuota.amountHint')" symbol="!" />
+        </div>
+        <div class="form-row-control">
+          <input
+            id="token-quota-amount"
+            v-model.trim="amount"
+            inputmode="numeric"
+            autocomplete="off"
+            required
+            autofocus
+            :placeholder="t('tokenQuota.amountPlaceholder')"
+            :disabled="busy"
+          />
+          <small v-if="formattedAmount" class="quota-amount-preview">{{ formattedAmount }}</small>
+          <div class="quota-presets" role="group" :aria-label="t('tokenQuota.commonAmounts')">
+            <button
+              v-for="preset in presets"
+              :key="preset.value"
+              type="button"
+              class="quota-preset"
+              :class="{ selected: amount === preset.value }"
+              :aria-pressed="amount === preset.value"
+              :disabled="busy"
+              @click="amount = preset.value"
+            >
+              {{ t(preset.label) }}
+            </button>
+          </div>
+        </div>
       </div>
-      <p class="quota-rule-hint muted">{{ t('tokenQuota.amountHint') }}</p>
-      <label>
-        {{ t('tokenQuota.reason') }}
-        <textarea
-          v-model.trim="reason"
-          rows="2"
-          :placeholder="t('tokenQuota.reasonPlaceholder')"
-          :disabled="busy"
-        ></textarea>
-      </label>
+      <div class="form-row">
+        <label class="form-row-label" for="token-quota-reason">{{ t('tokenQuota.reason') }}</label>
+        <div class="form-row-control">
+          <textarea
+            id="token-quota-reason"
+            v-model.trim="reason"
+            rows="2"
+            :placeholder="t('tokenQuota.reasonPlaceholder')"
+            :disabled="busy"
+          ></textarea>
+        </div>
+      </div>
     </form>
     <template #footer>
       <button type="button" class="button" :disabled="busy" @click="emit('close')">
@@ -110,29 +117,23 @@ function submit() {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  margin-top: -6px;
+  margin-top: 8px;
 }
-.quota-amount-label {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-}
-.quota-amount-label strong {
+.quota-amount-preview {
+  display: block;
+  margin-top: 4px;
   color: var(--color-text-muted);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
+  font-size: var(--font-size-small);
 }
 .quota-preset {
-  min-height: 34px;
-  padding: 5px 10px;
+  min-height: 28px;
+  padding: 3px 10px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   background: #f8fafc;
   color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--font-size-small);
+  font-weight: 500;
   transition:
     border-color 0.15s,
     background-color 0.15s,
@@ -151,10 +152,5 @@ function submit() {
 .quota-preset:focus-visible {
   outline: 2px solid rgb(37 99 235 / 22%);
   outline-offset: 2px;
-}
-.quota-rule-hint {
-  margin: 8px 0 16px;
-  font-size: 12px;
-  line-height: 1.5;
 }
 </style>

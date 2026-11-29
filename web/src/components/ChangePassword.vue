@@ -78,77 +78,89 @@ async function submit() {
       @submit.prevent="submit"
     >
       <input type="text" name="username" autocomplete="username" :value="username" hidden />
-      <label for="current-password"
-        >{{ t('passwordChange.current') }}
-        <input
-          id="current-password"
-          v-model="currentPassword"
-          name="currentPassword"
-          type="password"
-          autocomplete="current-password"
-          required
-          autofocus
-          :disabled="busy"
-          :aria-invalid="submitted && !!errors.currentPassword"
-          :aria-describedby="
-            submitted && errors.currentPassword ? 'current-password-error' : undefined
-          "
-        />
-      </label>
-      <p
-        v-if="submitted && errors.currentPassword"
-        id="current-password-error"
-        class="auth-field-error"
-        role="alert"
-      >
-        {{ errors.currentPassword }}
-      </p>
-      <label for="new-password"
-        >{{ t('passwordChange.new') }}
-        <input
-          id="new-password"
-          v-model="newPassword"
-          name="newPassword"
-          type="password"
-          autocomplete="new-password"
-          required
-          :disabled="busy"
-          :aria-invalid="submitted && !!errors.newPassword"
-          :aria-describedby="submitted && errors.newPassword ? 'new-password-error' : undefined"
-        />
-      </label>
-      <p
-        v-if="submitted && errors.newPassword"
-        id="new-password-error"
-        class="auth-field-error"
-        role="alert"
-      >
-        {{ errors.newPassword }}
-      </p>
-      <label for="confirm-new-password"
-        >{{ t('passwordChange.confirm') }}
-        <input
-          id="confirm-new-password"
-          v-model="confirmation"
-          name="confirmation"
-          type="password"
-          autocomplete="new-password"
-          required
-          :disabled="busy"
-          :aria-invalid="submitted && !!errors.confirmation"
-          :aria-describedby="
-            submitted && errors.confirmation ? 'confirm-new-password-error' : undefined
-          "
-        />
-      </label>
-      <p
-        v-if="submitted && errors.confirmation"
-        id="confirm-new-password-error"
-        class="auth-field-error"
-        role="alert"
-      >
-        {{ errors.confirmation }}
-      </p>
+      <div class="form-rows">
+        <div class="form-row">
+          <label class="form-row-label" for="current-password">{{
+            t('passwordChange.current')
+          }}</label>
+          <div class="form-row-control">
+            <input
+              id="current-password"
+              v-model="currentPassword"
+              name="currentPassword"
+              type="password"
+              autocomplete="current-password"
+              required
+              autofocus
+              :disabled="busy"
+              :aria-invalid="submitted && !!errors.currentPassword"
+              :aria-describedby="
+                submitted && errors.currentPassword ? 'current-password-error' : undefined
+              "
+            />
+            <p
+              v-if="submitted && errors.currentPassword"
+              id="current-password-error"
+              class="auth-field-error"
+              role="alert"
+            >
+              {{ errors.currentPassword }}
+            </p>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="form-row-label" for="new-password">{{ t('passwordChange.new') }}</label>
+          <div class="form-row-control">
+            <input
+              id="new-password"
+              v-model="newPassword"
+              name="newPassword"
+              type="password"
+              autocomplete="new-password"
+              required
+              :disabled="busy"
+              :aria-invalid="submitted && !!errors.newPassword"
+              :aria-describedby="submitted && errors.newPassword ? 'new-password-error' : undefined"
+            />
+            <p
+              v-if="submitted && errors.newPassword"
+              id="new-password-error"
+              class="auth-field-error"
+              role="alert"
+            >
+              {{ errors.newPassword }}
+            </p>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="form-row-label" for="confirm-new-password">{{
+            t('passwordChange.confirm')
+          }}</label>
+          <div class="form-row-control">
+            <input
+              id="confirm-new-password"
+              v-model="confirmation"
+              name="confirmation"
+              type="password"
+              autocomplete="new-password"
+              required
+              :disabled="busy"
+              :aria-invalid="submitted && !!errors.confirmation"
+              :aria-describedby="
+                submitted && errors.confirmation ? 'confirm-new-password-error' : undefined
+              "
+            />
+            <p
+              v-if="submitted && errors.confirmation"
+              id="confirm-new-password-error"
+              class="auth-field-error"
+              role="alert"
+            >
+              {{ errors.confirmation }}
+            </p>
+          </div>
+        </div>
+      </div>
     </form>
     <template #footer>
       <button type="button" class="button" :disabled="busy" @click="emit('close')">
