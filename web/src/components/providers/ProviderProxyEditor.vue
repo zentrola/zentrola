@@ -202,10 +202,10 @@ function removeHeader(index: number) {
 .provider-field-label {
   display: block;
   margin: 0;
-  padding-top: 10px;
+  padding-top: var(--form-label-offset);
   color: var(--color-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--font-size-body);
+  font-weight: 500;
   line-height: 1.4;
   text-align: right;
 }
@@ -224,7 +224,7 @@ function removeHeader(index: number) {
 .proxy-switch-field {
   display: flex;
   align-items: center;
-  min-height: 40px;
+  min-height: var(--control-height);
 }
 .proxy-fields {
   display: grid;
@@ -323,8 +323,8 @@ function removeHeader(index: number) {
   font-weight: 600;
 }
 .proxy-header-remove {
-  width: 36px;
-  height: 40px;
+  width: var(--control-height);
+  height: var(--control-height);
   color: var(--color-danger);
 }
 .proxy-header-remove:hover:not(:disabled) {

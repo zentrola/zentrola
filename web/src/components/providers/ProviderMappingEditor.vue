@@ -306,8 +306,8 @@ function updateUpstreamModelCode(modelId: string, event: Event) {
   color: #92a0af;
 }
 .mapping-search-box input[type='search'] {
-  min-height: 36px;
-  padding: 7px 36px 7px 11px;
+  min-height: var(--control-height);
+  padding: 5px 36px 5px 10px;
   font-size: 12px;
   background: #f8fafc;
 }

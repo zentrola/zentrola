@@ -274,11 +274,8 @@ watch(
 }
 .operation-filter select {
   width: 160px;
-  padding-top: 9px;
-  padding-bottom: 9px;
   background: var(--color-surface);
   border-color: var(--color-border);
-  font-size: 12px;
 }
 @media (max-width: 760px) {
   .operation-filter {

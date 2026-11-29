@@ -138,7 +138,7 @@ async function save() {
 .credential-form-label {
   display: block;
   margin: 0;
-  padding-top: 10px;
+  padding-top: var(--form-label-offset);
   color: var(--color-text-secondary);
   line-height: 1.4;
   text-align: right;

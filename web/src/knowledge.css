@@ -12,10 +12,10 @@
 .kb-form-label {
   display: block;
   margin: 0;
-  padding-top: 10px;
+  padding-top: var(--form-label-offset);
   color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--font-size-body);
+  font-weight: 500;
   line-height: 1.4;
   text-align: right;
 }
@@ -79,9 +79,6 @@
 }
 .kb-filter select {
   width: 132px;
-  padding-top: 9px;
-  padding-bottom: 9px;
-  font-size: 12px;
 }
 .kb-picker {
   display: grid;
@@ -447,7 +444,7 @@
   justify-items: center;
   gap: 6px;
   margin: 0;
-  padding: 24px;
+  padding: var(--space-card);
   border: 1px dashed var(--color-border);
   border-radius: var(--radius-card);
   color: var(--color-text-secondary);
@@ -503,7 +500,7 @@
 .kb-search-form {
   display: grid;
   gap: 12px;
-  padding: 16px 24px;
+  padding: 12px var(--space-panel-x);
 }
 .kb-search-filters {
   display: grid;

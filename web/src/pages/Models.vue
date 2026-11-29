@@ -320,11 +320,8 @@ function deleteModel() {
 }
 .model-publisher-filter select {
   width: 144px;
-  padding-top: 9px;
-  padding-bottom: 9px;
   background: var(--color-surface);
   border-color: var(--color-border);
-  font-size: 12px;
 }
 @media (max-width: 640px) {
   .model-publisher-filter {

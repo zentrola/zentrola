@@ -276,13 +276,9 @@ function openRuntime(provider: Provider) {
   padding-right: 14px;
 }
 .providers-table td {
-  height: 58px;
+  height: 52px;
   padding-top: 7px;
   padding-bottom: 7px;
-}
-.providers-table .avatar {
-  width: 36px;
-  height: 36px;
 }
 .provider-name-column {
   width: 300px;
