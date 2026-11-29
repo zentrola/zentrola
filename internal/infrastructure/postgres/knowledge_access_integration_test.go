@@ -71,6 +71,33 @@ func TestGroupKnowledgeBaseAccessIntegration(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM operation_log WHERE operation_type='GROUP_KNOWLEDGE_BASE_GRANT'`).Scan(&grants); err != nil || grants != 3 {
 		t.Fatalf("grant audits=%d err=%v", grants, err)
 	}
+	authorized := func(id int64) []int64 {
+		t.Helper()
+		base, err := service.KnowledgeBase(ctx, actor, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := make([]int64, len(base.AuthorizedGroups))
+		for index, group := range base.AuthorizedGroups {
+			result[index] = group.ID
+		}
+		return result
+	}
+	if got := authorized(1); !slices.Equal(got, []int64{802, 801}) {
+		t.Fatalf("authorized groups of base 1: %v", got)
+	}
+	listed, err := service.KnowledgeBases(ctx, actor, kb.Page{Limit: 10}, kb.BaseFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, base := range listed.Items {
+		if base.ID == 13 && len(base.AuthorizedGroups) != 0 {
+			t.Fatalf("ungranted base lists groups: %+v", base.AuthorizedGroups)
+		}
+		if base.ID == 12 && (len(base.AuthorizedGroups) != 1 || base.AuthorizedGroups[0].Name != "销售组") {
+			t.Fatalf("base 12 groups in list: %+v", base.AuthorizedGroups)
+		}
+	}
 	page, err := groups.GroupKnowledgeBases(ctx, actor, 802, mgmt.Page{Limit: 1})
 	if err != nil || page.Total != 2 || len(page.Items) != 1 || page.Items[0].ID != 12 {
 		t.Fatalf("group knowledge bases page: %+v err=%v", page, err)
@@ -137,6 +164,9 @@ func TestGroupKnowledgeBaseAccessIntegration(t *testing.T) {
 	}
 	if err := groups.DeleteGroup(ctx, actor, 801, appsec.RequestMeta{}); err != nil {
 		t.Fatal(err)
+	}
+	if got := authorized(1); len(got) != 0 {
+		t.Fatalf("deleted or revoked groups still listed: %v", got)
 	}
 	if err := service.DeleteKnowledgeBase(ctx, actor, 12, appsec.RequestMeta{}); err != nil {
 		t.Fatal(err)

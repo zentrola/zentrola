@@ -15162,6 +15162,25 @@
                 }
             }
         },
+        "knowledge.AuthorizedGroup": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "ACTIVE",
+                        "DISABLED"
+                    ]
+                }
+            }
+        },
         "knowledge.CallerSearchHit": {
             "type": "object",
             "properties": {
@@ -15496,6 +15515,13 @@
             "properties": {
                 "articleCount": {
                     "type": "integer"
+                },
+                "authorizedGroups": {
+                    "description": "AuthorizedGroups 是授权了该知识库的分组，只读展示；授权在用户分组上配置。没有授权时为空数组。",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/knowledge.AuthorizedGroup"
+                    }
                 },
                 "chunkConfigVersion": {
                     "type": "integer"
