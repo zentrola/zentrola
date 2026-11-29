@@ -134,8 +134,8 @@ export default {
     create: '添加文章',
     edit: '编辑文章',
     editAction: '编辑',
-    write: '编辑',
-    preview: '预览',
+    contentHint:
+      '正文按 Markdown 解析，标题层级决定切块结构；保存并处理完成后，可在列表的“切块”中查看实际切块结果。',
     contentPlaceholder: '使用 Markdown 编写正文，标题层级会用于切块',
     reprocessHint: '正文已修改，保存后将重新切块并向量化。',
     loadFailed: '文章加载失败，请刷新后重试',

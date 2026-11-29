@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { t } from '../../i18n'
 import type { KnowledgeCategory } from '../../knowledge'
-import { flattenCategories, markdownPreview, type ArticleForm } from '../../knowledgeRules'
+import { flattenCategories, type ArticleForm } from '../../knowledgeRules'
 import Modal from '../Modal.vue'
 
-// 编写或修改文章（展示组件）：标题、分类、排序与 Markdown 正文，正文旁实时预览。
+// 编写或修改文章（展示组件）：标题、分类、排序与 Markdown 正文。不做渲染预览：正文给切块与模型使用，
+// 实际结构以后端切块结果为准，在列表的切块查看中确认。
 // contentChanged 为 true 时提示保存后会重新处理。
 const props = defineProps<{
   editing: boolean
@@ -16,10 +17,7 @@ const props = defineProps<{
   busy: boolean
 }>()
 const emit = defineEmits<{ close: []; submit: [] }>()
-const tab = ref<'edit' | 'preview'>('edit')
 const nodes = computed(() => flattenCategories(props.categories))
-// 预览只渲染转义后的受限 Markdown，不解析链接、图片和 HTML。
-const preview = computed(() => markdownPreview(props.form.content))
 </script>
 <template>
   <Modal
@@ -73,43 +71,19 @@ const preview = computed(() => markdownPreview(props.form.content))
             t('knowledge.article.content')
           }}</label>
           <div class="form-row-control">
-            <div class="kb-editor-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                :aria-selected="tab === 'edit'"
-                :class="{ active: tab === 'edit' }"
-                @click="tab = 'edit'"
-              >
-                {{ t('knowledge.article.write') }}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                :aria-selected="tab === 'preview'"
-                :class="{ active: tab === 'preview' }"
-                @click="tab = 'preview'"
-              >
-                {{ t('knowledge.article.preview') }}
-              </button>
-            </div>
-            <div class="kb-editor" :class="`show-${tab}`">
-              <textarea
-                id="kb-article-content"
-                v-model="form.content"
-                class="kb-editor-input"
-                :placeholder="t('knowledge.article.contentPlaceholder')"
-                required
-                spellcheck="false"
-                :disabled="busy"
-              />
-              <!-- eslint-disable-next-line vue/no-v-html -->
-              <div
-                class="kb-markdown kb-editor-preview"
-                :aria-label="t('knowledge.article.preview')"
-                v-html="preview"
-              />
-            </div>
+            <textarea
+              id="kb-article-content"
+              v-model="form.content"
+              class="kb-editor-input"
+              :placeholder="t('knowledge.article.contentPlaceholder')"
+              aria-describedby="kb-article-content-hint"
+              required
+              spellcheck="false"
+              :disabled="busy"
+            />
+            <p id="kb-article-content-hint" class="kb-hint">
+              {{ t('knowledge.article.contentHint') }}
+            </p>
           </div>
         </div>
       </div>

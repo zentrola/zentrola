@@ -146,8 +146,8 @@ export default {
     create: 'Add article',
     edit: 'Edit article',
     editAction: 'Edit',
-    write: 'Write',
-    preview: 'Preview',
+    contentHint:
+      'Content is parsed as Markdown and headings shape the chunks. After it is processed, open Chunks in the list to see the actual result.',
     contentPlaceholder: 'Write in Markdown; headings are used when chunking',
     reprocessHint: 'The content changed. It will be chunked and embedded again after saving.',
     loadFailed: 'The article could not be loaded. Refresh and try again',
