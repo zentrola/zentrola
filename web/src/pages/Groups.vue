@@ -552,10 +552,10 @@ function deleteGroup() {
 .group-form-label {
   display: block;
   margin: 0;
-  padding-top: 10px;
+  padding-top: var(--form-label-offset);
   color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--font-size-body);
+  font-weight: 500;
   line-height: 1.4;
   text-align: right;
 }

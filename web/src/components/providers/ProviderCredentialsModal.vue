@@ -139,7 +139,7 @@ const creating = ref(false)
 .credential-list-head h3 {
   margin: 0;
   color: var(--color-text);
-  font-size: 17px;
+  font-size: var(--font-size-title);
   line-height: 1.35;
 }
 .credential-title-line .status {
@@ -221,7 +221,7 @@ const creating = ref(false)
 }
 .credential-empty strong {
   color: var(--color-text);
-  font-size: 14px;
+  font-size: var(--font-size-body);
 }
 .credential-empty p {
   margin: 0;

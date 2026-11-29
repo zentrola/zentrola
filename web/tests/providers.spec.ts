@@ -812,7 +812,7 @@ test.describe('服务商', () => {
     await expect(providerSearchInput).toHaveAttribute('placeholder', '请输入服务商名称')
     await expect
       .poll(() => providerSearchInput.evaluate((input) => getComputedStyle(input).paddingLeft))
-      .toBe('12px')
+      .toBe('10px')
     await expect(providerSearch.locator('.search-box > svg')).toHaveCount(0)
     await expect(
       providerSearch.getByRole('button', { name: '搜索', exact: true }).locator('svg'),

@@ -299,7 +299,7 @@ onBeforeUnmount(() => {
 .initialization-title h2 {
   margin: 0;
   color: var(--color-text);
-  font-size: 17px;
+  font-size: var(--font-size-title);
   line-height: 1.5;
 }
 .initialization-title p {
@@ -317,7 +317,7 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--line);
 }
 .initialization-actions .button {
-  min-height: 36px;
+  min-height: var(--control-height);
   padding: 7px 13px;
 }
 :global(.initialization-tour-target) {

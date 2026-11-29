@@ -204,7 +204,7 @@ async function copyExample() {
 .api-docs-panel h3 {
   margin: 0;
   color: var(--color-text);
-  font-size: 14px;
+  font-size: var(--font-size-body);
 }
 .api-docs-connection {
   display: grid;

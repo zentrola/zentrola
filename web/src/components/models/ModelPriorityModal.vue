@@ -177,7 +177,7 @@ onBeforeUnmount(() => {
   background: transparent;
 }
 .model-priority-table td {
-  height: 56px;
+  height: 48px;
   padding: 8px;
 }
 .model-priority-table th:first-child,
@@ -208,9 +208,9 @@ onBeforeUnmount(() => {
 }
 .model-priority-value input {
   width: 64px;
-  min-height: 36px;
+  min-height: var(--control-height);
   padding: 6px 8px;
-  font-size: 14px;
+  font-size: var(--font-size-body);
   text-align: center;
 }
 </style>
