@@ -437,6 +437,12 @@ label textarea {
 .form-row-control {
   min-width: 0;
 }
+/* 必填字段标签后的星号；模型、分组等组件内也有同样的定义。 */
+.required-label::after {
+  content: '*';
+  margin-left: 4px;
+  color: var(--danger);
+}
 .form-row-control > .auth-field-error {
   margin: 6px 0 0;
   color: var(--danger);
