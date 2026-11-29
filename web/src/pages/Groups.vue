@@ -21,6 +21,7 @@ import ListSearch from '../components/ListSearch.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import GroupModelSelector from '../components/GroupModelSelector.vue'
 import GroupKnowledgeBaseSelector from '../components/GroupKnowledgeBaseSelector.vue'
+import FieldHelp from '../components/FieldHelp.vue'
 import { selectableKnowledgeBaseIDs, useGroupKnowledgeBases } from '../groupKnowledgeBases'
 import TableScroll from '../components/TableScroll.vue'
 import TechnicalValue from '../components/TechnicalValue.vue'
@@ -401,7 +402,10 @@ function deleteGroup() {
         </div>
         <div class="form-row">
           <div id="create-knowledge-title" class="form-row-label group-model-label">
-            {{ t('groups.knowledgeBases') }}
+            <span class="group-label-with-help">
+              {{ t('groups.knowledgeBases') }}
+              <FieldHelp :text="t('groups.knowledgeBaseHint')" symbol="!" />
+            </span>
           </div>
           <section class="form-row-control" aria-labelledby="create-knowledge-title">
             <GroupKnowledgeBaseSelector
@@ -499,7 +503,10 @@ function deleteGroup() {
         </div>
         <div class="form-row">
           <div id="edit-knowledge-title" class="form-row-label group-model-label">
-            {{ t('groups.knowledgeBases') }}
+            <span class="group-label-with-help">
+              {{ t('groups.knowledgeBases') }}
+              <FieldHelp :text="t('groups.knowledgeBaseHint')" symbol="!" />
+            </span>
           </div>
           <section class="form-row-control" aria-labelledby="edit-knowledge-title">
             <GroupKnowledgeBaseSelector
@@ -612,6 +619,11 @@ function deleteGroup() {
 }
 .group-model-label {
   padding-top: 2px;
+}
+.group-label-with-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 @media (max-width: 640px) {
   .group-model-label {

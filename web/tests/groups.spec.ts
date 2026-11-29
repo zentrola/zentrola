@@ -24,9 +24,16 @@ test.describe('用户分组', () => {
     await expect(createFormRows.locator('.form-row-label')).toHaveText([
       '名称',
       '访问模型',
-      '知识库',
+      /^知识库\s*!$/,
       '备注',
     ])
+    const knowledgeHelp = createFormRows.nth(2).locator('.form-row-label .field-help')
+    await expect(knowledgeHelp).toHaveText('!')
+    await expect(knowledgeHelp).toHaveAttribute(
+      'aria-label',
+      '勾选后，组内成员和应用可用 Access Key 检索该知识库，保存后生效。停用的知识库不能新增授权；权限取所在分组的并集。',
+    )
+    await expect(createFormRows.nth(2).locator('.form-row-control')).not.toContainText('勾选后')
     await expect(createFormRows.first()).toHaveCSS('grid-template-columns', /\S+ \S+/)
     await expect(createDialog.getByLabel('名称', { exact: true })).toHaveAttribute('required', '')
     await expect(createFormRows.nth(1).locator('.form-row-label')).toHaveClass(/required-label/)
