@@ -394,12 +394,14 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		}
 	}()
 	// 知识库服务依赖网关的内部向量化（检索时把问题向量化），在网关服务之后创建。
+	knowledgeStore := postgres.NewKnowledgeStore(pool, ids, logger)
 	knowledgeService := knowledgeapp.New(
-		postgres.NewKnowledgeStore(pool, ids, logger), ids, postgres.NewKnowledgeVectorIndexes(pool, logger),
+		knowledgeStore, ids, postgres.NewKnowledgeVectorIndexes(pool, logger),
 		knowledgeapp.WithLogger(logger), knowledgeapp.WithFileStore(knowledgeFiles),
 		knowledgeapp.WithUploadLimits(cfg.Knowledge.UploadMaxBytes, cfg.Knowledge.UploadMaxFiles),
 		knowledgeapp.WithSearch(postgres.NewKnowledgeSearchStore(pool, logger), knowledgeEmbedder{gatewayService}),
 		knowledgeapp.WithReranker(knowledgeReranker{gatewayService}),
+		knowledgeapp.WithCallerStore(knowledgeStore),
 	)
 	// 建索引在后台执行，退出时在期限内等待；中断留下的无效索引会在下次维护或处理时重建，不影响退出结果。
 	defer func() {

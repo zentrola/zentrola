@@ -145,13 +145,22 @@ type SearchStore interface {
 	SearchChunks(ctx context.Context, ids []int64) ([]SearchChunk, error)
 }
 
+// RerankInput 是一次重排序请求；CallerPrincipalID 为 0 时用量记在 SYSTEM 主体名下。
+type RerankInput struct {
+	ModelID           int64
+	KnowledgeBaseID   int64
+	CallerPrincipalID int64
+	Query             string
+	Documents         []string
+}
+
 type RerankResult struct {
 	Index int
 	Score float64
 }
 
 type Reranker interface {
-	Rerank(context.Context, int64, int64, string, []string) ([]RerankResult, error)
+	Rerank(context.Context, RerankInput) ([]RerankResult, error)
 }
 
 func WithReranker(reranker Reranker) Option {
@@ -167,6 +176,14 @@ func WithSearch(store SearchStore, embedder Embedder) Option {
 // RRF 融合。向量化失败时只用关键词检索（KEYWORD_ONLY），拆不出关键词时只用向量检索（VECTOR_ONLY）。
 // 重新处理中照常混合检索，只是结果不完整。停用的知识库不能检索。
 func (s *Service) Search(ctx context.Context, actor admin.Identity, knowledgeBaseID int64, input SearchInput) (SearchResult, error) {
+	return s.runSearch(ctx, knowledgeBaseID, input, 0, func(load func(searchSource) error) error {
+		return s.store.Read(ctx, actor, func(r Reader) error { return load(r) })
+	})
+}
+
+// runSearch 执行混合检索；read 在事务中调用 load 加载知识库与分类。callerID 非零时问题向量化与重排序记在调用方名下。
+func (s *Service) runSearch(ctx context.Context, knowledgeBaseID int64, input SearchInput, callerID int64,
+	read func(load func(searchSource) error) error) (SearchResult, error) {
 	started := time.Now()
 	input.Query = strings.TrimSpace(input.Query)
 	if input.TopK == 0 {
@@ -182,7 +199,7 @@ func (s *Service) Search(ctx context.Context, actor admin.Identity, knowledgeBas
 	var base KnowledgeBase
 	var categories []Category
 	var categoryIDs []int64
-	err := s.store.Read(ctx, actor, func(r Reader) error {
+	err := read(func(r searchSource) error {
 		var err error
 		if base, err = r.KnowledgeBase(ctx, knowledgeBaseID); err != nil {
 			return err
@@ -227,6 +244,7 @@ func (s *Service) Search(ctx context.Context, actor admin.Identity, knowledgeBas
 		embedCtx, cancel := context.WithTimeout(ctx, searchEmbedTimeout)
 		vectors, err := s.embedder.Embed(embedCtx, EmbedInput{
 			KnowledgeBaseID: knowledgeBaseID, ModelID: base.EmbeddingModelID, Dimensions: base.EmbeddingDimensions, Inputs: []string{input.Query},
+			CallerPrincipalID: callerID,
 		})
 		cancel()
 		embedMs = time.Since(embedStarted).Milliseconds()
@@ -261,6 +279,9 @@ func (s *Service) Search(ctx context.Context, actor admin.Identity, knowledgeBas
 		return SearchResult{}, err
 	}
 	switch {
+	case errors.Is(embedErr, ErrQuotaExceeded):
+		// 额度用完时拒绝检索，不降级为关键词检索。
+		return SearchResult{}, ErrQuotaExceeded
 	case embedErr != nil && len(result.Keywords) == 0:
 		s.logger.WarnContext(ctx, "knowledge search query embedding failed", "knowledge_base_id", knowledgeBaseID,
 			"reason", failureMessage(embedErr), "error_code", "KNOWLEDGE_SEARCH_EMBED_FAILED")
@@ -321,7 +342,10 @@ func (s *Service) Search(ctx context.Context, actor admin.Identity, knowledgeBas
 				}
 				rerankStarted := time.Now()
 				rerankCtx, cancel := context.WithTimeout(ctx, searchRerankTimeout)
-				ranked, err := s.reranker.Rerank(rerankCtx, *base.RerankModelID, knowledgeBaseID, input.Query, documents)
+				ranked, err := s.reranker.Rerank(rerankCtx, RerankInput{
+					ModelID: *base.RerankModelID, KnowledgeBaseID: knowledgeBaseID, CallerPrincipalID: callerID,
+					Query: input.Query, Documents: documents,
+				})
 				cancel()
 				result.Timing.RerankMs = time.Since(rerankStarted).Milliseconds()
 				if err != nil || !validRerankOrder(ranked, len(result.Results)) {

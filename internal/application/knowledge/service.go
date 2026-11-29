@@ -32,6 +32,7 @@ type Service struct {
 	search   SearchStore
 	embedder Embedder
 	reranker Reranker
+	callers  CallerStore
 
 	// runIndexTask 在后台执行向量索引维护；indexTasks 让 Close 等待进行中的任务，indexMu 让任务串行执行。
 	runIndexTask func(func())

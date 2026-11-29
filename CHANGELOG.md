@@ -4,6 +4,23 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [Unreleased]
+
+### Added / 新增
+
+- Knowledge bases can be granted to user groups. Members and applications in an enabled group can list the granted knowledge bases, read their categories, and search them with their Access Key through `GET /api/v1/me/knowledge-bases`, `GET /api/v1/me/knowledge-bases/{id}/categories`, and `POST /api/v1/me/knowledge-bases/{id}/search`. Access is denied by default and is the union of all groups. Administrators select the knowledge bases when creating or editing a group, or through `GET/PUT/DELETE /api/v1/groups/{id}/knowledge-bases[/{knowledgeBaseId}]`; `PUT /api/v1/groups/{id}` keeps the existing grants when `knowledgeBaseIds` is omitted. See [Knowledge base](docs/knowledge-base.md#9-search-by-members-and-applications).
+- 知识库可以授权给用户分组。启用分组内的成员和应用可用 Access Key 通过 `GET /api/v1/me/knowledge-bases`、`GET /api/v1/me/knowledge-bases/{id}/categories`、`POST /api/v1/me/knowledge-bases/{id}/search` 列出已授权的知识库、读取分类并检索。默认拒绝，多个分组取并集。管理员在新建或编辑分组时勾选知识库，也可调用 `GET/PUT/DELETE /api/v1/groups/{id}/knowledge-bases[/{knowledgeBaseId}]`；`PUT /api/v1/groups/{id}` 不传 `knowledgeBaseIds` 时保留现有授权。见[知识库](docs/knowledge-base.zh-CN.md#9-成员与应用检索)。
+
+### Changed / 变更
+
+- Embedding and rerank tokens of searches by members and applications are recorded under the caller and the groups that grant the knowledge base, and are subject to their monthly quotas (429 `BUDGET_EXCEEDED`). Background processing and the admin Search test are still recorded under the built-in system principal.
+- 成员和应用检索时的向量化与重排序 Token 记在调用方及授权该知识库的分组名下，并受其月度额度限制（429 `BUDGET_EXCEEDED`）；后台处理与管理员“检索测试”仍记在内置系统主体名下。
+
+### Database / 数据库
+
+- Migration `00076` adds the table `principal_group_knowledge_base_permission` and the operation types `GROUP_KNOWLEDGE_BASE_GRANT` and `GROUP_KNOWLEDGE_BASE_REVOKE`. It only adds objects and is backward compatible.
+- 迁移 `00076` 新增表 `principal_group_knowledge_base_permission` 与操作类型 `GROUP_KNOWLEDGE_BASE_GRANT`、`GROUP_KNOWLEDGE_BASE_REVOKE`，只新增对象，向后兼容。
+
 ## [1.4.1] - 2026-11-29
 
 ### Security / 安全

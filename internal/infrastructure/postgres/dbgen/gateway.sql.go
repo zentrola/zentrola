@@ -249,6 +249,42 @@ func (q *Queries) GatewayIdentityActive(ctx context.Context, arg GatewayIdentity
 	return exists, err
 }
 
+const gatewayKnowledgeQuotaConfiguration = `-- name: GatewayKnowledgeQuotaConfiguration :one
+SELECT p.monthly_token_limit,
+       COALESCE(
+           jsonb_agg(DISTINCT jsonb_build_object('id', g.id, 'limit', g.monthly_token_limit))
+               FILTER (WHERE permission.group_id IS NOT NULL),
+           '[]'::jsonb
+       )::text AS group_quotas
+FROM principal p
+LEFT JOIN principal_group_membership membership
+    ON membership.principal_id=p.id AND NOT membership.is_deleted
+LEFT JOIN principal_group g
+    ON g.id=membership.group_id AND NOT g.is_deleted AND g.status='ACTIVE'
+LEFT JOIN principal_group_knowledge_base_permission permission
+    ON permission.group_id=g.id AND permission.knowledge_base_id=$1 AND NOT permission.is_deleted
+WHERE p.id=$2 AND NOT p.is_deleted
+GROUP BY p.id, p.monthly_token_limit
+`
+
+type GatewayKnowledgeQuotaConfigurationParams struct {
+	KnowledgeBaseID int64
+	PrincipalID     int64
+}
+
+type GatewayKnowledgeQuotaConfigurationRow struct {
+	MonthlyTokenLimit *int64
+	GroupQuotas       string
+}
+
+// 成员或应用检索知识库时的额度：个人月额度与授权了该知识库的启用分组；不要求调用方对向量模型有授权。
+func (q *Queries) GatewayKnowledgeQuotaConfiguration(ctx context.Context, arg GatewayKnowledgeQuotaConfigurationParams) (GatewayKnowledgeQuotaConfigurationRow, error) {
+	row := q.db.QueryRow(ctx, gatewayKnowledgeQuotaConfiguration, arg.KnowledgeBaseID, arg.PrincipalID)
+	var i GatewayKnowledgeQuotaConfigurationRow
+	err := row.Scan(&i.MonthlyTokenLimit, &i.GroupQuotas)
+	return i, err
+}
+
 const gatewayModel = `-- name: GatewayModel :one
 SELECT id,model_code,display_name,status,model_type FROM model WHERE model_code=$1 AND NOT is_deleted
 `

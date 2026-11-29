@@ -256,7 +256,7 @@ test.describe('布局与综合流程', () => {
     const createdGroupRow = page.getByRole('row').filter({ hasText: '平台研发组' })
     await createdGroupRow.locator('summary').click()
     await createdGroupRow.getByRole('button', { name: '删除', exact: true }).click()
-    await expect(modal(page)).toContainText('用户关联和模型授权将失效')
+    await expect(modal(page)).toContainText('用户关联、模型授权和知识库授权将失效')
     await modal(page).getByRole('button', { name: '删除', exact: true }).click()
     await expect(page.getByRole('row').filter({ hasText: '平台研发组' })).toHaveCount(0)
     expect(state.relationships.has(`groups/${createdGroup.id}/models`)).toBe(false)

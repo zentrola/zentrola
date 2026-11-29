@@ -75,6 +75,40 @@ test.describe('知识库', () => {
     expect(saved?.rerankModelId).toBeNull()
     expect(saved?.maxVectorDistance).toBe(0.65)
   })
+  test('列表与编辑弹窗只读显示授权分组，新建后提示去分组授权', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push(embeddingModel)
+    state.knowledge.bases[0].authorizedGroups = [
+      { id: '52', name: '客服组', status: 'ACTIVE' },
+      { id: '51', name: '研发组', status: 'DISABLED' },
+    ]
+    await signIn(page, 'home')
+    await navigateTo(page, '知识库')
+    await expect(page.getByRole('columnheader', { name: '授权分组' })).toBeVisible()
+    const row = page.getByRole('row').filter({ hasText: '产品手册' })
+    await expect(row).toContainText('客服组、研发组（已停用）')
+
+    await row.getByRole('button', { name: '编辑', exact: true }).click()
+    const dialog = modal(page)
+    await expect(dialog.locator('.kb-authorized-groups')).toHaveText('客服组、研发组（已停用）')
+    const help = dialog.locator('.form-row').filter({ hasText: '授权分组' }).locator('.field-help')
+    await expect(help).toHaveText('!')
+    await expect(help).toHaveAttribute('aria-label', /授权在“用户分组”页修改/)
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await page.getByRole('button', { name: '新建知识库' }).click()
+    await expect(dialog.locator('.kb-authorized-groups')).toHaveCount(0)
+    await dialog.getByLabel('知识库名称').fill('未授权的库')
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('91')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.locator('.toast')).toContainText(
+      '知识库已创建。在“用户分组”中授权后，成员和应用才能检索。',
+    )
+    await expect(page.getByRole('row').filter({ hasText: '未授权的库' })).toContainText('-')
+  })
+
   test('重排序模型不可用时显示对应提示', async ({ page }) => {
     const state = await fixture(page)
     state.models.push(embeddingModel, rerankModel)
@@ -141,7 +175,9 @@ test.describe('知识库', () => {
     await expect(dialog.getByLabel('说明')).toHaveValue('对外产品资料')
     await expect(dialog.getByLabel('向量模型', { exact: true })).toHaveValue('91')
     await expect(dialog.getByLabel('向量维度')).toHaveValue('1024')
+    // 编辑时多一行只读的“授权分组”，同样带感叹号提示。
     await expect(dialog.locator('.form-label-with-help .field-help')).toHaveText([
+      '!',
       '!',
       '!',
       '!',

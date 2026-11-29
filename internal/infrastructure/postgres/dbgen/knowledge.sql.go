@@ -536,7 +536,12 @@ SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code
        ((SELECT count(*) FROM knowledge_article a WHERE a.knowledge_base_id=kb.id AND a.status IN ('PENDING','PROCESSING'))
         + (SELECT count(*) FROM knowledge_file f WHERE f.knowledge_base_id=kb.id AND f.status IN ('PENDING','PROCESSING')))::bigint AS pending_count,
        ((SELECT count(*) FROM knowledge_article a WHERE a.knowledge_base_id=kb.id AND a.status='FAILED')
-        + (SELECT count(*) FROM knowledge_file f WHERE f.knowledge_base_id=kb.id AND f.status='FAILED'))::bigint AS failed_count
+        + (SELECT count(*) FROM knowledge_file f WHERE f.knowledge_base_id=kb.id AND f.status='FAILED'))::bigint AS failed_count,
+       -- 授权了该知识库的分组（只读展示）：未删除的授权与分组，按分组 ID 倒序。
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('id', g.id::text, 'name', g.group_name, 'status', g.status) ORDER BY g.id DESC)
+                 FROM principal_group_knowledge_base_permission p
+                 JOIN principal_group g ON g.id=p.group_id AND NOT g.is_deleted
+                 WHERE p.knowledge_base_id=kb.id AND NOT p.is_deleted), '[]'::jsonb)::text AS authorized_groups
 FROM knowledge_base kb
 JOIN model m ON m.id=kb.embedding_model_id
 LEFT JOIN model rm ON rm.id=kb.rerank_model_id
@@ -569,6 +574,7 @@ type KnowledgeBaseRow struct {
 	ChunkCount          int64
 	PendingCount        int64
 	FailedCount         int64
+	AuthorizedGroups    string
 }
 
 func (q *Queries) KnowledgeBase(ctx context.Context, id int64) (KnowledgeBaseRow, error) {
@@ -600,6 +606,7 @@ func (q *Queries) KnowledgeBase(ctx context.Context, id int64) (KnowledgeBaseRow
 		&i.ChunkCount,
 		&i.PendingCount,
 		&i.FailedCount,
+		&i.AuthorizedGroups,
 	)
 	return i, err
 }
@@ -628,7 +635,12 @@ SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code
        ((SELECT count(*) FROM knowledge_article a WHERE a.knowledge_base_id=kb.id AND a.status IN ('PENDING','PROCESSING'))
         + (SELECT count(*) FROM knowledge_file f WHERE f.knowledge_base_id=kb.id AND f.status IN ('PENDING','PROCESSING')))::bigint AS pending_count,
        ((SELECT count(*) FROM knowledge_article a WHERE a.knowledge_base_id=kb.id AND a.status='FAILED')
-        + (SELECT count(*) FROM knowledge_file f WHERE f.knowledge_base_id=kb.id AND f.status='FAILED'))::bigint AS failed_count
+        + (SELECT count(*) FROM knowledge_file f WHERE f.knowledge_base_id=kb.id AND f.status='FAILED'))::bigint AS failed_count,
+       -- 授权了该知识库的分组（只读展示）：未删除的授权与分组，按分组 ID 倒序。
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('id', g.id::text, 'name', g.group_name, 'status', g.status) ORDER BY g.id DESC)
+                 FROM principal_group_knowledge_base_permission p
+                 JOIN principal_group g ON g.id=p.group_id AND NOT g.is_deleted
+                 WHERE p.knowledge_base_id=kb.id AND NOT p.is_deleted), '[]'::jsonb)::text AS authorized_groups
 FROM knowledge_base kb
 JOIN model m ON m.id=kb.embedding_model_id
 LEFT JOIN model rm ON rm.id=kb.rerank_model_id
@@ -673,6 +685,7 @@ type KnowledgeBasesRow struct {
 	ChunkCount          int64
 	PendingCount        int64
 	FailedCount         int64
+	AuthorizedGroups    string
 }
 
 func (q *Queries) KnowledgeBases(ctx context.Context, arg KnowledgeBasesParams) ([]KnowledgeBasesRow, error) {
@@ -715,6 +728,7 @@ func (q *Queries) KnowledgeBases(ctx context.Context, arg KnowledgeBasesParams) 
 			&i.ChunkCount,
 			&i.PendingCount,
 			&i.FailedCount,
+			&i.AuthorizedGroups,
 		); err != nil {
 			return nil, err
 		}

@@ -1,5 +1,5 @@
 import { validText } from './composables'
-import type { KnowledgeBase, KnowledgeCategory } from './knowledge'
+import type { AuthorizedGroup, KnowledgeBase, KnowledgeCategory } from './knowledge'
 import type { Model } from './types'
 
 // 与后端约束一致的上限。
@@ -220,4 +220,17 @@ export function byteSize(value: number) {
 
 export function utf8Bytes(value: string) {
   return new TextEncoder().encode(value).length
+}
+
+// authorizedGroupNames 把授权分组拼成展示文本；停用分组附加标记（其授权暂不生效），没有授权时返回 null。
+export function authorizedGroupNames(
+  groups: AuthorizedGroup[],
+  disabledLabel: string,
+): string | null {
+  if (!groups.length) return null
+  return groups
+    .map((group) =>
+      group.status === 'DISABLED' ? `${group.name}（${disabledLabel}）` : group.name,
+    )
+    .join('、')
 }
