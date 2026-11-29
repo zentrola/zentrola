@@ -36,7 +36,8 @@ type fakeReranker struct {
 	documents []string
 }
 
-func (f *fakeReranker) Rerank(_ context.Context, _ int64, _ int64, _ string, documents []string) ([]RerankResult, error) {
+func (f *fakeReranker) Rerank(_ context.Context, input RerankInput) ([]RerankResult, error) {
+	documents := input.Documents
 	f.calls++
 	f.documents = documents
 	if len(documents) != 2 {

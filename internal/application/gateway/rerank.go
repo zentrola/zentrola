@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/usage"
 )
 
@@ -19,12 +18,14 @@ const maxRerankResponseBytes = 1 << 20
 // MaxRerankDocuments 是单次内部重排序的最大文档数，由调用方（知识库检索）控制候选数。
 const MaxRerankDocuments = 50
 
+// RerankRequest 是知识库检索的内部重排序请求；CallerPrincipalID 的含义与 EmbedRequest 相同。
 type RerankRequest struct {
-	ModelID         int64
-	KnowledgeBaseID int64
-	Query           string
-	Documents       []string
-	RequestID       string
+	ModelID           int64
+	KnowledgeBaseID   int64
+	CallerPrincipalID int64
+	Query             string
+	Documents         []string
+	RequestID         string
 }
 
 type RerankItem struct {
@@ -46,7 +47,8 @@ type RerankStore interface {
 // 校验响应索引完整且评分有限，防止上游异常结果改变候选集。
 func (s *Service) Rerank(ctx context.Context, request RerankRequest) ([]RerankItem, error) {
 	if request.ModelID <= 0 || request.KnowledgeBaseID <= 0 || strings.TrimSpace(request.Query) == "" ||
-		len(request.Documents) == 0 || len(request.Documents) > MaxRerankDocuments || len(request.RequestID) > 64 {
+		len(request.Documents) == 0 || len(request.Documents) > MaxRerankDocuments || len(request.RequestID) > 64 ||
+		request.CallerPrincipalID < 0 {
 		return nil, ErrInvalid
 	}
 	for _, document := range request.Documents {
@@ -76,17 +78,21 @@ func (s *Service) Rerank(ctx context.Context, request RerankRequest) ([]RerankIt
 	if err != nil {
 		return nil, err
 	}
+	identity, quotaGroupIDs, err := s.knowledgeCaller(ctx, request.CallerPrincipalID, request.KnowledgeBaseID, target.SystemPrincipalID)
+	if err != nil {
+		return nil, err
+	}
 	if request.RequestID == "" {
 		request.RequestID = newInternalRequestID()
 	}
 	event := &usage.Event{
 		RequestID: request.RequestID, ClientProtocol: OpenAIRerankProtocol,
 		Scene: usage.SceneKnowledgeBase, KnowledgeBaseID: request.KnowledgeBaseID,
-		PrincipalID: target.SystemPrincipalID, ModelID: request.ModelID,
+		PrincipalID: identity.ID, ModelID: request.ModelID, QuotaGroupIDs: quotaGroupIDs,
 		RequestAt: time.Now().UTC(), Status: usage.Failed, ErrorType: "INVALID_REQUEST",
 	}
 	defer s.submitInternalUsage(event)
-	response, err := s.forwardCandidates(ctx, appsec.PrincipalIdentity{ID: target.SystemPrincipalID}, Request{
+	response, err := s.forwardCandidates(ctx, identity, Request{
 		Protocol: OpenAIRerankProtocol, Path: "/v1/rerank", Body: body,
 		RequestID: request.RequestID, Trace: event,
 	}, parsed, target.Routes)

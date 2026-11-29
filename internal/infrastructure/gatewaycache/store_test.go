@@ -149,6 +149,10 @@ func (s *internalRouteStoreStub) ResolveEmbeddingRoutes(_ context.Context, model
 	return gw.EmbeddingTarget{ModelCode: "embedding"}, nil
 }
 
+func (s *internalRouteStoreStub) ResolveKnowledgeQuota(_ context.Context, principalID, knowledgeBaseID int64) (gw.KnowledgeQuota, error) {
+	return gw.KnowledgeQuota{GroupIDs: []int64{principalID, knowledgeBaseID}}, nil
+}
+
 func (s *internalRouteStoreStub) ResolveRerankRoutes(_ context.Context, modelID int64) (gw.RerankTarget, error) {
 	s.rerankModelID = modelID
 	return gw.RerankTarget{ModelCode: "rerank"}, nil
@@ -162,6 +166,9 @@ func TestGatewayStoreForwardsInternalRoutes(t *testing.T) {
 	}
 	if target, err := store.ResolveRerankRoutes(context.Background(), 9); err != nil || target.ModelCode != "rerank" || next.rerankModelID != 9 {
 		t.Fatalf("rerank routes = %+v, %v", target, err)
+	}
+	if quota, err := store.ResolveKnowledgeQuota(context.Background(), 41, 88); err != nil || len(quota.GroupIDs) != 2 || quota.GroupIDs[1] != 88 {
+		t.Fatalf("knowledge quota = %+v, %v", quota, err)
 	}
 	// 下层不支持时返回不可用，而不是崩溃。
 	plain := NewGatewayStore(&gatewayStoreStub{}, &cacheStub{})

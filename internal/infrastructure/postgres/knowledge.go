@@ -293,6 +293,9 @@ func (s *knowledgeSession) DeleteKnowledgeBase(ctx context.Context, id int64, at
 	if err := s.q.SoftDeleteKnowledgeCategories(ctx, dbgen.SoftDeleteKnowledgeCategoriesParams{KnowledgeBaseID: id, UpdatedBy: actor, UpdatedAt: updatedAt}); err != nil {
 		return nil, err
 	}
+	if err := s.q.SoftDeleteKnowledgeBasePermissions(ctx, dbgen.SoftDeleteKnowledgeBasePermissionsParams{KnowledgeBaseID: id, UpdatedBy: actor, UpdatedAt: updatedAt}); err != nil {
+		return nil, err
+	}
 	if err := s.q.DeleteKnowledgeArticles(ctx, id); err != nil {
 		return nil, err
 	}

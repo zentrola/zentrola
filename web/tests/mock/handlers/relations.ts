@@ -131,8 +131,15 @@ export function handleRelations(ctx: MockContext): MockResult {
     relationships.set(key, ids)
     if (method === 'PUT') ids.add(segments[3])
     if (method === 'DELETE') ids.delete(segments[3])
-    if (method === 'GET')
-      return pageReply((segments[2] === 'members' ? members : models).filter((x) => ids.has(x.id)))
+    if (method === 'GET') {
+      const candidates =
+        segments[2] === 'members'
+          ? members
+          : segments[2] === 'knowledge-bases'
+            ? ctx.state.knowledge.bases
+            : models
+      return pageReply(candidates.filter((x: { id: string }) => ids.has(x.id)))
+    }
     return reply({ updated: true })
   }
   return undefined

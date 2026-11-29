@@ -20,8 +20,13 @@ test.describe('用户分组', () => {
     await page.getByRole('button', { name: '创建分组' }).click()
     const createDialog = modal(page)
     const createFormRows = createDialog.locator('.form-row')
-    await expect(createFormRows).toHaveCount(3)
-    await expect(createFormRows.locator('.form-row-label')).toHaveText(['名称', '访问模型', '备注'])
+    await expect(createFormRows).toHaveCount(4)
+    await expect(createFormRows.locator('.form-row-label')).toHaveText([
+      '名称',
+      '访问模型',
+      '知识库',
+      '备注',
+    ])
     await expect(createFormRows.first()).toHaveCSS('grid-template-columns', /\S+ \S+/)
     await expect(createDialog.getByLabel('名称', { exact: true })).toHaveAttribute('required', '')
     await expect(createFormRows.nth(1).locator('.form-row-label')).toHaveClass(/required-label/)
@@ -213,6 +218,83 @@ test.describe('用户分组', () => {
     await editInvertSelection.click()
     await expect(editDeepSeek).not.toBeChecked()
     await expect(editClaude).not.toBeChecked()
+  })
+
+  test('创建和编辑分组时授权知识库，停用的知识库不能新增授权', async ({ page }) => {
+    const state = await fixture(page)
+    const disabledBase = {
+      ...state.knowledge.bases[0],
+      id: '4002',
+      name: '旧版手册',
+      status: 'DISABLED',
+    }
+    state.knowledge.bases.push(disabledBase)
+    await signIn(page)
+    await navigateTo(page, '用户分组')
+
+    await page.getByRole('button', { name: '创建分组' }).click()
+    const createDialog = modal(page)
+    await createDialog.getByLabel('名称', { exact: true }).fill('客服组')
+    await createDialog
+      .getByRole('checkbox', { name: '授权 DeepSeek V4 Flash', exact: true })
+      .check()
+    const product = createDialog.getByRole('checkbox', { name: '授权检索 产品手册', exact: true })
+    const legacy = createDialog.getByRole('checkbox', { name: '授权检索 旧版手册', exact: true })
+    await expect(createDialog.getByText('已停用', { exact: true })).toBeVisible()
+    await expect(legacy).toBeDisabled()
+    await product.check()
+    await createDialog.getByRole('button', { name: '创建', exact: true }).click()
+    await expect(createDialog).toHaveCount(0)
+    const created = state.groups.find((group) => group.name === '客服组')!
+    expect([...state.relationships.get(`groups/${created.id}/knowledge-bases`)!]).toEqual(['4001'])
+
+    // 已授权的停用知识库可以保留或撤销，未授权的停用知识库仍不能勾选。
+    state.relationships.get(`groups/${created.id}/knowledge-bases`)!.add('4002')
+    await page
+      .getByRole('row', { name: /客服组/ })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const editDialog = modal(page)
+    const editLegacy = editDialog.getByRole('checkbox', { name: '授权检索 旧版手册', exact: true })
+    await expect(editLegacy).toBeChecked()
+    await expect(editLegacy).toBeEnabled()
+    await editLegacy.uncheck()
+    await editDialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(editDialog).toHaveCount(0)
+    expect([...state.relationships.get(`groups/${created.id}/knowledge-bases`)!]).toEqual(['4001'])
+  })
+
+  test('知识库加载失败时仍可保存分组且不修改知识库授权', async ({ page }) => {
+    const state = await fixture(page)
+    state.groups.push({
+      id: '51',
+      code: 'engineering',
+      name: '研发组',
+      status: 'ACTIVE',
+      createdAt: stamp,
+    })
+    state.relationships.set('groups/51/knowledge-bases', new Set(['4001']))
+    await page.route('**/api/v1/knowledge-bases?*', (route) =>
+      route.fulfill({
+        status: 503,
+        json: { code: 'SERVICE_UNAVAILABLE', message: 'Service unavailable.' },
+      }),
+    )
+    await signIn(page)
+    await navigateTo(page, '用户分组')
+    await page
+      .getByRole('row', { name: /研发组/ })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const editDialog = modal(page)
+    await expect(editDialog.getByText('知识库加载失败，保存时不会修改知识库授权。')).toBeVisible()
+    const update = page.waitForRequest(
+      (request) => request.method() === 'PUT' && request.url().endsWith('/api/v1/groups/51'),
+    )
+    await editDialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(editDialog).toHaveCount(0)
+    expect((await update).postDataJSON()).not.toHaveProperty('knowledgeBaseIds')
+    expect([...state.relationships.get('groups/51/knowledge-bases')!]).toEqual(['4001'])
   })
 
   test('没有模型时提示先添加模型且不打开创建分组弹窗', async ({ page }) => {

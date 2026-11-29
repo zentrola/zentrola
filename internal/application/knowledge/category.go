@@ -71,7 +71,9 @@ func sameID(a, b *int64) bool {
 func validOptionalID(id *int64) bool { return id == nil || *id > 0 }
 
 // categoryRef 读取同一知识库内的分类；不存在或属于其他知识库时返回 ErrCategoryNotFound。
-func categoryRef(ctx context.Context, r Reader, knowledgeBaseID, id int64) (CategoryRecord, error) {
+func categoryRef(ctx context.Context, r interface {
+	CategoryRef(context.Context, int64) (CategoryRecord, error)
+}, knowledgeBaseID, id int64) (CategoryRecord, error) {
 	ref, err := r.CategoryRef(ctx, id)
 	if errors.Is(err, appsec.ErrNotFound) || (err == nil && ref.KnowledgeBaseID != knowledgeBaseID) {
 		return CategoryRecord{}, ErrCategoryNotFound

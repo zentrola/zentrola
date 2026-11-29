@@ -91,9 +91,12 @@ export function handleMutations(ctx: MockContext): MockResult {
     if (flags.conflict) return reply(null, 409, 'CONFLICT')
     const row = groups.find((group) => group.id === segments[1])
     if (!row) return reply(null, 404, 'NOT_FOUND')
-    const { modelIds = [], ...fields } = body
+    const { modelIds = [], knowledgeBaseIds, ...fields } = body
     Object.assign(row, fields)
     relationships.set(`groups/${row.id}/models`, new Set(modelIds))
+    // 与服务端一致：不传 knowledgeBaseIds 时保留现有知识库授权。
+    if (knowledgeBaseIds !== undefined)
+      relationships.set(`groups/${row.id}/knowledge-bases`, new Set(knowledgeBaseIds))
     return reply(row)
   }
   if (
