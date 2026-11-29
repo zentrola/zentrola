@@ -834,8 +834,8 @@ test.describe('用户与应用', () => {
       '请输入用户名',
     )
 
-    const modelLink = page.getByRole('link', { name: '模型', exact: true })
-    await expect(modelLink).toHaveAttribute('data-label', '模型')
+    const modelLink = page.getByRole('link', { name: '模型管理', exact: true })
+    await expect(modelLink).toHaveAttribute('data-label', '模型管理')
     await modelLink.hover()
     await expect
       .poll(() => modelLink.evaluate((link) => getComputedStyle(link, '::after').opacity))
