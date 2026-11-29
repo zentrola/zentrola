@@ -138,7 +138,7 @@ function removeHeader(index: number) {
       <div class="proxy-headers-head">
         <div>
           <strong>{{ t('providers.proxyHeaders') }}</strong>
-          <span>{{ t('providers.proxyHeadersHint') }}</span>
+          <FieldHelp :text="t('providers.proxyHeadersHint')" symbol="!" />
         </div>
         <button
           type="button"
@@ -268,17 +268,13 @@ function removeHeader(index: number) {
 }
 .proxy-headers-head > div {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   min-width: 0;
-  gap: 10px;
+  gap: 5px;
 }
 .proxy-headers-head strong {
   color: var(--color-text);
   font-size: 13px;
-}
-.proxy-headers-head span {
-  color: var(--muted);
-  font-size: 11px;
 }
 .button.compact {
   min-height: 34px;

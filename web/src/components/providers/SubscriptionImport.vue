@@ -2,6 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { t } from '../../i18n'
 import { showErrorToast, showSuccessToast } from '../../toast'
+import FieldHelp from '../FieldHelp.vue'
 import Icon from '../Icon.vue'
 
 export type SubscriptionInputMode = 'UPLOAD' | 'PASTE'
@@ -191,13 +192,13 @@ async function importFile(event: Event) {
       <label class="subscription-file-picker" for="credential-auth-file">
         <Icon name="upload" :size="21" />
         <span>
-          <strong>{{ fileName || t('resources.subscriptionChooseFile') }}</strong>
+          <span class="subscription-file-title">
+            <strong>{{ fileName || t('resources.subscriptionChooseFile') }}</strong>
+            <FieldHelp :text="t('resources.subscriptionUploadHint')" symbol="!" placement="top" />
+          </span>
           <small>{{ t('resources.subscriptionFileLimit') }}</small>
         </span>
       </label>
-      <p class="field-hint">
-        {{ t('resources.subscriptionUploadHint') }}
-      </p>
     </div>
 
     <div
@@ -422,10 +423,16 @@ async function importFile(event: Event) {
 .subscription-file-picker > svg {
   flex: none;
 }
-.subscription-file-picker span {
+.subscription-file-picker > span {
   display: grid;
   min-width: 0;
   gap: 3px;
+}
+.subscription-file-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
 }
 .subscription-file-picker strong {
   overflow: hidden;
@@ -437,9 +444,6 @@ async function importFile(event: Event) {
 .subscription-file-picker small {
   color: var(--muted);
   font-size: 10px;
-}
-.subscription-input-panel > .field-hint {
-  margin: 0;
 }
 .subscription-paste-intro {
   margin: 0;
