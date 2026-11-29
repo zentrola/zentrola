@@ -317,9 +317,9 @@ func TestMissingRequiredParameterReturnsField(t *testing.T) {
 		}
 	})
 	t.Run("empty required collection", func(t *testing.T) {
-		assertMissingParameter[ModelRequest](t, http.MethodPost, "/api/v1/models",
-			`{"code":"model","name":"模型","inputModalities":[],"outputModalities":["TEXT"]}`,
-			"inputModalities")
+		assertMissingParameter[ProviderRequest](t, http.MethodPost, "/api/v1/providers",
+			`{"name":"服务商","endpoints":[],"mappings":[]}`,
+			"endpoints")
 	})
 	t.Run("nested field", func(t *testing.T) {
 		assertMissingParameter[ProviderRequest](t, http.MethodPost, "/api/v1/providers",
@@ -368,9 +368,9 @@ func TestDecodeRequestNormalizesTextFields(t *testing.T) {
 
 	t.Run("model nested fields", func(t *testing.T) {
 		recorder := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"code":"  model-code  ","name":"  模型  ","inputModalities":[" TEXT "],"outputModalities":[" TEXT "],"remark":"  备注  "}`))
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(`{"code":"  model-code  ","name":"  模型  ","modelType":" CHAT ","inputModalities":[" TEXT "],"remark":"  备注  "}`))
 		input, ok := decodeRequest[ModelRequest](recorder, request)
-		if !ok || input.Code != "model-code" || input.Name != "模型" || input.Remark != "备注" || input.InputModalities[0] != "TEXT" {
+		if !ok || input.Code != "model-code" || input.Name != "模型" || input.Remark != "备注" || input.ModelType != "CHAT" || input.InputModalities[0] != "TEXT" {
 			t.Fatalf("model normalization = %+v, ok=%v", input, ok)
 		}
 	})

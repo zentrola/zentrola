@@ -192,10 +192,10 @@ function checkLabel(resource: Resource) {
 
 <style scoped>
 .credential-health-panel {
-  margin-bottom: 18px;
-  padding: 20px 24px;
+  margin-bottom: 16px;
+  padding: 16px var(--space-card);
   border: 1px solid rgb(226 232 240 / 80%);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
 }

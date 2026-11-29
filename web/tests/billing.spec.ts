@@ -2,14 +2,14 @@ import { test, expect } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { longID, stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
-import { signIn } from './mock/helpers'
+import { signIn, navigateTo } from './mock/helpers'
 
 test.describe('成本管理', () => {
   test('成本管理日期允许同一天并标注 UTC，校验文案与规则一致', async ({ page }) => {
     await page.clock.install({ time: new Date('2026-10-07T08:00:00Z') })
     await fixture(page)
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '成本管理', exact: true }).click()
+    await navigateTo(page, '成本管理')
     const field = page.locator('.date-range-field')
     await expect(field.locator('.utc-badge')).toHaveText('UTC')
     const trigger = page.getByRole('button', { name: '选择起止日期', exact: true })
@@ -75,7 +75,7 @@ test.describe('成本管理', () => {
     })
     await signIn(page)
 
-    await page.getByRole('link', { name: '成本管理', exact: true }).click()
+    await navigateTo(page, '成本管理')
     await expect(page.getByRole('heading', { name: '成本管理', exact: true })).toBeVisible()
     await expect(page.locator('.billing-tabs').getByRole('tab')).toHaveText([
       '成本概览',

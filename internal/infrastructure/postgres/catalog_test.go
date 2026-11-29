@@ -14,10 +14,9 @@ import (
 func createActiveTestModel(t *testing.T, ctx context.Context, service *mgmt.Service, actor admin.Identity, code, name string, inputModalities []string) mgmt.Model {
 	t.Helper()
 	model, err := service.CreateModel(ctx, actor, mgmt.ModelInput{
-		Code:             code,
-		Name:             name,
-		InputModalities:  inputModalities,
-		OutputModalities: []string{"TEXT"},
+		Code:            code,
+		Name:            name,
+		InputModalities: inputModalities,
 	}, appsec.RequestMeta{})
 	if err != nil {
 		t.Fatal(err)

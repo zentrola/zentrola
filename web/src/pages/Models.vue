@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { all, api, errorText } from '../api'
 import { useCollection, useAction, useListSearch } from '../composables'
 import { t } from '../i18n'
-import { fillModelForm, modelFormError, type ModelForm } from '../modelForm'
+import {
+  fillModelForm,
+  modelFormError,
+  modelPayload,
+  modelSpecTags,
+  type ModelForm,
+} from '../modelForm'
 import { showErrorToast } from '../toast'
 import type { Model, Provider } from '../types'
 import Icon from '../components/Icon.vue'
@@ -40,8 +46,11 @@ const form = reactive<ModelForm>({
   name: '',
   code: '',
   publisherProviderId: '',
+  modelType: 'CHAT',
   inputModalities: [],
-  outputModalities: [],
+  embeddingDimensions: '',
+  supportsCustomDimensions: false,
+  maxInputTokens: '',
   remark: '',
 })
 function openEdit(model: Model | null = null) {
@@ -51,7 +60,7 @@ function openEdit(model: Model | null = null) {
   editing.value = true
 }
 function save() {
-  const invalid = modelFormError(form)
+  const invalid = modelFormError(form, editTarget.value)
   if (invalid) {
     showErrorToast(invalid)
     return
@@ -60,7 +69,7 @@ function save() {
     await api(
       editTarget.value ? `/models/${editTarget.value.id}` : '/models',
       editTarget.value ? 'PUT' : 'POST',
-      { ...form, publisherProviderId: form.publisherProviderId || null },
+      modelPayload(form),
     )
     editing.value = false
     await load()
@@ -80,10 +89,11 @@ const {
 } = useListSearch(
   items,
   (model) =>
-    `${model.name} ${model.code} ${model.id} ${model.publisherProviderName ?? ''} ${model.remark ?? ''} ${[...(model.inputModalities ?? []), ...(model.outputModalities ?? [])].map((value) => t(`models.${value}`)).join(' ')}`,
+    `${model.name} ${model.code} ${model.id} ${model.publisherProviderName ?? ''} ${model.remark ?? ''} ${t(`models.${model.modelType}`)} ${modelSpecTags(model).join(' ')}`,
   () => '/models',
   loading,
 )
+const listLoading = computed(() => loading.value || searching.value)
 const visible = computed(() =>
   searchVisible.value.filter(
     (model) =>
@@ -91,14 +101,59 @@ const visible = computed(() =>
       model.publisherProviderId === appliedPublisherProviderId.value,
   ),
 )
+const searchPage = ref(1)
+const searchPageSize = ref(pageSize.value)
+const lastSearchPage = computed(() =>
+  Math.max(1, Math.ceil(visible.value.length / searchPageSize.value)),
+)
+const displayedSearchPage = computed(() => Math.min(searchPage.value, lastSearchPage.value))
+const displayedModels = computed(() =>
+  searchingAll.value
+    ? visible.value.slice(
+        (displayedSearchPage.value - 1) * searchPageSize.value,
+        displayedSearchPage.value * searchPageSize.value,
+      )
+    : visible.value,
+)
+watch([lastSearchPage, searching], ([lastPage, pending]) => {
+  if (searchingAll.value && !pending) searchPage.value = Math.min(searchPage.value, lastPage)
+})
 function search() {
+  if (!keyword.value.trim() && !publisherProviderId.value) {
+    reset()
+    return
+  }
   appliedPublisherProviderId.value = publisherProviderId.value
+  searchPage.value = 1
+  if (!searchingAll.value) searchPageSize.value = pageSize.value
   void searchKeyword(Boolean(appliedPublisherProviderId.value))
 }
 function reset() {
+  const wasSearching = searchingAll.value
   resetKeyword()
   publisherProviderId.value = ''
   appliedPublisherProviderId.value = ''
+  if (!wasSearching) return
+  if (searchPageSize.value !== pageSize.value) void setPageSize(searchPageSize.value)
+  else if (page.value > 1) void load()
+}
+function firstPage() {
+  if (searchingAll.value) searchPage.value = 1
+  else void load()
+}
+function previousPage() {
+  if (searchingAll.value) searchPage.value--
+  else void previous()
+}
+function nextPage() {
+  if (searchingAll.value) searchPage.value++
+  else void load(true)
+}
+function changePageSize(value: number) {
+  if (searchingAll.value) {
+    searchPageSize.value = value
+    searchPage.value = 1
+  } else void setPageSize(value)
 }
 async function loadProviders() {
   providerLoading.value = true
@@ -152,7 +207,7 @@ function deleteModel() {
   <section class="panel">
     <ListSearch
       v-model="keyword"
-      :loading="loading || searching"
+      :loading="listLoading"
       :label="t('models.searchLabel')"
       :placeholder="t('models.searchPlaceholder')"
       @search="search"
@@ -164,7 +219,7 @@ function deleteModel() {
           <select
             v-model="publisherProviderId"
             :aria-label="t('models.publisher')"
-            :disabled="loading || providerLoading"
+            :disabled="listLoading || providerLoading"
           >
             <option value="">{{ t('common.all') }}</option>
             <option v-for="provider in providers" :key="provider.id" :value="provider.id">
@@ -186,21 +241,22 @@ function deleteModel() {
       }}<button class="text-button" @click="retryAll">{{ t('common.retry') }}</button>
     </p>
     <ModelTable
-      :models="visible"
+      v-if="displayedModels.length"
+      :models="displayedModels"
       :busy="busy"
-      :loading="loading"
+      :loading="listLoading"
       :status-target-id="statusTarget?.id"
       @priorities="priorityTarget = $event"
       @change-status="changeStatus"
       @edit="openEdit"
       @delete="openDelete"
     />
-    <div v-if="!visible.length" class="empty-state">
+    <div v-else class="empty-state">
       <Icon name="models" :size="32" />
       <p>
         {{
           t(
-            loading
+            listLoading
               ? 'common.loading'
               : query || appliedPublisherProviderId
                 ? 'common.noResults'
@@ -210,16 +266,15 @@ function deleteModel() {
       </p>
     </div>
     <ListFooter
-      v-if="!searchingAll"
-      :cursor="cursor"
-      :page="page"
-      :page-size="pageSize"
-      :total="total"
-      :loading="loading"
-      @first="load()"
-      @previous="previous"
-      @more="load(true)"
-      @page-size="setPageSize"
+      :cursor="searchingAll ? undefined : cursor"
+      :page="searchingAll ? displayedSearchPage : page"
+      :page-size="searchingAll ? searchPageSize : pageSize"
+      :total="searchingAll ? visible.length : total"
+      :loading="listLoading"
+      @first="firstPage"
+      @previous="previousPage"
+      @more="nextPage"
+      @page-size="changePageSize"
     />
   </section>
   <ModelEditorModal
@@ -265,11 +320,8 @@ function deleteModel() {
 }
 .model-publisher-filter select {
   width: 144px;
-  padding-top: 9px;
-  padding-bottom: 9px;
   background: var(--color-surface);
   border-color: var(--color-border);
-  font-size: 12px;
 }
 @media (max-width: 640px) {
   .model-publisher-filter {

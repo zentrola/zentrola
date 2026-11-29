@@ -152,11 +152,11 @@ func TestStage3Integration(t *testing.T) {
 		t.Fatal("startup must not create models or providers")
 	}
 	model := stage3Data[mgmt.Model](t, request("POST", "/api/v1/models", httptransport.ModelRequest{
-		Code: "management-base-model", Name: "管理端基础模型", InputModalities: []string{"TEXT"}, OutputModalities: []string{"TEXT"},
+		Code: "management-base-model", Name: "管理端基础模型", InputModalities: []string{"TEXT"},
 	}, 201))
 	request("PATCH", "/api/v1/models/"+sid(model.ID)+"/status", map[string]string{"status": "ACTIVE"}, 200)
 	mappedModel := stage3Data[mgmt.Model](t, request("POST", "/api/v1/models", httptransport.ModelRequest{
-		Code: "management-mapped-model", Name: "管理端映射模型", InputModalities: []string{"TEXT"}, OutputModalities: []string{"TEXT"},
+		Code: "management-mapped-model", Name: "管理端映射模型", InputModalities: []string{"TEXT"},
 	}, 201))
 	customProviderInput := mgmt.ProviderInput{
 		Name:      "管理端服务商",
@@ -720,7 +720,7 @@ func TestStage3Integration(t *testing.T) {
 
 	t.Run("official model creation editing validation and audit", func(t *testing.T) {
 		publisherProviderID := provider.ID
-		input := mgmt.ModelInput{Code: "official-model-test", Name: "官方模型测试", PublisherProviderID: &publisherProviderID, InputModalities: []string{"TEXT", "IMAGE"}, OutputModalities: []string{"TEXT"}, Remark: "用途说明"}
+		input := mgmt.ModelInput{Code: "official-model-test", Name: "官方模型测试", PublisherProviderID: &publisherProviderID, InputModalities: []string{"TEXT", "IMAGE"}, Remark: "用途说明"}
 		requestInput := httptransport.NewModelRequest(input)
 		savedToken := token
 		token = ""
@@ -758,13 +758,37 @@ func TestStage3Integration(t *testing.T) {
 		request("GET", "/api/v1/models?status=UNKNOWN", nil, 400)
 		request("GET", "/api/v1/models?status=ACTIVE&status=DISABLED", nil, 400)
 		request("POST", "/api/v1/models", requestInput, 409)
-		for _, invalid := range []any{nil, []string{}, []string{"TEXT", "TEXT"}, []string{"IMAGE", "UNKNOWN"}, "TEXT", []any{"TEXT", nil}, []any{[]string{"TEXT"}}} {
-			for _, field := range []string{"inputModalities", "outputModalities"} {
-				payload := map[string]any{"code": "invalid-model", "name": "错误模型", "inputModalities": []string{"TEXT"}, "outputModalities": []string{"TEXT"}}
-				payload[field] = invalid
-				request("POST", "/api/v1/models", payload, 400)
-				request("PUT", path, payload, 400)
-			}
+		for _, invalid := range []any{[]string{"TEXT", "TEXT"}, []string{"IMAGE", "UNKNOWN"}, "TEXT", []any{"TEXT", nil}, []any{[]string{"TEXT"}}} {
+			payload := map[string]any{"code": "invalid-model", "name": "错误模型", "inputModalities": invalid}
+			request("POST", "/api/v1/models", payload, 400)
+			request("PUT", path, payload, 400)
+		}
+		// 输出类型已移除，旧客户端继续传入时按未知字段拒绝。
+		request("POST", "/api/v1/models", map[string]any{"code": "legacy-output-model", "name": "旧字段模型", "outputModalities": []string{"TEXT"}}, 400)
+		for _, invalid := range []map[string]any{
+			{"modelType": "IMAGE"},
+			{"modelType": "EMBEDDING", "maxInputTokens": 8192},
+			{"modelType": "EMBEDDING", "embeddingDimensions": 1024},
+			{"modelType": "EMBEDDING", "embeddingDimensions": 2001, "maxInputTokens": 8192},
+			{"modelType": "CHAT", "embeddingDimensions": 1024},
+			{"modelType": "RERANK", "supportsCustomDimensions": true},
+			{"modelType": "CHAT", "maxInputTokens": 0},
+		} {
+			invalid["code"], invalid["name"] = "invalid-spec-model", "错误规格模型"
+			request("POST", "/api/v1/models", invalid, 400)
+		}
+		defaults := stage3Data[mgmt.Model](t, request("POST", "/api/v1/models", map[string]any{"code": "default-type-model", "name": "默认类型模型"}, 201))
+		if defaults.Type != "CHAT" || len(defaults.InputModalities) != 1 || defaults.InputModalities[0] != "TEXT" || defaults.EmbeddingDimensions != nil {
+			t.Fatal("model type and input modality defaults incorrect", defaults)
+		}
+		embedding := stage3Data[mgmt.Model](t, request("POST", "/api/v1/models", map[string]any{
+			"code": "embedding-model-test", "name": "向量模型测试", "modelType": "EMBEDDING",
+			"embeddingDimensions": 1024, "supportsCustomDimensions": true, "maxInputTokens": 8192,
+		}, 201))
+		embeddingDetail := stage3Data[mgmt.Model](t, request("GET", "/api/v1/models/"+sid(embedding.ID), nil, 200))
+		if embeddingDetail.Type != "EMBEDDING" || embeddingDetail.EmbeddingDimensions == nil || *embeddingDetail.EmbeddingDimensions != 1024 ||
+			!embeddingDetail.SupportsCustomDimensions || embeddingDetail.MaxInputTokens == nil || *embeddingDetail.MaxInputTokens != 8192 {
+			t.Fatal("embedding spec was not persisted", embeddingDetail)
 		}
 		request("GET", "/api/v1/models/bad", nil, 400)
 		request("GET", "/api/v1/models/1", nil, 404)
@@ -796,19 +820,19 @@ func TestStage3Integration(t *testing.T) {
 		grantPath := "/api/v1/groups/" + sid(g.ID) + "/models"
 		request("PUT", grantPath+"/"+sid(created.ID), nil, 200)
 		input.Code, input.Name, input.Remark = "official-model-renamed", "官方模型新名称", "更新说明"
-		input.OutputModalities = []string{"TEXT", "AUDIO"}
+		input.InputModalities = []string{"TEXT", "AUDIO"}
 		updated := stage3Data[mgmt.Model](t, request("PUT", path, httptransport.NewModelRequest(input), 200))
 		if updated.ID != created.ID || updated.Status != "ACTIVE" || updated.Code != input.Code || !updated.CreatedAt.Equal(created.CreatedAt) {
 			t.Fatal("edit changed model identity/status or failed to save")
 		}
 		detail := stage3Data[mgmt.Model](t, request("GET", path, nil, 200))
-		if detail.Remark != input.Remark || len(detail.OutputModalities) != 2 {
+		if detail.Remark != input.Remark || len(detail.InputModalities) != 2 || detail.InputModalities[1] != "AUDIO" {
 			t.Fatal("model details lost JSONB metadata")
 		}
 		grants := stage3Data[struct {
 			Items []mgmt.Model `json:"items"`
 		}](t, request("GET", grantPath, nil, 200)).Items
-		if len(grants) != 1 || grants[0].ID != created.ID || grants[0].Code != input.Code || len(grants[0].OutputModalities) != 2 {
+		if len(grants) != 1 || grants[0].ID != created.ID || grants[0].Code != input.Code || len(grants[0].InputModalities) != 2 {
 			t.Fatal("model edit broke group association")
 		}
 		conflicting := input

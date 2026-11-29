@@ -12,8 +12,8 @@ func TestSubscriptionQuotasListsAuthorizedProviderAccountsIntegration(t *testing
 	withFixture(t, ctx, pool, func(tx pgx.Tx) {
 		mustExec(t, ctx, tx, `INSERT INTO provider (id,provider_code,provider_name,provider_type,status,created_by,updated_by,created_at,updated_at)
 VALUES (41,'openai','OpenAI','OFFICIAL','ACTIVE','system','system',now(),now()),(42,'other','Other','OFFICIAL','ACTIVE','system','system',now(),now());
-INSERT INTO model (id,model_code,display_name,input_modalities,output_modalities,status,created_by,updated_by,created_at,updated_at)
-VALUES (32,'gpt','GPT','["TEXT"]','["TEXT"]','ACTIVE','system','system',now(),now());
+INSERT INTO model (id,model_code,display_name,input_modalities,status,created_by,updated_by,created_at,updated_at)
+VALUES (32,'gpt','GPT','["TEXT"]','ACTIVE','system','system',now(),now());
 INSERT INTO provider_model (id,provider_id,model_id,upstream_model_code,priority,created_by,updated_by,created_at,updated_at)
 VALUES (52,41,32,'gpt-upstream',100,'system','system',now(),now()),(53,42,31,'opus-upstream',100,'system','system',now(),now());
 INSERT INTO principal_group_membership (id,principal_id,group_id,created_by,updated_by,created_at,updated_at)

@@ -2,9 +2,49 @@ import { test, expect } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { longID, stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
-import { signIn, modal } from './mock/helpers'
+import { signIn, modal, navigateTo } from './mock/helpers'
 
 test.describe('用户与应用', () => {
+  test('应用管理展示可切换和复制的 API 调用文档', async ({ page }) => {
+    await fixture(page)
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await signIn(page, 'home')
+    await navigateTo(page, '应用管理')
+
+    await page.getByRole('button', { name: 'API 调用文档' }).click()
+    const docs = page.getByRole('dialog', { name: 'API 调用文档' })
+    await expect(docs).toBeVisible()
+    await expect(docs.getByText('Authorization: Bearer <App Key>', { exact: true })).toBeVisible()
+    // 路径相对于 Base URL，拼接后不会出现重复的 /v1。
+    await expect(docs.getByText('/chat/completions', { exact: true })).toBeVisible()
+    await expect(docs.getByText('/embeddings', { exact: true })).toBeVisible()
+    await expect(docs.getByText('/v1/chat/completions', { exact: true })).toHaveCount(0)
+    await docs.getByRole('button', { name: '复制' }).click()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+      'Authorization: Bearer <App Key>',
+    )
+
+    await docs.getByRole('tab', { name: 'Anthropic' }).click()
+    await expect(docs.getByText('x-api-key: <App Key>', { exact: true })).toBeVisible()
+    await expect(docs.getByText('/v1/messages/count_tokens', { exact: true })).toBeVisible()
+    await expect(docs.getByText('/anthropic/v1/messages', { exact: true })).toHaveCount(0)
+    await expect(docs.getByText('/chat/completions', { exact: true })).toHaveCount(0)
+    await docs.getByRole('button', { name: '复制' }).click()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+      'anthropic-version: 2023-06-01',
+    )
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(docs).toBeVisible()
+    await expect(page.locator('.workspace')).toHaveCSS('margin-left', '0px')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+    await docs.press('Escape')
+    await expect(docs).toHaveCount(0)
+    await page.goto('/#/members')
+    await expect(page.getByRole('button', { name: 'API 调用文档' })).toHaveCount(0)
+  })
+
   test('应用管理签发仅展示一次的 App Key', async ({ page }) => {
     const state = await fixture(page)
     state.groups.push({
@@ -89,6 +129,7 @@ test.describe('用户与应用', () => {
     await signIn(page, 'home')
     const memberNavigation = page.getByRole('link', { name: '用户管理', exact: true })
     const applicationNavigation = page.getByRole('link', { name: '应用管理', exact: true })
+    await page.getByRole('button', { name: '基础配置', exact: true }).click()
     await expect(memberNavigation).toBeVisible()
     await expect(applicationNavigation).toBeVisible()
     await applicationNavigation.click()
@@ -172,6 +213,8 @@ test.describe('用户与应用', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.locator('.workspace')).toHaveCSS('margin-left', '0px')
     await page.getByRole('button', { name: '打开导航' }).click()
+    const governance = page.getByRole('button', { name: '基础配置', exact: true })
+    if ((await governance.getAttribute('aria-expanded')) !== 'true') await governance.click()
     await expect(memberNavigation).toBeVisible()
     await expect(applicationNavigation).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -770,7 +813,12 @@ test.describe('用户与应用', () => {
     await expect(page.getByRole('columnheader', { name: '激活状态', exact: true })).toBeVisible()
     await expect(page.locator('.workspace-square')).toHaveCount(0)
     await expect(page.locator('.workspace-label')).toHaveCount(0)
-    await expect(page.locator('.nav-section')).toHaveText(['GitHub 仓库', '基础配置', '使用记录'])
+    await expect(page.locator('.nav-section')).toHaveText([
+      'GitHub 仓库',
+      '基础配置',
+      '知识库',
+      '使用记录',
+    ])
     const communityRepository = page.locator('.community-source-link')
     await expect(communityRepository).toHaveText('GitHub 仓库')
     await expect(communityRepository).toHaveAttribute(
@@ -787,8 +835,8 @@ test.describe('用户与应用', () => {
       '请输入用户名',
     )
 
-    const modelLink = page.getByRole('link', { name: '模型', exact: true })
-    await expect(modelLink).toHaveAttribute('data-label', '模型')
+    const modelLink = page.getByRole('link', { name: '模型管理', exact: true })
+    await expect(modelLink).toHaveAttribute('data-label', '模型管理')
     await modelLink.hover()
     await expect
       .poll(() => modelLink.evaluate((link) => getComputedStyle(link, '::after').opacity))
@@ -839,7 +887,7 @@ test.describe('用户与应用', () => {
     await expect(page.getByText('第一页成员', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '首页' })).toBeDisabled()
     expect(pages).toBe(5)
-    await page.getByRole('link', { name: '用量分析' }).click()
+    await navigateTo(page, '用量分析')
     await page.getByRole('tab', { name: '请求明细', exact: true }).click()
     await expect(page.getByRole('button', { name: '搜索', exact: true })).toBeEnabled()
     await expect(page.getByText('默认查询昨天至今天')).toHaveCount(0)
@@ -958,7 +1006,7 @@ test.describe('用户与应用', () => {
     await page.getByRole('searchbox', { name: '用户名' }).fill('第二页成员')
     await page.getByRole('button', { name: '搜索', exact: true }).click()
     await expect.poll(() => searchCursors.length).toBe(1)
-    await page.getByRole('link', { name: '用户分组', exact: true }).click()
+    await navigateTo(page, '用户分组')
     await expect(page.getByRole('heading', { name: '用户分组', exact: true })).toBeVisible()
     releaseFirstPage()
     await page.waitForTimeout(500)

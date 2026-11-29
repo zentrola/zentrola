@@ -329,6 +329,30 @@ func (s *GatewayStore) AnthropicModels(ctx context.Context, identity appsec.Prin
 	return next.AnthropicModels(ctx, identity)
 }
 
+// ResolveEmbeddingRoutes 直接读取数据库：知识库后台调用频率低，且需要最新的模型与路由状态，不走网关缓存。
+func (s *GatewayStore) ResolveEmbeddingRoutes(ctx context.Context, modelID int64) (gw.EmbeddingTarget, error) {
+	next, ok := s.next.(gw.EmbeddingStore)
+	if !ok {
+		return gw.EmbeddingTarget{}, gw.ErrUnavailable
+	}
+	return next.ResolveEmbeddingRoutes(ctx, modelID)
+}
+
+// ResolveRerankRoutes 与向量化相同，直接读取数据库，不走网关缓存。
+func (s *GatewayStore) ResolveRerankRoutes(ctx context.Context, modelID int64) (gw.RerankTarget, error) {
+	next, ok := s.next.(gw.RerankStore)
+	if !ok {
+		return gw.RerankTarget{}, gw.ErrUnavailable
+	}
+	return next.ResolveRerankRoutes(ctx, modelID)
+}
+
+// 网关服务按类型断言取用这些可选能力；缓存层漏实现时断言失败，功能会静默不可用，因此在编译期检查。
+var (
+	_ gw.EmbeddingStore = (*GatewayStore)(nil)
+	_ gw.RerankStore    = (*GatewayStore)(nil)
+)
+
 func (s *GatewayStore) BlockResource(ctx context.Context, identity appsec.PrincipalIdentity, resourceID int64, block gw.ResourceBlock) error {
 	next, ok := s.next.(gw.ResourceBlocker)
 	if !ok {

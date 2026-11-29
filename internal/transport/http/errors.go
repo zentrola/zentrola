@@ -34,6 +34,9 @@ var managementErrorMappings = []applicationErrorMapping{
 	{mgmt.ErrCredentialExportUnsupported, http.StatusConflict, "CREDENTIAL_EXPORT_UNSUPPORTED", "Only OpenAI personal subscription credentials can be exported."},
 	{mgmt.ErrResetCreditUnsupported, http.StatusConflict, "RESET_CREDIT_UNSUPPORTED", "Only OpenAI personal subscriptions support rate-limit reset credits."},
 	{mgmt.ErrQuotaRefreshUnsupported, http.StatusConflict, "QUOTA_REFRESH_UNSUPPORTED", "Only subscription resources support quota refresh."},
+	{mgmt.ErrEmbeddingModelSingleProvider, http.StatusConflict, "EMBEDDING_MODEL_SINGLE_PROVIDER", "An embedding model can be served by only one provider. Remove its other provider mappings first."},
+	{mgmt.ErrEmbeddingModelInUse, http.StatusConflict, "EMBEDDING_MODEL_IN_USE", "The embedding model is used by a knowledge base. Switch those knowledge bases to another model first."},
+	{mgmt.ErrRerankModelInUse, http.StatusConflict, "RERANK_MODEL_IN_USE", "The rerank model is used by a knowledge base. Switch those knowledge bases to another model first."},
 }
 
 // securityError 是管理 API 的统一应用错误出口。错误语义属于 application，
@@ -68,7 +71,14 @@ func securityError(w http.ResponseWriter, r *http.Request, err error) {
 		})
 		return
 	}
-	status, code, message := http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Service unavailable."
+	status, code, message := applicationErrorStatus(err)
+	writeJSON(w, r, status, response{Code: code, Message: message})
+}
+
+// applicationErrorStatus 把普通应用错误映射为 HTTP 状态码、稳定 code 与消息；
+// 也用于批量接口里逐项返回的错误。
+func applicationErrorStatus(err error) (status int, code, message string) {
+	status, code, message = http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Service unavailable."
 	switch {
 	case errors.Is(err, appsec.ErrCurrentPassword):
 		status, code, message = http.StatusForbidden, "CURRENT_PASSWORD_INCORRECT", "Current password is incorrect."
@@ -91,12 +101,12 @@ func securityError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, billingapp.ErrExportTooLarge):
 		status, code, message = http.StatusUnprocessableEntity, "EXPORT_TOO_LARGE", "Narrow the filters before exporting."
 	default:
-		for _, mapping := range managementErrorMappings {
+		for _, mapping := range knowledgeMappings {
 			if errors.Is(err, mapping.err) {
 				status, code, message = mapping.status, mapping.code, mapping.message
 				break
 			}
 		}
 	}
-	writeJSON(w, r, status, response{Code: code, Message: message})
+	return status, code, message
 }

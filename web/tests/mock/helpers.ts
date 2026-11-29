@@ -84,14 +84,43 @@ export function recordClaudeQuota(resource: any, fiveHour: number, sevenDay: num
   ]
 }
 
+const navigationGroups: Record<string, string> = {
+  用户管理: '基础配置',
+  应用管理: '基础配置',
+  用户分组: '基础配置',
+  模型管理: '基础配置',
+  服务商: '基础配置',
+  Providers: 'Basic configuration',
+  知识库: '知识库',
+  文章管理: '知识库',
+  文件管理: '知识库',
+  检索测试: '知识库',
+  用量分析: '使用记录',
+  成本管理: '使用记录',
+  操作日志: '使用记录',
+}
+
+export async function navigateTo(page: Page, name: keyof typeof navigationGroups) {
+  const openNavigation = page.getByRole('button', { name: '打开导航' })
+  if (
+    (await openNavigation.isVisible()) &&
+    !(await page.locator('.sidebar').evaluate((element) => element.classList.contains('open')))
+  ) {
+    await openNavigation.click()
+  }
+  const group = page.getByRole('button', { name: navigationGroups[name], exact: true })
+  if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click()
+  await page.getByRole('link', { name, exact: true }).click()
+}
+
 export async function signIn(page: Page, destination: 'home' | 'members' = 'members') {
   await page.goto('/')
   await page.getByLabel('管理员账号').fill('admin')
   await page.getByLabel('密码', { exact: true }).fill('fixture-password')
   await page.getByRole('button', { name: '登录控制台' }).click()
-  await expect(page.getByRole('heading', { name: '仪表盘', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '首页', exact: true })).toBeVisible()
   if (destination === 'home') return
-  await page.getByRole('link', { name: '用户管理', exact: true }).click()
+  await navigateTo(page, '用户管理')
   await expect(page.getByRole('heading', { name: '用户管理', exact: true })).toBeVisible()
 }
 export const modal = (page: Page) => page.locator('dialog').last()

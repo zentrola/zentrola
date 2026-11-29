@@ -1,15 +1,20 @@
 <script setup lang="ts">
-// 字段旁的圆形提示图标，悬停或键盘聚焦时在右侧显示说明文本。
-withDefaults(defineProps<{ text: string; symbol?: string }>(), { symbol: 'i' })
+// 字段旁的圆形提示图标，悬停、键盘聚焦或点按时显示说明文本，默认在右侧，
+// 右侧空间不足（如居中的上传框）时用 placement="top" 显示在上方。
+// 不设 title：浏览器原生提示会和自绘提示重复出现。
+withDefaults(defineProps<{ text: string; symbol?: string; placement?: 'right' | 'top' }>(), {
+  symbol: 'i',
+  placement: 'right',
+})
 </script>
 
 <template>
   <span
     class="field-help"
+    :class="{ 'field-help-top': placement === 'top' }"
     role="img"
     tabindex="0"
     :aria-label="text"
-    :title="text"
     :data-tooltip="text"
     @click.prevent
     >{{ symbol }}</span
@@ -39,16 +44,16 @@ withDefaults(defineProps<{ text: string; symbol?: string }>(), { symbol: 'i' })
   left: calc(100% + 8px);
   z-index: 3;
   width: max-content;
-  max-width: 220px;
+  max-width: 260px;
   padding: 6px 8px;
   border-radius: 5px;
   background: var(--color-sidebar);
   box-shadow: 0 4px 12px rgb(15 23 42 / 18%);
   color: #fff;
   content: attr(data-tooltip);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.4;
+  font-size: var(--font-size-small);
+  font-weight: 400;
+  line-height: 1.5;
   opacity: 0;
   pointer-events: none;
   text-align: left;
@@ -58,9 +63,19 @@ withDefaults(defineProps<{ text: string; symbol?: string }>(), { symbol: 'i' })
     transform 0.15s;
 }
 .field-help:hover::after,
-.field-help:focus-visible::after {
+.field-help:focus::after {
   opacity: 1;
   transform: translate(0, -50%);
+}
+.field-help-top::after {
+  top: auto;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translate(-50%, 4px);
+}
+.field-help-top:hover::after,
+.field-help-top:focus::after {
+  transform: translate(-50%, 0);
 }
 .field-help:focus-visible {
   outline: 2px solid #bfdbfe;

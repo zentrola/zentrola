@@ -17,8 +17,8 @@ func TestCredentialEnabledSwitchesGatewayCandidateAndKeepsSubscriptionRefresh(t 
 	for _, statement := range []string{
 		`INSERT INTO provider (id,provider_code,provider_name,provider_type,status,created_by,updated_by,created_at,updated_at)
 		 VALUES (40,'switch-test','Switch Test','OFFICIAL','ACTIVE','system','system',now(),now())`,
-		`INSERT INTO model (id,status,model_code,display_name,input_modalities,output_modalities,created_by,updated_by,created_at,updated_at)
-		 VALUES (41,'ACTIVE','switch-model','Switch Model','["TEXT"]','["TEXT"]','system','system',now(),now())`,
+		`INSERT INTO model (id,status,model_code,display_name,input_modalities,created_by,updated_by,created_at,updated_at)
+		 VALUES (41,'ACTIVE','switch-model','Switch Model','["TEXT"]','system','system',now(),now())`,
 		`INSERT INTO provider_endpoint (provider_id,protocol_type,base_url,created_by,updated_by,created_at,updated_at)
 		 VALUES (40,'OPENAI','https://example.com','system','system',now(),now())`,
 		`INSERT INTO provider_model (id,provider_id,model_id,upstream_model_code,priority,created_by,updated_by,created_at,updated_at)

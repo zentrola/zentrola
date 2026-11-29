@@ -9,9 +9,11 @@ import (
 
 func TestModelRequestRoundTrip(t *testing.T) {
 	publisherID := int64(17)
+	dimensions, maxInputTokens := int32(1024), int32(8192)
 	input := mgmt.ModelInput{
 		Code: "model-code", Name: "模型", PublisherProviderID: &publisherID,
-		InputModalities: []string{"TEXT", "IMAGE"}, OutputModalities: []string{"TEXT"}, Remark: "备注",
+		Type: "EMBEDDING", InputModalities: []string{"TEXT", "IMAGE"}, Remark: "备注",
+		EmbeddingDimensions: &dimensions, SupportsCustomDimensions: true, MaxInputTokens: &maxInputTokens,
 	}
 	if got := NewModelRequest(input).modelInput(); !reflect.DeepEqual(got, input) {
 		t.Fatalf("round trip changed model input:\ngot  %+v\nwant %+v", got, input)

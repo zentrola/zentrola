@@ -2,21 +2,132 @@ import { test, expect } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
-import { signIn, modal, expectOnlyModalBodyScrolls } from './mock/helpers'
+import { signIn, modal, expectOnlyModalBodyScrolls, navigateTo } from './mock/helpers'
 
 test.describe('模型', () => {
+  test('模型搜索结果保留分页并按筛选结果计算总数', async ({ page }) => {
+    const state = await fixture(page)
+    for (let index = 1; index <= 43; index++) {
+      state.models.push({
+        ...state.models[0],
+        id: String(100 + index),
+        code: `paged-model-${index}`,
+        name: `分页模型 ${index}`,
+      })
+    }
+    await signIn(page)
+    await navigateTo(page, '模型管理')
+    const pagination = page.getByRole('navigation', { name: '列表分页' })
+    await page.getByRole('searchbox', { name: '模型名称' }).fill('分页模型')
+    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(pagination).toContainText('第 1 / 3 页')
+    await expect(pagination).toContainText('共 43 条')
+    await expect(page.locator('tbody tr')).toHaveCount(20)
+
+    const requestsAfterSearch = state.modelQueries.length
+    await pagination.getByRole('button', { name: '下一页' }).click()
+    await expect(pagination).toContainText('第 2 / 3 页')
+    await expect(page.locator('tbody tr')).toHaveCount(20)
+    await pagination.getByRole('button', { name: '下一页' }).click()
+    await expect(pagination).toContainText('第 3 / 3 页')
+    await expect(page.locator('tbody tr')).toHaveCount(3)
+    await expect(pagination.getByRole('button', { name: '下一页' })).toBeDisabled()
+    expect(state.modelQueries).toHaveLength(requestsAfterSearch)
+
+    await pagination.getByRole('button', { name: '上一页' }).click()
+    await expect(pagination).toContainText('第 2 / 3 页')
+    await pagination.getByRole('button', { name: '首页' }).click()
+    await expect(pagination).toContainText('第 1 / 3 页')
+    await pagination.getByRole('combobox', { name: '每页' }).selectOption('50')
+    await expect(pagination).toContainText('第 1 / 1 页')
+    await expect(page.locator('tbody tr')).toHaveCount(43)
+    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(pagination.getByRole('combobox', { name: '每页' })).toHaveValue('50')
+    await page.getByRole('searchbox', { name: '模型名称' }).clear()
+    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(pagination.getByRole('combobox', { name: '每页' })).toHaveValue('50')
+    await expect(pagination).toContainText('共 45 条')
+  })
+
+  test('只筛选模型厂商时保留分页并按匹配模型翻页', async ({ page }) => {
+    const state = await fixture(page)
+    for (let index = 1; index <= 20; index++) {
+      state.models.push({
+        ...state.models[0],
+        id: String(100 + index),
+        code: `deepseek-filter-${index}`,
+        name: `厂商测试模型 ${index}`,
+      })
+    }
+    let releaseModelSearch = () => {}
+    const modelSearchResponse = new Promise<void>((resolve) => {
+      releaseModelSearch = resolve
+    })
+    await page.route('**/api/v1/models?**', async (route) => {
+      if (new URL(route.request().url()).searchParams.get('limit') === '100') {
+        await modelSearchResponse
+      }
+      await route.fallback()
+    })
+    await signIn(page)
+    await navigateTo(page, '模型管理')
+    await page.getByRole('combobox', { name: '模型厂商' }).selectOption('81')
+    await expect(page.getByRole('searchbox', { name: '模型名称' })).toHaveValue('')
+    const pagination = page.getByRole('navigation', { name: '列表分页' })
+    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    try {
+      await expect(pagination).toBeVisible()
+      await expect(pagination.getByRole('combobox', { name: '每页' })).toBeDisabled()
+    } finally {
+      releaseModelSearch()
+    }
+    await expect(pagination).toContainText('共 21 条')
+    await expect(pagination).toContainText('第 1 / 2 页')
+    await expect(page.locator('tbody tr')).toHaveCount(20)
+    await expect(page.getByText('Claude Sonnet', { exact: true })).toHaveCount(0)
+    await pagination.getByRole('button', { name: '下一页' }).click()
+    await expect(pagination).toContainText('第 2 / 2 页')
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+    await expect(page.getByText('厂商测试模型 20', { exact: true })).toBeVisible()
+  })
+
+  test('厂商筛选无结果时不显示可横向滚动的空表', async ({ page }) => {
+    const state = await fixture(page)
+    state.providers.push({ ...state.providers[0], id: '901', code: 'xai', name: 'xAI' })
+    await signIn(page)
+    await navigateTo(page, '模型管理')
+    await page.setViewportSize({ width: 900, height: 800 })
+    const tableScroll = page.locator('.models-table').locator('..')
+    await expect(tableScroll).toBeVisible()
+    await expect
+      .poll(() => tableScroll.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeGreaterThan(0)
+
+    await page.getByRole('combobox', { name: '模型厂商' }).selectOption('901')
+    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(page.getByText('没有匹配的记录', { exact: true })).toBeVisible()
+    await expect(page.getByRole('table')).toHaveCount(0)
+    await expect(page.getByRole('navigation', { name: '列表分页' })).toContainText('共 0 条')
+
+    await page.getByRole('button', { name: '重置', exact: true }).click()
+    await expect(tableScroll).toBeVisible()
+    await expect
+      .poll(() => tableScroll.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeGreaterThan(0)
+  })
+
   test('模型新增编辑、模态校验、冲突恢复和窄屏表单', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page)
-    await page.getByRole('link', { name: '模型', exact: true }).click()
+    await navigateTo(page, '模型管理')
     await expect.poll(() => state.providerQueries.at(-1)?.get('type')).toBe('OFFICIAL')
     await expect(page.getByRole('columnheader')).toHaveText([
       'ID',
       '模型名称',
       '模型厂商',
       '启用状态',
-      '输入类型',
-      '输出类型',
+      '模型类型',
+      '规格',
       '备注',
       '操作',
     ])
@@ -42,22 +153,32 @@ test.describe('模型', () => {
     await expect(page.locator('tbody tr')).toHaveCount(2)
     await page.getByRole('button', { name: '添加模型' }).click()
     const dialog = modal(page)
-    const modelFormRows = dialog.locator('.model-form-row')
-    await expect(modelFormRows).toHaveCount(6)
-    await expect(modelFormRows.locator('.model-form-label')).toHaveText([
+    const modelFormRows = dialog.locator('.form-row')
+    await expect(modelFormRows).toHaveCount(7)
+    // 带字段说明的标签后跟感叹号图标，说明文字悬停显示。
+    await expect(modelFormRows.locator('.form-row-label')).toHaveText([
       '模型编码',
       '模型名称',
-      '模型厂商',
-      '输入类型',
-      '输出类型',
+      '模型厂商!',
+      '模型类型!',
+      '输入类型!',
+      '最大输入长度!',
       '备注',
     ])
+    await expect(dialog.getByLabel('模型类型', { exact: true })).toHaveValue('CHAT')
+    await expect(
+      dialog.getByRole('group', { name: '输入类型' }).getByLabel('文本', { exact: true }),
+    ).toBeChecked()
     await expect(modelFormRows.first()).toHaveCSS('grid-template-columns', /\S+ \S+/)
     await dialog.getByLabel('模型名称', { exact: true }).fill('测试官方模型')
     await dialog.getByLabel('模型编码', { exact: true }).fill('official-test-v1')
     await dialog.getByLabel('模型厂商', { exact: true }).selectOption('81')
+    await dialog
+      .getByRole('group', { name: '输入类型' })
+      .getByLabel('文本', { exact: true })
+      .uncheck()
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    await expect(page.locator('.toast')).toContainText('至少选择一项')
+    await expect(page.locator('.toast')).toContainText('至少选择一种输入类型')
     await expect(dialog.locator('.alert.error')).toHaveCount(0)
     await dialog
       .getByRole('group', { name: '输入类型' })
@@ -66,10 +187,6 @@ test.describe('模型', () => {
     await dialog
       .getByRole('group', { name: '输入类型' })
       .getByLabel('图片', { exact: true })
-      .check()
-    await dialog
-      .getByRole('group', { name: '输出类型' })
-      .getByLabel('文本', { exact: true })
       .check()
     await dialog.getByLabel('备注', { exact: true }).fill('图文理解用途')
     state.conflict(true)
@@ -82,11 +199,13 @@ test.describe('模型', () => {
     const row = page.getByRole('row').filter({ hasText: 'official-test-v1' })
     await expect(row).not.toContainText('多模态')
     await expect(row.getByText('图片', { exact: true })).toBeVisible()
-    await expect(row.getByText('文本', { exact: true })).toHaveCount(2)
+    await expect(row.getByText('文本', { exact: true })).toHaveCount(1)
+    await expect(row.getByText('对话', { exact: true })).toBeVisible()
     await expect(row).toContainText('图文理解用途')
     const created = state.models.find((model) => model.code === 'official-test-v1')
     expect(created.inputModalities).toEqual(['TEXT', 'IMAGE'])
-    expect(created.outputModalities).toEqual(['TEXT'])
+    expect(created.modelType).toBe('CHAT')
+    expect(created.embeddingDimensions).toBeNull()
     expect(created.status).toBe('DISABLED')
     expect(created.publisherProviderId).toBe('81')
     expect(created.publisherProviderName).toBe('DeepSeek')
@@ -102,7 +221,7 @@ test.describe('模型', () => {
     await dialog.getByLabel('模型编码', { exact: true }).fill('official-test-v2')
     await expect(dialog.getByRole('status')).toContainText('客户端需要使用新编码')
     await dialog
-      .getByRole('group', { name: '输出类型' })
+      .getByRole('group', { name: '输入类型' })
       .getByLabel('音频', { exact: true })
       .check()
     await page.setViewportSize({ width: 390, height: 480 })
@@ -120,7 +239,7 @@ test.describe('模型', () => {
     await expect(page.locator('dialog')).toHaveCount(0)
     expect(created.code).toBe('official-test-v2')
     expect(created.status).toBe('DISABLED')
-    expect(created.outputModalities).toEqual(['TEXT', 'AUDIO'])
+    expect(created.inputModalities).toEqual(['TEXT', 'IMAGE', 'AUDIO'])
     expect(created.publisherProviderId).toBeNull()
     expect(created.publisherProviderName).toBeNull()
     await page.setViewportSize({ width: 1440, height: 1000 })
@@ -148,7 +267,7 @@ test.describe('模型', () => {
     const state = await fixture(page)
     state.providerMappings.get('81')![0].priority = 25
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     const edit = page.getByRole('row').filter({ hasText: 'DeepSeek' }).getByRole('button', {
       name: '编辑',
     })
@@ -160,7 +279,7 @@ test.describe('模型', () => {
     expect(state.providerMappings.get('81')![0].priority).toBe(25)
     state.resources.push({ providerId: '81' })
 
-    await page.getByRole('link', { name: '模型', exact: true }).click()
+    await navigateTo(page, '模型管理')
     const providerTrigger = page
       .getByRole('row')
       .filter({ hasText: 'DeepSeek V4 Flash' })
@@ -213,7 +332,7 @@ test.describe('模型', () => {
       },
     ])
     await signIn(page)
-    await page.getByRole('link', { name: '模型', exact: true }).click()
+    await navigateTo(page, '模型管理')
     const row = page.getByRole('row').filter({ hasText: 'DeepSeek V4 Flash' })
     const trigger = row.getByRole('button', { name: 'DeepSeek V4 Flash 的服务商优先级' })
     await expect(trigger).toHaveText('服务提供商')
@@ -241,7 +360,7 @@ test.describe('模型', () => {
       await route.fallback()
     })
     await signIn(page)
-    await page.getByRole('link', { name: '模型', exact: true }).click()
+    await navigateTo(page, '模型管理')
     await page
       .getByRole('row')
       .filter({ hasText: 'DeepSeek V4 Flash' })
@@ -261,5 +380,98 @@ test.describe('模型', () => {
     await page.waitForTimeout(500)
     await expect(dialog.getByText('当前模型暂无服务商提供服务。')).toBeVisible()
     await expect(dialog.getByRole('textbox')).toHaveCount(0)
+  })
+
+  test('存量超限维度的模型只能原样保留维度', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push({
+      ...state.models[0],
+      id: '930',
+      code: 'legacy-embedding',
+      name: '旧向量模型',
+      modelType: 'EMBEDDING',
+      inputModalities: ['TEXT'],
+      embeddingDimensions: 3072,
+      supportsCustomDimensions: false,
+      maxInputTokens: 8192,
+    })
+    await signIn(page)
+    await navigateTo(page, '模型管理')
+    await page
+      .getByRole('row')
+      .filter({ hasText: 'legacy-embedding' })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const dialog = modal(page)
+    const dimensions = dialog.getByLabel('向量维度', { exact: true })
+    await expect(dimensions).toHaveValue('3072')
+    await dimensions.fill('3000')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.toast').last()).toContainText('向量维度必须是 1 到 2000 的整数')
+    await dimensions.fill('3072')
+    await dialog.getByLabel('模型名称', { exact: true }).fill('旧向量模型（停用）')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+    expect(state.models.find((model) => model.id === '930')).toMatchObject({
+      name: '旧向量模型（停用）',
+      embeddingDimensions: 3072,
+    })
+  })
+
+  test('向量模型填写维度与输入上限，列表显示规格', async ({ page }) => {
+    const state = await fixture(page)
+    await signIn(page)
+    await navigateTo(page, '模型管理')
+    await page.getByRole('button', { name: '添加模型' }).click()
+    const dialog = modal(page)
+    await dialog.getByLabel('模型编码', { exact: true }).fill('text-embedding-v4')
+    await dialog.getByLabel('模型名称', { exact: true }).fill('通用向量模型')
+    await dialog.getByLabel('模型类型', { exact: true }).selectOption('EMBEDDING')
+    await expect(dialog.getByRole('group', { name: '输入类型' })).toHaveCount(0)
+    const dimensions = dialog.getByLabel('向量维度', { exact: true })
+    await expect(dimensions).toHaveAttribute('type', 'number')
+    await expect(dimensions).toHaveAttribute('max', '2000')
+    await dimensions.fill('2001')
+    await dialog.getByLabel('最大输入长度', { exact: true }).fill('0')
+    expect(
+      await dimensions.evaluate((input: HTMLInputElement) => input.validity.rangeOverflow),
+    ).toBe(true)
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(dimensions).toBeFocused()
+    await dimensions.fill('2000')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.toast').last()).toContainText('最大输入长度必须是正整数')
+    await dialog.getByLabel('最大输入长度', { exact: true }).fill('8192')
+    await dialog.getByLabel('模型支持通过 dimensions 参数指定输出维度时勾选。').check()
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+    const created = state.models.find((model) => model.code === 'text-embedding-v4')
+    expect(created).toMatchObject({
+      modelType: 'EMBEDDING',
+      inputModalities: ['TEXT'],
+      embeddingDimensions: 2000,
+      supportsCustomDimensions: true,
+      maxInputTokens: 8192,
+    })
+    const row = page.getByRole('row').filter({ hasText: 'text-embedding-v4' })
+    await expect(row.getByText('向量', { exact: true })).toBeVisible()
+    await expect(row.locator('.modality-tag')).toHaveText(['2000 维', '可自定义维度'])
+    await row.getByRole('button', { name: '编辑', exact: true }).click()
+    await expect(dialog.getByLabel('向量维度', { exact: true })).toHaveValue('2000')
+    await dialog.getByLabel('模型类型', { exact: true }).selectOption('RERANK')
+    await expect(dialog.getByLabel('向量维度', { exact: true })).toHaveCount(0)
+    // 最大输入长度对所有类型可见，切换类型后保留已填写的值，可以清空。
+    await expect(dialog.getByLabel('最大输入长度', { exact: true })).toHaveValue('8192')
+    await dialog.getByLabel('最大输入长度', { exact: true }).fill('')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+    expect(created).toMatchObject({
+      modelType: 'RERANK',
+      embeddingDimensions: null,
+      supportsCustomDimensions: false,
+      maxInputTokens: null,
+    })
+    await expect(row.getByText('重排序', { exact: true })).toBeVisible()
+    await expect(row.getByRole('cell').nth(5)).toHaveText('-')
   })
 })

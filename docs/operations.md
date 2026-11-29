@@ -60,6 +60,28 @@ Before every upgrade:
 
 Do not run destructive or down migrations against production data unless the release explicitly requires and documents them.
 
+### Required PostgreSQL extensions
+
+The knowledge base needs the `vector` (pgvector 0.8 or later), `pg_bigm`, and `btree_gin` extensions. Before applying migrations, the Backend checks `pg_available_extensions` and stops with an error that lists any missing extension.
+
+- Compose deployments: use `longjianghu/postgres:17.11-alpine3.24`. It is the official `postgres:17.11-alpine3.24` image plus pgvector and pg_bigm, so an existing `postgres:17.11-alpine` data volume can be reused. Back up with `pg_dump`, then run `docker compose pull` and `docker compose up -d`.
+- External databases: install pgvector and pg_bigm on the server. If the Zentrola database user cannot create extensions, ask a database administrator to run `CREATE EXTENSION vector; CREATE EXTENSION pg_bigm; CREATE EXTENSION btree_gin;` in the Zentrola database before upgrading. `btree_gin` ships with PostgreSQL.
+
+### Upgrading to the knowledge base release
+
+The knowledge base release includes database migrations `00066` through `00075` and requires the database extensions listed in the previous section. In addition to the general steps above:
+
+1. **Prepare the database extensions.** Switch the Compose database image or install pgvector and pg_bigm on the external database as described in the previous section. Without them, the new Backend stops before applying migrations and does not modify the database.
+2. **Allow time for migration.** `00069` creates an index on `usage_record` for per-knowledge-base queries with `CREATE INDEX CONCURRENTLY`. It does not lock the table, but takes longer when there are many usage records. If the migration is interrupted, run it again.
+3. **Replace Backend and Admin Web together.** The model management API removes the `outputModalities` field (breaking change); older clients or scripts that still send it get `400`. Models gain `modelType`, `embeddingDimensions`, `supportsCustomDimensions`, and `maxInputTokens`. Existing models become chat models automatically, so gateway behavior is unchanged. Embedding model dimensions are now limited to 2,000: `00074` lowers existing models that support custom dimensions and were registered above 2,000 to 2,000, while models without custom-dimension support keep their value and can still be edited as long as the dimensions stay unchanged.
+4. **Check the original-file directory.** PDF originals are stored in `KNOWLEDGE_FILE_DIR=data/knowledge` by default. In Compose and container deployments this is already inside the `zentrola_data` volume, so nothing changes. Binary deployments resolve it against the Backend working directory; make sure it is writable and backed up. Multi-instance deployments must use a shared directory. See [Knowledge base file storage](#knowledge-base-file-storage).
+5. **Update the reverse proxy.** Behind Nginx, add the separate `location` for the knowledge base upload path from [`nginx-multi-instance.conf`](nginx-multi-instance.conf) to raise the body size limit and timeouts.
+6. **Update the backup scope.** From now on, the recovery set must include `KNOWLEDGE_FILE_DIR`, backed up at the same point in time as PostgreSQL.
+
+All other `KNOWLEDGE_*` settings have defaults and can be left unset; see `.env.example` to tune them. After upgrading, in addition to the checks above, confirm that the Admin Web shows the knowledge base menu, then create a knowledge base with an embedding model, upload a file, and run a search test. See [Knowledge base](knowledge-base.md).
+
+To roll back to an older version, restore from the pre-upgrade backup. To avoid data loss, the down migrations of these versions refuse to run once related data exists, for example embedding or rerank models, embedding or knowledge base usage records, knowledge bases, or knowledge base operation logs. The down migration of `00074` cannot restore the original embedding dimensions it lowered.
+
 ## Backup and recovery
 
 The master key is stored only in the selected common configuration. A binary deployment defaults to:
@@ -75,6 +97,7 @@ Provider credentials in PostgreSQL cannot be decrypted without the original mast
 - PostgreSQL data
 - the exact master key used to encrypt provider credentials
 - the original deployment configuration containing `MASTER_KEY`
+- the knowledge base file directory `KNOWLEDGE_FILE_DIR` (see below), backed up at the same point in time as PostgreSQL
 
 Test restoration in an isolated environment. Protect backups with access controls and encryption. If only PostgreSQL is restored without the key, affected provider credentials must be entered again.
 
@@ -85,6 +108,32 @@ docker compose stop
 ```
 
 `docker compose down -v` permanently removes the named data volume and must not be used as a routine stop command.
+
+## Knowledge base file storage
+
+Uploaded knowledge base PDFs are stored in a local directory, and the extracted text is stored in PostgreSQL. Markdown and plain text uploads keep only their text in the database; the original file is not stored.
+
+| Setting | Default | Constraint | Purpose |
+| --- | --- | --- | --- |
+| `KNOWLEDGE_STORAGE_DRIVER` | `local` | Only `local` is supported | How original files are stored. |
+| `KNOWLEDGE_FILE_DIR` | `data/knowledge` | Non-empty path | Root directory for local storage; relative paths are resolved against the Backend working directory. |
+| `KNOWLEDGE_UPLOAD_MAX_BYTES` | `10485760` | Integer from `1` to `104857600` | Maximum size of one uploaded file in bytes (10 MiB by default). |
+| `KNOWLEDGE_UPLOAD_MAX_FILES` | `20` | Integer from `1` to `100` | Maximum number of files per upload; extra files are not processed. |
+| `KNOWLEDGE_UPLOAD_READ_TIMEOUT` | `5m` | Positive duration | Time allowed to read one upload request body; replaces `HTTP_BODY_READ_TIMEOUT` for uploads. |
+| `KNOWLEDGE_WORKER_INTERVAL` | `5s` | Positive duration | Polling interval of the processing worker. |
+| `KNOWLEDGE_WORKER_BATCH` | `4` | Integer from `1` to `64` | Articles and files claimed per round, which is also the maximum concurrency per instance. |
+| `KNOWLEDGE_WORKER_LOCK_TTL` | `10m` | Greater than `KNOWLEDGE_EMBED_TIMEOUT` | Lifetime of a processing lock. It is renewed every third of its lifetime while an item is processed; items left by a stopped instance are picked up by others after it expires. |
+| `KNOWLEDGE_EMBED_TIMEOUT` | `60s` | Positive duration | Timeout of one embedding call. |
+| `KNOWLEDGE_PDF_MAX_PAGES` | `500` | Integer from `1` to `5000` | Maximum pages per PDF; larger files are marked failed. |
+| `KNOWLEDGE_PDF_PARSE_TIMEOUT` | `2m` | Positive duration less than `KNOWLEDGE_WORKER_LOCK_TTL` | Time allowed to parse one PDF. |
+
+- The image working directory is `/app`, so the default is `/app/data/knowledge`, which is inside the `zentrola_data` volume. Compose deployments need no extra mount.
+- At startup the Backend creates the directory and writes, reads back, and removes a probe file. If the directory is not writable, the Backend stops; check the mount and permissions. The container runs as the `zentrola` user (uid 10001), which must be able to write to a mounted host directory.
+- In multi-instance or multi-replica Kubernetes deployments, every Backend instance must share this directory (for example NFS or a `ReadWriteMany` PVC). `hostPath` and `ReadWriteOnce` volumes are only suitable for a single replica; otherwise other instances cannot find the original files.
+- Every Backend instance runs the processing worker: it claims pending articles and files, chunks them, and calls the knowledge base's embedding model, recording usage under the built-in knowledge base principal. Instances divide the work with database row locks and need no extra configuration; each instance processes up to `KNOWLEDGE_WORKER_BATCH` items at once and claims the next item as soon as one finishes. Failed embeddings back off for 1, 5, 15, and 60 minutes and are marked failed after 5 attempts; they can be retried from the admin console. A chunk that the provider rejects as a bad request, for example because it exceeds the input limit, is marked failed immediately. After a knowledge base is created, reconfigured, or deleted, its vector indexes are built or removed in the background; with a lot of data this takes a few minutes, during which search stays correct but slower. PDFs are parsed in the background by the bundled pdfium engine (WebAssembly, no system libraries required), which loads on first use and takes a few seconds; scanned PDFs without a text layer, encrypted, damaged, or over-limit PDFs are marked failed without retries.
+- An upload request body may be up to `KNOWLEDGE_UPLOAD_MAX_BYTES × KNOWLEDGE_UPLOAD_MAX_FILES` plus 1 MiB. Behind Nginx, raise `client_max_body_size` and the timeouts for the upload path as shown in [`nginx-multi-instance.conf`](nginx-multi-instance.conf), and update Nginx whenever you change these two settings.
+- Files are named by the SHA-256 of their content and stored as `kb/<knowledge base ID>/<file hash>.pdf`; the uploaded file name is never used in the path. Confirmed duplicate uploads in the same knowledge base share one original. Each write goes to a temporary file that is synced to disk and then renamed.
+- When a file or knowledge base is deleted, the original is cleaned up only after the database transaction commits, and only when no other file record still uses it; a removal failure is logged as `KNOWLEDGE_FILE_DELETE_FAILED` and does not fail the operation.
 
 ## Cost settlement and usage rating
 

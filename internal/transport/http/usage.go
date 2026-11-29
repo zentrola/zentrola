@@ -193,7 +193,7 @@ func (s *SecurityHandlers) mountUsage(r chi.Router) {
 	// @Param to query string false "结束时间，UTC RFC3339，必须以 Z 结尾；默认当前时间"
 	// @Param memberId query string false "成员 ID"
 	// @Param applicationId query string false "应用 ID"
-	// @Param principalType query string false "主体类型" Enums(MEMBER,APPLICATION)
+	// @Param principalType query string false "主体类型；SYSTEM 为知识库等平台内置主体" Enums(MEMBER,APPLICATION,SYSTEM)
 	// @Param modelId query string false "模型 ID"
 	// @Param providerId query string false "服务商 ID"
 	// @Param resourceId query string false "资源 ID"

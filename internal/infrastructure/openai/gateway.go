@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	gw "github.com/zentrola/zentrola/internal/application/gateway"
@@ -72,7 +73,7 @@ func (c *GatewayClient) Open(ctx context.Context, route gw.Route, input gw.Reque
 		return nil, gw.ErrRoute
 	}
 	if !gw.IsOpenAIProtocol(input.Protocol) ||
-		(input.Path != "/v1/chat/completions" && input.Path != "/v1/responses" && input.Path != "/v1/images/generations") || input.BetaQuery {
+		(input.Path != "/v1/chat/completions" && input.Path != "/v1/responses" && input.Path != "/v1/images/generations" && input.Path != "/v1/embeddings" && input.Path != "/v1/rerank") || input.BetaQuery {
 		return nil, gw.ErrInvalid
 	}
 	if !provider.ValidCredential(requestCredential) {
@@ -82,10 +83,16 @@ func (c *GatewayClient) Open(ctx context.Context, route gw.Route, input gw.Reque
 		upstreamPath = "/responses"
 	} else if route.AuthType != "SUBSCRIPTION" && input.Protocol == gw.OpenAIImagesProtocol {
 		upstreamPath = "/images/generations"
+	} else if route.AuthType != "SUBSCRIPTION" && input.Protocol == gw.OpenAIEmbeddingsProtocol {
+		upstreamPath = "/embeddings"
+	}
+	target := baseURL + upstreamPath
+	if route.AuthType != "SUBSCRIPTION" && input.Protocol == gw.OpenAIRerankProtocol {
+		target = rerankURL(baseURL)
 	}
 	// 请求使用独立的可取消 context，供响应体空闲超时时中断上游连接。
 	requestCtx, cancel := context.WithCancel(ctx)
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, baseURL+upstreamPath, bytes.NewReader(input.Body))
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, target, bytes.NewReader(input.Body))
 	if err != nil {
 		cancel()
 		return nil, gw.ErrInvalid
@@ -222,4 +229,20 @@ type codexInputMessage struct {
 type codexInputContent struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
+}
+
+// 通义千问（DashScope）的 OpenAI 兼容地址以 /compatible-mode/v1 结尾，但这个路径下没有 /rerank；
+// 兼容协议的重排序接口在同一域名的 /compatible-api/v1/reranks，请求与响应格式与常见 /rerank 协议相同。
+const (
+	qwenCompatibleModeSuffix = "/compatible-mode/v1"
+	qwenRerankPath           = "/compatible-api/v1/reranks"
+)
+
+// rerankURL 返回重排序请求的上游地址：千问兼容地址改用其重排序接口，其他服务商为 Base URL + /rerank。
+func rerankURL(baseURL string) string {
+	trimmed := strings.TrimRight(baseURL, "/")
+	if prefix, ok := strings.CutSuffix(trimmed, qwenCompatibleModeSuffix); ok {
+		return prefix + qwenRerankPath
+	}
+	return trimmed + "/rerank"
 }

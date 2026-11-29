@@ -402,15 +402,15 @@ function save() {
   display: grid;
   grid-template-columns: var(--provider-field-label-width) minmax(0, 1fr);
   align-items: start;
-  gap: 12px;
+  gap: var(--form-label-gap);
 }
 .provider-field-label {
   display: block;
   margin: 0;
-  padding-top: 10px;
+  padding-top: var(--form-label-offset);
   color: var(--color-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--font-size-body);
+  font-weight: 500;
   line-height: 1.4;
   text-align: right;
 }
@@ -431,11 +431,6 @@ function save() {
   background: var(--color-warning-bg);
   font-size: 12px;
   line-height: 1.55;
-}
-.required-label::after {
-  margin-left: 4px;
-  color: var(--danger);
-  content: '*';
 }
 .config-editor {
   display: grid;
@@ -490,7 +485,7 @@ function save() {
 .proxy-editor {
   display: grid;
   grid-template-columns: var(--provider-field-label-width) minmax(0, 1fr);
-  column-gap: 12px;
+  column-gap: var(--form-label-gap);
 }
 .mapping-editor {
   display: grid;

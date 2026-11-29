@@ -13,7 +13,7 @@ import (
 
 const anthropicModels = `-- name: AnthropicModels :many
 SELECT m.model_code,m.display_name,m.created_at FROM model m
-WHERE NOT m.is_deleted AND m.status='ACTIVE'
+WHERE NOT m.is_deleted AND m.status='ACTIVE' AND m.model_type='CHAT'
 AND EXISTS(
     SELECT 1 FROM provider_model pm
     JOIN provider p ON p.id=pm.provider_id AND NOT p.is_deleted AND p.status='ACTIVE'
@@ -198,6 +198,37 @@ func (q *Queries) GatewayCandidates(ctx context.Context, arg GatewayCandidatesPa
 	return items, nil
 }
 
+const gatewayEmbeddingModel = `-- name: GatewayEmbeddingModel :one
+SELECT id,model_code,display_name,status,model_type,embedding_dimensions,supports_custom_dimensions
+FROM model WHERE id=$1 AND NOT is_deleted
+`
+
+type GatewayEmbeddingModelRow struct {
+	ID                       int64
+	ModelCode                string
+	DisplayName              string
+	Status                   string
+	ModelType                string
+	EmbeddingDimensions      *int32
+	SupportsCustomDimensions bool
+}
+
+// 知识库内部向量化按模型 ID 解析，不经过 Access Key 与分组授权。
+func (q *Queries) GatewayEmbeddingModel(ctx context.Context, id int64) (GatewayEmbeddingModelRow, error) {
+	row := q.db.QueryRow(ctx, gatewayEmbeddingModel, id)
+	var i GatewayEmbeddingModelRow
+	err := row.Scan(
+		&i.ID,
+		&i.ModelCode,
+		&i.DisplayName,
+		&i.Status,
+		&i.ModelType,
+		&i.EmbeddingDimensions,
+		&i.SupportsCustomDimensions,
+	)
+	return i, err
+}
+
 const gatewayIdentityActive = `-- name: GatewayIdentityActive :one
 SELECT EXISTS (SELECT 1 FROM principal_access_key k
 JOIN principal p ON p.id=k.principal_id
@@ -219,7 +250,7 @@ func (q *Queries) GatewayIdentityActive(ctx context.Context, arg GatewayIdentity
 }
 
 const gatewayModel = `-- name: GatewayModel :one
-SELECT id,model_code,display_name,status FROM model WHERE model_code=$1 AND NOT is_deleted
+SELECT id,model_code,display_name,status,model_type FROM model WHERE model_code=$1 AND NOT is_deleted
 `
 
 type GatewayModelRow struct {
@@ -227,6 +258,7 @@ type GatewayModelRow struct {
 	ModelCode   string
 	DisplayName string
 	Status      string
+	ModelType   string
 }
 
 func (q *Queries) GatewayModel(ctx context.Context, modelCode string) (GatewayModelRow, error) {
@@ -237,6 +269,33 @@ func (q *Queries) GatewayModel(ctx context.Context, modelCode string) (GatewayMo
 		&i.ModelCode,
 		&i.DisplayName,
 		&i.Status,
+		&i.ModelType,
+	)
+	return i, err
+}
+
+const gatewayRerankModel = `-- name: GatewayRerankModel :one
+SELECT id,model_code,display_name,status,model_type
+FROM model WHERE id=$1 AND NOT is_deleted
+`
+
+type GatewayRerankModelRow struct {
+	ID          int64
+	ModelCode   string
+	DisplayName string
+	Status      string
+	ModelType   string
+}
+
+func (q *Queries) GatewayRerankModel(ctx context.Context, id int64) (GatewayRerankModelRow, error) {
+	row := q.db.QueryRow(ctx, gatewayRerankModel, id)
+	var i GatewayRerankModelRow
+	err := row.Scan(
+		&i.ID,
+		&i.ModelCode,
+		&i.DisplayName,
+		&i.Status,
+		&i.ModelType,
 	)
 	return i, err
 }
@@ -282,6 +341,17 @@ func (q *Queries) GatewayRouteExists(ctx context.Context, modelID int64) (bool, 
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const gatewaySystemPrincipal = `-- name: GatewaySystemPrincipal :one
+SELECT id FROM principal WHERE principal_type='SYSTEM' AND NOT is_deleted
+`
+
+func (q *Queries) GatewaySystemPrincipal(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, gatewaySystemPrincipal)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const gatewayTokenQuotaConfiguration = `-- name: GatewayTokenQuotaConfiguration :one
@@ -413,7 +483,7 @@ SELECT DISTINCT ON (m.model_code) m.model_code,m.created_at,p.provider_code FROM
 JOIN provider_model pm ON pm.model_id=m.id AND NOT pm.is_deleted
 JOIN provider p ON p.id=pm.provider_id AND NOT p.is_deleted AND p.status='ACTIVE'
 JOIN provider_endpoint pe ON pe.provider_id=p.id AND pe.protocol_type IN ('OPENAI','ANTHROPIC')
-WHERE NOT m.is_deleted AND m.status='ACTIVE'
+WHERE NOT m.is_deleted AND m.status='ACTIVE' AND m.model_type='CHAT'
 AND EXISTS(SELECT 1 FROM provider_credential r WHERE r.provider_id=p.id AND NOT r.is_deleted AND r.is_enabled AND r.runtime_status='HEALTHY'
     AND (r.effective_at IS NULL OR r.effective_at<=now()) AND (r.expires_at IS NULL OR r.expires_at>now())
     AND (r.auth_type='API_KEY' OR r.quota_status IN ('AVAILABLE','NEAR_LIMIT')

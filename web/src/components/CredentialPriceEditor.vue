@@ -397,7 +397,7 @@ onMounted(load)
 }
 .price-editor-head h3 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--font-size-title);
   color: var(--color-text);
 }
 .price-editor-head p,

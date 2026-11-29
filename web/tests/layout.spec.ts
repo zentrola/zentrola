@@ -3,9 +3,62 @@ import { readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { longID, stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
-import { signIn, modal } from './mock/helpers'
+import { signIn, modal, navigateTo } from './mock/helpers'
 
 test.describe('布局与综合流程', () => {
+  test('侧边栏分组默认折叠，切换时只展开当前菜单', async ({ page }) => {
+    await fixture(page)
+    await signIn(page, 'home')
+
+    const governance = page.getByRole('button', { name: '基础配置', exact: true })
+    const knowledge = page.getByRole('button', { name: '知识库', exact: true })
+    const records = page.getByRole('button', { name: '使用记录', exact: true })
+    await expect(governance).toHaveAttribute('aria-expanded', 'false')
+    await expect(knowledge).toHaveAttribute('aria-expanded', 'false')
+    await expect(records).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('link', { name: '用户管理' })).toBeHidden()
+    await expect(page.getByRole('link', { name: '文章管理' })).toBeHidden()
+
+    await knowledge.click()
+    await expect(knowledge).toHaveAttribute('aria-expanded', 'true')
+    await expect(governance).toHaveAttribute('aria-expanded', 'false')
+    await expect(records).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('link', { name: '文章管理' })).toBeVisible()
+    await expect(page.getByRole('link', { name: '用户管理' })).toBeHidden()
+
+    await records.click()
+    await expect(records).toHaveAttribute('aria-expanded', 'true')
+    await expect(knowledge).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('link', { name: '用量分析' })).toBeVisible()
+
+    await records.click()
+    await expect(records).toHaveAttribute('aria-expanded', 'false')
+    await governance.click()
+    await navigateTo(page, '模型管理')
+    await expect(governance).toHaveAttribute('aria-expanded', 'true')
+    // 高亮跟随当前页面所在的分组：展开其他分组时，当前分组仍保持高亮。
+    await expect(governance).toHaveClass(/nav-section-selected/)
+    await records.click()
+    await expect(governance).toHaveAttribute('aria-expanded', 'false')
+    await expect(governance).toHaveClass(/nav-section-selected/)
+    await expect(records).not.toHaveClass(/nav-section-selected/)
+    await records.click()
+
+    await page.setViewportSize({ width: 900, height: 768 })
+    await expect(knowledge).toBeVisible()
+    await knowledge.click()
+    await expect(knowledge).toHaveAttribute('aria-expanded', 'true')
+    await expect(governance).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('link', { name: '文章管理' })).toBeVisible()
+
+    await page.setViewportSize({ width: 700, height: 768 })
+    await page.getByRole('button', { name: '打开导航' }).click()
+    await expect(knowledge).toBeVisible()
+    await records.click()
+    await expect(records).toHaveAttribute('aria-expanded', 'true')
+    await expect(knowledge).toHaveAttribute('aria-expanded', 'false')
+  })
+
   test('超宽屏内容区填满侧边栏右侧空间', async ({ page }) => {
     await fixture(page)
     await page.setViewportSize({ width: 2560, height: 900 })
@@ -38,7 +91,7 @@ test.describe('布局与综合流程', () => {
         .first()
         .evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     ).toBe(true)
-    await page.getByRole('link', { name: 'Providers', exact: true }).click()
+    await navigateTo(page, 'Providers')
     const row = page.getByRole('row').filter({ hasText: 'DeepSeek' })
     const status = row.getByRole('switch', { name: 'Status for DeepSeek' })
     await status.click()
@@ -64,7 +117,7 @@ test.describe('布局与综合流程', () => {
   test('启停状态时保留列表直到当前页重新加载完成', async ({ page }) => {
     await fixture(page)
     await signIn(page)
-    await page.getByRole('link', { name: '模型', exact: true }).click()
+    await navigateTo(page, '模型管理')
 
     const modelRow = page.getByRole('row').filter({ hasText: 'DeepSeek V4 Flash' })
     const modelSwitch = modelRow.getByRole('switch', { name: 'DeepSeek V4 Flash的启用状态' })
@@ -121,9 +174,9 @@ test.describe('布局与综合流程', () => {
       updatedAt: stamp,
     })
     await page.getByRole('button', { name: '创建用户' }).click()
-    const memberFormRows = modal(page).locator('.member-form-row')
+    const memberFormRows = modal(page).locator('.form-row')
     await expect(memberFormRows).toHaveCount(3)
-    await expect(memberFormRows.locator('.member-form-label')).toHaveText([
+    await expect(memberFormRows.locator('.form-row-label')).toHaveText([
       '用户名',
       '用户分组',
       '备注',
@@ -140,7 +193,7 @@ test.describe('布局与综合流程', () => {
     await expect(page.getByText('浏览器验收成员', { exact: true })).toBeVisible()
     await page.screenshot({ path: 'test-results/visual/members.png', fullPage: true })
 
-    await page.getByRole('link', { name: '用户分组', exact: true }).click()
+    await navigateTo(page, '用户分组')
     await page.getByRole('button', { name: '创建分组' }).click()
     await modal(page).getByLabel('名称', { exact: true }).fill('平台研发组')
     await modal(page).getByLabel('备注', { exact: true }).fill('平台模型权限')
@@ -175,7 +228,7 @@ test.describe('布局与综合流程', () => {
     await expect(modal(page).getByText('DeepSeek V4 Flash', { exact: true })).toHaveCount(2)
     await modal(page).getByRole('button', { name: '关闭', exact: true }).click()
 
-    await page.getByRole('link', { name: '模型', exact: true }).click()
+    await navigateTo(page, '模型管理')
     const modelSwitch = page.getByRole('switch', { name: 'DeepSeek V4 Flash的启用状态' })
     await expect(modelSwitch).toBeChecked()
     await modelSwitch.press('Space')
@@ -184,7 +237,7 @@ test.describe('布局与综合流程', () => {
     await modelSwitch.click()
     await expect(modelSwitch).toBeChecked()
     await expect(page.getByRole('button', { name: '授权', exact: true })).toHaveCount(0)
-    await page.getByRole('link', { name: '用户分组', exact: true }).click()
+    await navigateTo(page, '用户分组')
     await page
       .getByRole('row')
       .filter({ hasText: '平台研发组' })
@@ -208,7 +261,7 @@ test.describe('布局与综合流程', () => {
     await expect(page.getByRole('row').filter({ hasText: '平台研发组' })).toHaveCount(0)
     expect(state.relationships.has(`groups/${createdGroup.id}/models`)).toBe(false)
 
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await expect(page.getByRole('link', { name: '服务商凭证', exact: true })).toHaveCount(0)
     const providerRow = page.getByRole('row').filter({ hasText: 'DeepSeek' })
     await expect(providerRow.getByRole('link', { name: '在新页面打开 DeepSeek 官网' })).toHaveCount(
@@ -329,7 +382,7 @@ test.describe('布局与综合流程', () => {
       }),
     ).toHaveText('凭证')
 
-    await page.getByRole('link', { name: '用户管理', exact: true }).click()
+    await navigateTo(page, '用户管理')
     await page
       .getByRole('row')
       .filter({ hasText: '林知远' })
@@ -371,7 +424,7 @@ test.describe('布局与综合流程', () => {
     expect(state.members[0].status).toBe('DISABLED')
 
     const memberListRequestCount = state.memberListQueries.length
-    await page.getByRole('link', { name: '用量分析' }).click()
+    await navigateTo(page, '用量分析')
     await expect(page.getByRole('heading', { name: '用量分析', exact: true })).toBeVisible()
     await expect(page.getByRole('tab', { name: '统计排行', exact: true })).toHaveAttribute(
       'aria-selected',
@@ -475,8 +528,8 @@ test.describe('布局与综合流程', () => {
     await signIn(page, 'home')
     await expect(page.getByRole('button', { name: '打开导航' })).toBeVisible()
     await page.getByRole('button', { name: '打开导航' }).click()
-    await page.getByRole('link', { name: '模型', exact: true }).click()
-    await expect(page.getByRole('heading', { name: '模型', exact: true })).toBeVisible()
+    await navigateTo(page, '模型管理')
+    await expect(page.getByRole('heading', { name: '模型管理', exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await mkdir('test-results/visual', { recursive: true })
     await page.screenshot({
@@ -487,7 +540,7 @@ test.describe('布局与综合流程', () => {
     state.expire()
     await expect(page.getByRole('button', { name: '刷新', exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: '打开导航' }).click()
-    await page.getByRole('link', { name: '操作日志', exact: true }).click()
+    await navigateTo(page, '操作日志')
     await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible()
     await expect(page.getByRole('alert')).toContainText('登录已失效')
     await page.reload()
@@ -524,12 +577,12 @@ test.describe('布局与综合流程', () => {
     expect(
       await memberTableScroll.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
     ).toBe(true)
-    const modelLink = page.getByRole('link', { name: '模型', exact: true })
+    const modelLink = page.getByRole('link', { name: '模型管理', exact: true })
     await expect(modelLink).toBeVisible()
     await expect(modelLink.locator('span')).toBeVisible()
-    await expect(modelLink).toHaveAttribute('data-label', '模型')
+    await expect(modelLink).toHaveAttribute('data-label', '模型管理')
 
-    await page.getByRole('link', { name: '用量分析', exact: true }).click()
+    await navigateTo(page, '用量分析')
     await expect(page.getByRole('heading', { name: '用量分析', exact: true })).toBeVisible()
     await expect(page.locator('.usage-context')).toHaveCount(0)
     await expect(page.locator('.usage-list-panel > .usage-filters')).toHaveCount(1)
@@ -548,7 +601,7 @@ test.describe('布局与综合流程', () => {
     page.on('pageerror', (error) => pageErrors.push(error.message))
     await fixture(page)
     await signIn(page, 'home')
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
 
     for (const width of [1366, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 })
@@ -568,7 +621,7 @@ test.describe('布局与综合流程', () => {
     const managementPages = [
       { name: '用户管理', path: 'members' },
       { name: '用户分组', path: 'groups' },
-      { name: '模型', path: 'models' },
+      { name: '模型管理', path: 'models' },
       { name: '服务商', path: 'providers' },
     ]
     const idColumnWidths: Array<{ name: string; width: number }> = []
@@ -594,7 +647,7 @@ test.describe('布局与综合流程', () => {
     await expect(endpoint.locator('.technical-value-text')).toHaveCSS('white-space', 'nowrap')
     await expect(endpoint.getByRole('button', { name: '复制', exact: true })).toBeVisible()
 
-    await page.getByRole('link', { name: '用量分析', exact: true }).click()
+    await navigateTo(page, '用量分析')
     const statisticsScroll = page.locator('.statistics-table').locator('..')
     expect(
       await statisticsScroll.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
@@ -603,7 +656,7 @@ test.describe('布局与综合流程', () => {
       (await page.locator('.statistics-table th').last().boundingBox())!.width,
     ).toBeGreaterThanOrEqual(100)
 
-    await page.getByRole('link', { name: '操作日志', exact: true }).click()
+    await navigateTo(page, '操作日志')
     const operationHeaders = page.locator('.operations-table th')
     expect((await operationHeaders.nth(4).boundingBox())!.width).toBeGreaterThanOrEqual(108)
     expect((await operationHeaders.last().boundingBox())!.width).toBeGreaterThanOrEqual(88)
@@ -678,7 +731,7 @@ test.describe('布局与综合流程', () => {
 
     const sidebar = page.locator('.sidebar')
     const workspace = page.locator('.workspace')
-    const modelLabel = page.getByRole('link', { name: '模型', exact: true }).locator('span')
+    const modelLabel = page.getByRole('link', { name: '模型管理', exact: true }).locator('span')
     const collapse = page.getByRole('button', { name: '收起导航' })
     await expect(collapse).toHaveAttribute('aria-expanded', 'true')
 

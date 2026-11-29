@@ -205,7 +205,8 @@ func (s *managementSession) Models(ctx context.Context, p mgmt.Page, status stri
 	result := make([]mgmt.Model, 0, len(rows))
 	for _, row := range rows {
 		result = append(result, modelView(row.ID, row.ModelCode, row.DisplayName, row.Status,
-			row.InputModalities, row.OutputModalities, row.Remark, row.PublisherProviderID,
+			modelSpecColumns{row.ModelType, row.EmbeddingDimensions, row.SupportsCustomDimensions, row.MaxInputTokens},
+			row.InputModalities, row.Remark, row.PublisherProviderID,
 			row.PublisherProviderName, row.CreatedAt.Time, row.UpdatedAt.Time))
 	}
 	return result, nil
@@ -320,7 +321,8 @@ func (s *managementSession) GroupModels(ctx context.Context, id int64, p mgmt.Pa
 	result := make([]mgmt.Model, 0, len(rows))
 	for _, row := range rows {
 		result = append(result, modelView(row.ID, row.ModelCode, row.DisplayName, row.Status,
-			row.InputModalities, row.OutputModalities, row.Remark, row.PublisherProviderID,
+			modelSpecColumns{row.ModelType, row.EmbeddingDimensions, row.SupportsCustomDimensions, row.MaxInputTokens},
+			row.InputModalities, row.Remark, row.PublisherProviderID,
 			row.PublisherProviderName, row.CreatedAt.Time, row.UpdatedAt.Time))
 	}
 	return result, nil
@@ -393,8 +395,15 @@ func (s *managementSession) Group(ctx context.Context, id int64) (mgmt.Group, er
 }
 func (s *managementSession) Model(ctx context.Context, id int64) (mgmt.Model, error) {
 	row, err := s.q.ManageModel(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return mgmt.Model{}, appsec.ErrNotFound
+	}
+	if err != nil {
+		return mgmt.Model{}, err
+	}
 	return modelView(row.ID, row.ModelCode, row.DisplayName, row.Status,
-		row.InputModalities, row.OutputModalities, row.Remark, row.PublisherProviderID,
+		modelSpecColumns{row.ModelType, row.EmbeddingDimensions, row.SupportsCustomDimensions, row.MaxInputTokens},
+		row.InputModalities, row.Remark, row.PublisherProviderID,
 		row.PublisherProviderName, row.CreatedAt.Time, row.UpdatedAt.Time), err
 }
 func (s *managementSession) Provider(ctx context.Context, id int64) (mgmt.Provider, error) {
@@ -637,6 +646,9 @@ func (s *managementSession) ModelProviderMappings(ctx context.Context, modelID i
 	}
 	return result, nil
 }
+func (s *managementSession) KnowledgeBasesUsingModel(ctx context.Context, modelID int64) (int64, error) {
+	return s.q.ManageCountKnowledgeBasesUsingModel(ctx, modelID)
+}
 func (s *managementSession) UpdateModelMappingPriority(ctx context.Context, mappingID int64, priority int32, at time.Time) error {
 	count, err := s.q.ManageUpdateModelMappingPriority(ctx, dbgen.ManageUpdateModelMappingPriorityParams{
 		ID: mappingID, Priority: priority, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(at),
@@ -654,22 +666,14 @@ func (s *managementSession) CreateModel(ctx context.Context, m mgmt.Model) error
 	if err != nil {
 		return err
 	}
-	output, err := json.Marshal(m.OutputModalities)
-	if err != nil {
-		return err
-	}
-	return s.q.ManageCreateModel(ctx, dbgen.ManageCreateModelParams{ID: m.ID, ModelCode: m.Code, DisplayName: m.Name, InputModalities: input, OutputModalities: output, Remark: m.Remark, Status: m.Status, PublisherProviderID: m.PublisherProviderID, CreatedBy: actorRef(s.actor.ID), CreatedAt: pgTime(m.CreatedAt)})
+	return s.q.ManageCreateModel(ctx, dbgen.ManageCreateModelParams{ID: m.ID, ModelCode: m.Code, DisplayName: m.Name, ModelType: m.Type, InputModalities: input, EmbeddingDimensions: m.EmbeddingDimensions, SupportsCustomDimensions: m.SupportsCustomDimensions, MaxInputTokens: m.MaxInputTokens, Remark: m.Remark, Status: m.Status, PublisherProviderID: m.PublisherProviderID, CreatedBy: actorRef(s.actor.ID), CreatedAt: pgTime(m.CreatedAt)})
 }
 func (s *managementSession) UpdateModel(ctx context.Context, m mgmt.Model) error {
 	input, err := json.Marshal(m.InputModalities)
 	if err != nil {
 		return err
 	}
-	output, err := json.Marshal(m.OutputModalities)
-	if err != nil {
-		return err
-	}
-	return s.q.ManageUpdateModel(ctx, dbgen.ManageUpdateModelParams{ID: m.ID, ModelCode: m.Code, DisplayName: m.Name, InputModalities: input, OutputModalities: output, Remark: m.Remark, PublisherProviderID: m.PublisherProviderID, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(m.UpdatedAt)})
+	return s.q.ManageUpdateModel(ctx, dbgen.ManageUpdateModelParams{ID: m.ID, ModelCode: m.Code, DisplayName: m.Name, ModelType: m.Type, InputModalities: input, EmbeddingDimensions: m.EmbeddingDimensions, SupportsCustomDimensions: m.SupportsCustomDimensions, MaxInputTokens: m.MaxInputTokens, Remark: m.Remark, PublisherProviderID: m.PublisherProviderID, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(m.UpdatedAt)})
 }
 func (s *managementSession) DeleteModel(ctx context.Context, id int64, at time.Time) error {
 	actor, updatedAt := actorRef(s.actor.ID), pgTime(at)

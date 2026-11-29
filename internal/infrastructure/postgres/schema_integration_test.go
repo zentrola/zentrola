@@ -51,6 +51,25 @@ func isolatedDatabase(t *testing.T) (context.Context, *pgxpool.Pool, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(base.Close)
+	// 扩展在整个数据库内只能安装一次：统一装在 public，测试 schema 通过 search_path 引用其中的
+	// vector 类型和 pg_bigm 函数。迁移中的 CREATE EXTENSION IF NOT EXISTS 因此直接跳过，
+	// 删除测试 schema 时也不会连带删除扩展。用事务级 advisory lock 串行化并发安装。
+	installTx, err := base.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := installTx.Exec(ctx, `SELECT pg_advisory_xact_lock(829314010)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range requiredExtensions {
+		if _, err := installTx.Exec(ctx, "CREATE EXTENSION IF NOT EXISTS "+pgx.Identifier{name}.Sanitize()+" SCHEMA public"); err != nil {
+			_ = installTx.Rollback(ctx)
+			t.Fatal("cannot install PostgreSQL extension for integration tests:", name, err)
+		}
+	}
+	if err := installTx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
 	schema := "zentrola_test_" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	quoted := pgx.Identifier{schema}.Sanitize()
 	if _, err := base.Exec(ctx, "CREATE SCHEMA "+quoted); err != nil {
@@ -68,7 +87,7 @@ func isolatedDatabase(t *testing.T) (context.Context, *pgxpool.Pool, string) {
 		}
 	})
 	poolConfig := base.Config().Copy()
-	poolConfig.ConnConfig.RuntimeParams["search_path"] = schema
+	poolConfig.ConnConfig.RuntimeParams["search_path"] = schema + ", public"
 	pool, err = pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		t.Fatal(err)
@@ -217,6 +236,7 @@ VALUES (64,40,'Another name',decode(repeat('99',32),'hex'),decode(repeat('aa',12
 	t.Run("usage facts and append only audit", func(t *testing.T) {
 		withFixture(t, ctx, pool, func(tx pgx.Tx) {
 			mustExec(t, ctx, tx, `INSERT INTO usage_record (id,request_id,attempt_no,principal_id,provider_id,provider_model_id,provider_credential_id,model_id,usage_scene,client_protocol,started_at,completed_at,latency_ms,status,created_at) VALUES (101,'req_test',1,10,40,50,60,30,'MODEL_GATEWAY','ANTHROPIC_MESSAGES',now(),now(),0,'SUCCESS',now())`)
+			mustExec(t, ctx, tx, `UPDATE usage_record SET client_protocol='OPENAI_EMBEDDINGS' WHERE id=101`)
 			mustExec(t, ctx, tx, `UPDATE usage_record SET client_protocol='OPENAI_IMAGES' WHERE id=101`)
 			var unknown bool
 			if err := tx.QueryRow(ctx, `SELECT input_tokens IS NULL AND output_tokens IS NULL AND cached_input_tokens IS NULL FROM usage_record WHERE id=101`).Scan(&unknown); err != nil || !unknown {
@@ -267,16 +287,21 @@ ORDER BY c.relname,a.attnum`, schema)
 	defer rows.Close()
 	nullable := map[string]string{
 		"provider":   "official_website,proxy_url_display,proxy_url_ciphertext,proxy_url_nonce,proxy_url_key_version,proxy_headers_ciphertext,proxy_headers_nonce,proxy_headers_key_version",
-		"model":      "publisher_provider_id",
+		"model":      "publisher_provider_id,embedding_dimensions,max_input_tokens",
 		"admin_user": "locked_until,last_login_at", "principal": "remark,monthly_token_limit", "principal_access_key": "expires_at,last_used_at,revoked_at",
 		"principal_group": "remark,monthly_token_limit", "provider_credential": "blocked_reason,blocked_at,last_error_at,last_http_status,last_error_code,subscription_type,plan_code,external_account_ref,effective_at,expires_at,quota_checked_at,quota_resets_at,credential_refreshed_at,credential_expires_at",
 		"provider_credential_quota":       "quota_name,quota_unit,limit_value,used_value,remaining_value,used_percent,window_duration_seconds,resets_at,reached_type",
-		"usage_record":                    "access_key_id,input_tokens,output_tokens,cached_input_tokens,cache_creation_input_tokens,error_type",
+		"usage_record":                    "knowledge_base_id,access_key_id,input_tokens,output_tokens,cached_input_tokens,cache_creation_input_tokens,error_type",
 		"operation_log":                   "operator_id,target_id,target_name,request_id,request_method,request_path,ip_address,user_agent,error_code,before_data,after_data,remark",
 		"billing_document":                "source_id,original_document_id",
 		"billing_document_item":           "allocation_ratio",
 		"usage_rating":                    "supersedes_rating_id,cache_creation_input_price",
 		"provider_credential_model_price": "cache_creation_input_price",
+		"knowledge_base":                  "reindex_started_at,rerank_model_id",
+		"knowledge_category":              "parent_id",
+		"knowledge_article":               "category_id,chunker_version,chunk_config_version,embedding_version,locked_by,locked_until,last_error,processed_at",
+		"knowledge_file":                  "category_id,storage_driver,storage_key,page_count,content,content_hash,content_size,parser_version,parsed_at,chunker_version,chunk_config_version,embedding_version,locked_by,locked_until,last_error,processed_at",
+		"knowledge_chunk":                 "knowledge_article_id,knowledge_file_id,category_id,page_start,page_end,embedding,embedding_version,embedding_model_id",
 	}
 	tables := map[string]bool{}
 	columns := map[string][]string{}
@@ -328,6 +353,8 @@ ORDER BY c.relname,a.attnum`, schema)
 		"provider_credential_model_price": true, "provider_credential_subscription_price": true,
 		"billing_document": true, "billing_document_item": true,
 		"usage_rating": true, "billing_document_usage_rating": true, "monthly_token_usage": true,
+		"knowledge_base": true, "knowledge_category": true, "knowledge_article": true,
+		"knowledge_file": true, "knowledge_chunk": true,
 	}
 	for table := range expectedTables {
 		if !tables[table] {
@@ -396,8 +423,10 @@ ORDER BY c.relname,a.attnum`, schema)
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname=$1 AND c.contype='f' AND c.conrelid='provider_credential_quota'::regclass AND c.confrelid='provider_credential'::regclass`, schema).Scan(&count); err != nil || count != 1 {
 		t.Fatal("provider credential quota foreign key is missing or unexpected", err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname=$1 AND c.contype='f'`, schema).Scan(&count); err != nil || count != 16 {
-		t.Fatalf("unexpected foreign key count: got %d want 16: %v", count, err)
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname=$1 AND c.contype='f'`, schema).Scan(&count); err != nil || count != 29 {
+		// 16 个既有外键，加知识库 13 个：知识库→向量模型、重排序模型；分类→知识库、父分类；文章、文件各→知识库、分类；
+		// 切块→知识库、文章、文件、分类、模型。
+		t.Fatalf("unexpected foreign key count: got %d want 29: %v", count, err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema=$1 AND table_name<>'goose_db_version' AND column_name='id' AND (column_default IS NOT NULL OR is_identity='YES')`, schema).Scan(&count); err != nil || count != 0 {
 		t.Fatal("IDs must be generated by application", err)
@@ -416,7 +445,7 @@ func withFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool, run func
 	defer tx.Rollback(context.Background())
 	mustExec(t, ctx, tx, `INSERT INTO principal (id,principal_type,name,status,created_by,updated_by,created_at,updated_at) VALUES (10,'MEMBER','Member','ACTIVE','system','system',now(),now());
 INSERT INTO principal_group (id,group_code,group_name,status,created_by,updated_by,created_at,updated_at) VALUES (20,'first','First','ACTIVE','system','system',now(),now()),(21,'second','Second','ACTIVE','system','system',now(),now());
-INSERT INTO model (id,model_code,display_name,input_modalities,output_modalities,status,created_by,updated_by,created_at,updated_at) VALUES (30,'sonnet','Sonnet','["TEXT","IMAGE"]','["TEXT"]','ACTIVE','system','system',now(),now()),(31,'opus','Opus','["TEXT","IMAGE"]','["TEXT"]','ACTIVE','system','system',now(),now());
+INSERT INTO model (id,model_code,display_name,input_modalities,status,created_by,updated_by,created_at,updated_at) VALUES (30,'sonnet','Sonnet','["TEXT","IMAGE"]','ACTIVE','system','system',now(),now()),(31,'opus','Opus','["TEXT","IMAGE"]','ACTIVE','system','system',now(),now());
 INSERT INTO provider (id,provider_code,provider_name,provider_type,status,created_by,updated_by,created_at,updated_at) VALUES (40,'anthropic','Anthropic','OFFICIAL','ACTIVE','system','system',now(),now());
 INSERT INTO provider_endpoint(provider_id,protocol_type,base_url,created_by,updated_by,created_at,updated_at) VALUES(40,'ANTHROPIC','https://api.anthropic.com','system','system',now(),now());
 INSERT INTO provider_model (id,provider_id,model_id,upstream_model_code,priority,created_by,updated_by,created_at,updated_at) VALUES (50,40,30,'sonnet-upstream',100,'system','system',now(),now()),(51,40,31,'opus-upstream',100,'system','system',now(),now());`)

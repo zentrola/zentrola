@@ -102,6 +102,238 @@ type BillingDocumentUsageRating struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+// 知识库文章：后台编写的 Markdown 内容，可编辑，兼作切块向量化处理队列；物理删除
+type KnowledgeArticle struct {
+	// 主键，由应用侧生成的正数 64-bit ID
+	ID int64
+	// PENDING=待处理；PROCESSING=处理中；READY=可检索；FAILED=超过重试次数
+	Status string
+	// 所属知识库 ID
+	KnowledgeBaseID int64
+	// 所属分类 ID；为空表示未分类；分类须属于同一知识库，由应用校验
+	CategoryID *int64
+	// 文章标题
+	Title string
+	// Markdown 正文全文；修改切块参数后据此重新切块；列表查询不得读取该列
+	Content string
+	// 正文 SHA-256（小写 hex）；变化时触发重新处理
+	ContentHash string
+	// 正文字节数（UTF-8）
+	ByteSize int32
+	// 同一分类内排序，数值越小越靠前
+	SortOrder int32
+	// 当前切块数
+	ChunkCount int32
+	// 当前切块 token 总数
+	TokenCount int32
+	// 生成当前切块的规则版本（代码常量）；规则升级后据此判断需重新切块的文章
+	ChunkerVersion *int32
+	// 生成当前切块时的知识库切块参数版本
+	ChunkConfigVersion *int32
+	// 当前切块完成向量化时的知识库代次；重新处理入队时保留旧值，处理完成后更新
+	EmbeddingVersion *int32
+	// 当前一轮处理已尝试次数；重新入队时归零
+	AttemptCount int32
+	// 最早可处理时间，UTC；失败后按退避策略推后，始终重试同一服务商
+	NextAttemptAt pgtype.Timestamptz
+	// 处理中 worker 标识；仅 PROCESSING 时有值
+	LockedBy *string
+	// 锁过期时间，UTC；过期视为 worker 失联，可被重新领取
+	LockedUntil pgtype.Timestamptz
+	// 最近一次处理失败原因；成功后清空
+	LastError *string
+	// 最近一次切块并向量化完成时间，UTC
+	ProcessedAt pgtype.Timestamptz
+	// 创建者引用：system、admin:<id> 或 principal:<id>
+	CreatedBy string
+	// 更新者引用：system、admin:<id> 或 principal:<id>
+	UpdatedBy string
+	// 创建时间，UTC
+	CreatedAt pgtype.Timestamptz
+	// 更新时间，UTC
+	UpdatedAt pgtype.Timestamptz
+}
+
+// 知识库：检索范围与向量配置的边界；绑定唯一向量模型与维度，切换模型或切块参数时删除全部切块并重新处理全部文章和文件
+type KnowledgeBase struct {
+	// 主键，由应用侧生成的正数 64-bit ID
+	ID int64
+	// 逻辑删除标识；删除时同事务物理删除其文章与切块；删除后不可恢复
+	IsDeleted bool
+	// READY=可用；REINDEXING=重新处理中，旧切块已全部删除，照常混合检索但只能搜到已处理的内容；DISABLED=停用，不可检索
+	Status string
+	// 知识库名称，未删除记录内唯一
+	Name string
+	// 知识库说明
+	Description string
+	// 当前向量模型（model_type=EMBEDDING 的逻辑模型 ID）
+	EmbeddingModelID int64
+	// 当前向量维度，不超过 2000（pgvector HNSW 上限）；每次调用显式传入并校验返回维度
+	EmbeddingDimensions int32
+	// 向量代次；切换模型、维度或切块参数时递增；worker 写入前据此丢弃按旧配置算出的结果；HNSW 部分索引按代次命名
+	EmbeddingVersion int32
+	// 切块目标长度（token），知识库级配置项
+	ChunkTargetTokens int32
+	// 切块最大长度（token），不得超过向量模型 max_input_tokens，由应用校验
+	ChunkMaxTokens int32
+	// 同章节内切开时的重叠长度（token），须小于目标长度
+	ChunkOverlapTokens int32
+	// 切块参数版本；修改切块参数时递增，用于判断文章是否需重新切块
+	ChunkConfigVersion int32
+	// 重新处理开始时间，UTC；仅 REINDEXING 时有值；全部文章和文件处理完毕后清空并恢复 READY
+	ReindexStartedAt pgtype.Timestamptz
+	// 创建者引用：system、admin:<id> 或 principal:<id>
+	CreatedBy string
+	// 更新者引用：system、admin:<id> 或 principal:<id>
+	UpdatedBy string
+	// 创建时间，UTC
+	CreatedAt pgtype.Timestamptz
+	// 更新时间，UTC
+	UpdatedAt pgtype.Timestamptz
+	// 可选的重排序逻辑模型；只影响检索，不触发重新向量化
+	RerankModelID *int64
+	// 检索时向量候选允许的最大余弦距离，超过的向量候选被过滤，关键词命中不受影响；只影响检索，不触发重新向量化
+	MaxVectorDistance float64
+}
+
+// 知识库分类：组织文章和文件的目录树（两者共用），最多 3 级；不影响向量配置
+type KnowledgeCategory struct {
+	// 主键，由应用侧生成的正数 64-bit ID
+	ID int64
+	// 逻辑删除标识；存在子分类、文章或文件时禁止删除；删除后不可恢复
+	IsDeleted bool
+	// 所属知识库 ID；父子分类必须属于同一知识库，由应用校验
+	KnowledgeBaseID int64
+	// 父分类 ID；一级分类为空
+	ParentID *int64
+	// 物化路径，含自身，如 /101/205/；按子树过滤时用前缀匹配
+	Path string
+	// 层级，1～3；移动分类时须保证自身及子树不超过 3 级
+	Depth int16
+	// 分类名称，同一父级下未删除记录内唯一
+	Name string
+	// 同级排序，数值越小越靠前
+	SortOrder int32
+	// 创建者引用：system、admin:<id> 或 principal:<id>
+	CreatedBy string
+	// 更新者引用：system、admin:<id> 或 principal:<id>
+	UpdatedBy string
+	// 创建时间，UTC
+	CreatedAt pgtype.Timestamptz
+	// 更新时间，UTC
+	UpdatedAt pgtype.Timestamptz
+}
+
+// 文章或文件的切块及其向量；随来源重新切块整体替换；知识库重新处理时全部删除；物理删除
+type KnowledgeChunk struct {
+	// 主键，由应用侧生成的正数 64-bit ID
+	ID int64
+	// 所属知识库 ID（冗余，用于检索过滤与按库建部分索引）
+	KnowledgeBaseID int64
+	// 来源文章 ID；与 knowledge_file_id 恰好一个有值
+	KnowledgeArticleID *int64
+	// 来源文件 ID；与 knowledge_article_id 恰好一个有值
+	KnowledgeFileID *int64
+	// 所属分类 ID（冗余自文章或文件，用于按分类过滤检索）；来源移动分类时同步更新
+	CategoryID *int64
+	// 来源内顺序，从 0 开始；用于取相邻块
+	Seq int32
+	// 来源内标题路径，如“考勤制度 > 请假流程”；随正文一起向量化，不含分类名；PDF 与纯文本为空
+	HeadingPath string
+	// PDF 切块的起始页码（从 1 开始）；非 PDF 为空
+	PageStart *int32
+	// PDF 切块的结束页码；切块跨页时大于 page_start；非 PDF 为空
+	PageEnd *int32
+	// 切块正文（不含标题路径），原样返回给调用方
+	Content string
+	// 正文小写形式，由应用写入；关键词检索在此列上用 pg_bigm 匹配，使英文不区分大小写
+	ContentLower string
+	// 标题路径+正文的 SHA-256（小写 hex）；同库同代次相同哈希可复用已有向量（文章与文件之间也可复用）
+	ContentHash string
+	// 切块 token 数
+	TokenCount int32
+	// 向量值；维度由所属知识库当前代次决定，写入前校验；未向量化时为空
+	Embedding *string
+	// 向量代次，对应 knowledge_base.embedding_version；用于命中按代次建立的 HNSW 部分索引；未向量化时为空
+	EmbeddingVersion *int32
+	// 生成该向量的逻辑模型 ID，用于排查与审计；未向量化时为空
+	EmbeddingModelID *int64
+	// 创建时间，UTC
+	CreatedAt pgtype.Timestamptz
+	// 更新时间，UTC
+	UpdatedAt pgtype.Timestamptz
+}
+
+// 知识库文件：上传的 md/txt/pdf，内容只读；兼作解析、切块、向量化处理队列；物理删除
+type KnowledgeFile struct {
+	// 主键，由应用侧生成的正数 64-bit ID
+	ID int64
+	// PENDING=待处理（含待解析）；PROCESSING=处理中；READY=可检索；FAILED=解析失败或超过重试次数
+	Status string
+	// 所属知识库 ID
+	KnowledgeBaseID int64
+	// 所属分类 ID（与文章共用分类树）；为空表示未分类；分类须属于同一知识库，由应用校验
+	CategoryID *int64
+	// 显示标题，可修改；md 取 front matter 或首个一级标题，否则取文件名（去扩展名）
+	Title string
+	// 上传时的原始文件名，仅用于展示和下载时的文件名，不参与存储路径
+	FileName string
+	// 文件类型：MARKDOWN=.md/.markdown；TEXT=.txt；PDF=.pdf（校验 %PDF- 文件头）
+	FileType string
+	// 上传文件的原始字节数
+	FileSize int64
+	// 上传文件原始字节的 SHA-256（小写 hex）；同一知识库内重复时提示，不做唯一约束
+	FileHash string
+	// 原件存储方式：LOCAL=本地目录；仅 PDF 有值；读取原件时按此选择实现，便于以后切换存储
+	StorageDriver *string
+	// 原件存储路径 kb/<知识库ID>/<文件哈希>.pdf，由系统按 file_hash 生成，不含用户文件名；同一知识库内重复上传的文件共用同一路径；仅 PDF 有值
+	StorageKey *string
+	// PDF 页数，解析后写入；非 PDF 为空
+	PageCount *int32
+	// 用于切块的正文：md/txt 为解码后的原文，pdf 为解析出的文字（页间以 \f 分隔）；PDF 未解析时为空；列表查询不得读取该列
+	Content *string
+	// 正文 SHA-256（小写 hex）；PDF 未解析时为空
+	ContentHash *string
+	// 正文字节数（UTF-8）；PDF 未解析时为空
+	ContentSize *int32
+	// 生成正文的解析规则版本（代码常量）；md/txt 为解码规则版本
+	ParserVersion *int32
+	// 正文生成时间，UTC；md/txt 为上传时间，pdf 为解析完成时间
+	ParsedAt pgtype.Timestamptz
+	// 同一分类内排序，数值越小越靠前
+	SortOrder int32
+	// 当前切块数
+	ChunkCount int32
+	// 当前切块 token 总数
+	TokenCount int32
+	// 生成当前切块的规则版本（代码常量）
+	ChunkerVersion *int32
+	// 生成当前切块时的知识库切块参数版本
+	ChunkConfigVersion *int32
+	// 当前切块完成向量化时的知识库代次；重新处理入队时保留旧值，处理完成后更新
+	EmbeddingVersion *int32
+	// 当前一轮处理已尝试次数；重新入队时归零；不可重试的解析错误直接置为 FAILED
+	AttemptCount int32
+	// 最早可处理时间，UTC；失败后按退避策略推后，始终重试同一服务商
+	NextAttemptAt pgtype.Timestamptz
+	// 处理中 worker 标识；仅 PROCESSING 时有值
+	LockedBy *string
+	// 锁过期时间，UTC；过期视为 worker 失联，可被重新领取
+	LockedUntil pgtype.Timestamptz
+	// 最近一次处理失败原因，如“未识别到文字，暂不支持扫描件”；成功后清空
+	LastError *string
+	// 最近一次切块并向量化完成时间，UTC
+	ProcessedAt pgtype.Timestamptz
+	// 上传者引用：system、admin:<id> 或 principal:<id>
+	CreatedBy string
+	// 更新者引用：system、admin:<id> 或 principal:<id>
+	UpdatedBy string
+	// 上传时间，UTC
+	CreatedAt pgtype.Timestamptz
+	// 更新时间，UTC
+	UpdatedAt pgtype.Timestamptz
+}
+
 // 平台稳定逻辑模型；发布厂商仅用于归属展示，与调用供应方映射解耦
 type Model struct {
 	// 主键，由应用侧生成的正数 64-bit ID
@@ -116,10 +348,8 @@ type Model struct {
 	DisplayName string
 	// 模型发布厂商对应的服务商 ID；手工创建且尚未由官方目录同步时为空
 	PublisherProviderID *int64
-	// 输入类型 JSON 数组：TEXT、IMAGE、AUDIO、VIDEO，非空且无重复
+	// 输入类型 JSON 数组：TEXT、IMAGE、AUDIO、VIDEO，非空且无重复；默认 ["TEXT"]；用于筛选多模态模型
 	InputModalities []byte
-	// 输出类型 JSON 数组：TEXT、IMAGE、AUDIO、VIDEO，非空且无重复
-	OutputModalities []byte
 	// 模型用途、限制等备注，空字符串表示未填写
 	Remark string
 	// 创建者引用：system、admin:<id> 或 principal:<id>
@@ -130,6 +360,14 @@ type Model struct {
 	CreatedAt pgtype.Timestamptz
 	// 更新时间，UTC
 	UpdatedAt pgtype.Timestamptz
+	// 模型用途：CHAT=对话；EMBEDDING=向量化；RERANK=重排序；存量模型回填为 CHAT
+	ModelType string
+	// 向量模型默认输出维度，新填写的值不超过 2000；不支持自定义维度的存量模型可保留 2000～4000 的原值；非向量模型为空
+	EmbeddingDimensions *int32
+	// 向量模型是否支持通过 dimensions 参数指定输出维度；非向量模型固定为 FALSE
+	SupportsCustomDimensions bool
+	// 单次输入最大 token 数；为空表示未知；知识库切块上限不得超过该值
+	MaxInputTokens *int32
 }
 
 // 与 Usage 写入事务同步维护的主体及 Group 每月 Token 累计量
@@ -196,7 +434,7 @@ type Principal struct {
 	IsDeleted bool
 	// 状态：ACTIVE=启用；DISABLED=停用
 	Status string
-	// 主体类型：MEMBER=成员；APPLICATION=应用
+	// 主体类型：MEMBER=成员；APPLICATION=应用；SYSTEM=平台内置主体，承接知识库等后台调用，不能调用网关
 	PrincipalType string
 	// 主体名称
 	Name string
@@ -622,9 +860,9 @@ type UsageRecord struct {
 	ProviderCredentialID int64
 	// 逻辑模型 ID
 	ModelID int64
-	// 使用场景：MODEL_GATEWAY=模型网关调用
+	// 使用场景：MODEL_GATEWAY=模型网关调用；KNOWLEDGE_BASE=知识库后台调用（主体为 SYSTEM 主体）
 	UsageScene string
-	// 客户端协议：OPENAI_CHAT=Chat Completions；OPENAI_RESPONSES=Responses；OPENAI_IMAGES=Images；ANTHROPIC_MESSAGES=Messages
+	// 客户端协议：OPENAI_CHAT=Chat Completions；OPENAI_RESPONSES=Responses；OPENAI_IMAGES=Images；OPENAI_EMBEDDINGS=Embeddings；OPENAI_RERANK=Rerank；ANTHROPIC_MESSAGES=Messages
 	ClientProtocol string
 	// 输入 Token 总数，包含缓存读取与缓存写入；NULL=上游未返回可靠值，0=已确认零用量
 	InputTokens *int64
@@ -648,4 +886,6 @@ type UsageRecord struct {
 	CacheCreationInputTokens *int64
 	// 发起调用的 Access Key ID；历史记录为 NULL
 	AccessKeyID *int64
+	// 知识库 ID；仅知识库后台调用（切块向量化、检索问题向量化）有值
+	KnowledgeBaseID *int64
 }

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
-import { signIn, modal } from './mock/helpers'
+import { signIn, modal, navigateTo } from './mock/helpers'
 
 test.describe('个人订阅', () => {
   test('凭据弹窗关闭后停止自动额度刷新，重新打开时保留上次额度直到刷新成功', async ({ page }) => {
@@ -67,7 +67,7 @@ test.describe('个人订阅', () => {
       await route.fallback()
     })
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     const openCredentials = () =>
       page.getByRole('button', { name: '管理 OpenAI 的认证凭据' }).click()
     await openCredentials()
@@ -151,7 +151,7 @@ test.describe('个人订阅', () => {
     )
 
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await page
       .getByRole('row')
       .filter({ hasText: 'OpenAI' })
@@ -261,7 +261,7 @@ test.describe('个人订阅', () => {
     })
 
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await page
       .getByRole('row')
       .filter({ hasText: 'OpenAI' })
@@ -298,7 +298,10 @@ test.describe('个人订阅', () => {
       name: 'GPT Fixture',
       status: 'ACTIVE',
       inputModalities: ['TEXT'],
-      outputModalities: ['TEXT'],
+      modelType: 'CHAT',
+      embeddingDimensions: null,
+      supportsCustomDimensions: false,
+      maxInputTokens: null,
       remark: '',
       publisherProviderId: '82',
       publisherProviderName: 'OpenAI',
@@ -317,7 +320,7 @@ test.describe('个人订阅', () => {
       },
     ])
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     const providerRow = page.getByRole('row').filter({ hasText: 'OpenAI' })
 
     await providerRow
@@ -358,7 +361,9 @@ test.describe('个人订阅', () => {
     await expect(sourceGuide).toContainText('explorer.exe')
     await expect(sourceGuide).toContainText('xdg-open ~/.codex')
     await expect(sourceGuide.getByRole('button', { name: /复制 .* 命令/ })).toHaveCount(3)
-    await expect(modal(page)).toContainText('运行上方命令打开 Codex 目录，然后选择 auth.json。')
+    await expect(
+      modal(page).getByRole('img', { name: '运行上方命令打开 Codex 目录，然后选择 auth.json。' }),
+    ).toHaveText('!')
     await modal(page)
       .getByLabel('Codex auth.json', { exact: true })
       .setInputFiles({
@@ -647,7 +652,7 @@ test.describe('个人订阅', () => {
       },
     ])
     await signIn(page)
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     const providerRow = page.getByRole('row').filter({ hasText: 'Anthropic' })
     await providerRow.getByRole('button', { name: '管理 Anthropic 的认证凭据' }).click()
     await modal(page).getByRole('button', { name: '新增凭据', exact: true }).click()
@@ -844,7 +849,7 @@ test.describe('个人订阅', () => {
         .locator('.credential-health-dot-button'),
     ).not.toHaveClass(/is-unavailable/)
 
-    await page.getByRole('link', { name: '服务商', exact: true }).click()
+    await navigateTo(page, '服务商')
     await page.getByRole('button', { name: '管理 OpenAI 的认证凭据' }).click()
     const runtime = (name: string) =>
       modal(page).getByRole('row').filter({ hasText: name }).locator('.credential-runtime .status')

@@ -139,6 +139,37 @@ func (s *gatewayStoreStub) AnthropicModels(context.Context, appsec.PrincipalIden
 	return []gw.DiscoverableModel{{Code: "claude-sonnet", DisplayName: "Claude Sonnet"}}, nil
 }
 
+type internalRouteStoreStub struct {
+	gatewayStoreStub
+	embeddingModelID, rerankModelID int64
+}
+
+func (s *internalRouteStoreStub) ResolveEmbeddingRoutes(_ context.Context, modelID int64) (gw.EmbeddingTarget, error) {
+	s.embeddingModelID = modelID
+	return gw.EmbeddingTarget{ModelCode: "embedding"}, nil
+}
+
+func (s *internalRouteStoreStub) ResolveRerankRoutes(_ context.Context, modelID int64) (gw.RerankTarget, error) {
+	s.rerankModelID = modelID
+	return gw.RerankTarget{ModelCode: "rerank"}, nil
+}
+
+func TestGatewayStoreForwardsInternalRoutes(t *testing.T) {
+	next := &internalRouteStoreStub{}
+	store := NewGatewayStore(next, &cacheStub{})
+	if target, err := store.ResolveEmbeddingRoutes(context.Background(), 7); err != nil || target.ModelCode != "embedding" || next.embeddingModelID != 7 {
+		t.Fatalf("embedding routes = %+v, %v", target, err)
+	}
+	if target, err := store.ResolveRerankRoutes(context.Background(), 9); err != nil || target.ModelCode != "rerank" || next.rerankModelID != 9 {
+		t.Fatalf("rerank routes = %+v, %v", target, err)
+	}
+	// 下层不支持时返回不可用，而不是崩溃。
+	plain := NewGatewayStore(&gatewayStoreStub{}, &cacheStub{})
+	if _, err := plain.ResolveRerankRoutes(context.Background(), 9); !errors.Is(err, gw.ErrUnavailable) {
+		t.Fatalf("unsupported rerank error = %v", err)
+	}
+}
+
 func TestGatewayStoreForwardsAnthropicModelList(t *testing.T) {
 	store := NewGatewayStore(&gatewayStoreStub{}, &cacheStub{})
 	models, err := store.AnthropicModels(context.Background(), appsec.PrincipalIdentity{ID: 42, AccessKeyID: 7})

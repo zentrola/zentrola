@@ -118,7 +118,7 @@ func TestLiveCatalogDiscovery(t *testing.T) {
 			}
 			t.Logf("%d models in %dms", len(models), result.LatencyMS)
 			for _, model := range models {
-				t.Logf("  %-40s %-40s in=%v out=%v", model.Code, model.Name, model.InputModalities, model.OutputModalities)
+				t.Logf("  %-40s %-40s in=%v", model.Code, model.Name, model.InputModalities)
 			}
 		})
 	}

@@ -138,7 +138,7 @@ function removeHeader(index: number) {
       <div class="proxy-headers-head">
         <div>
           <strong>{{ t('providers.proxyHeaders') }}</strong>
-          <span>{{ t('providers.proxyHeadersHint') }}</span>
+          <FieldHelp :text="t('providers.proxyHeadersHint')" symbol="!" />
         </div>
         <button
           type="button"
@@ -197,15 +197,15 @@ function removeHeader(index: number) {
   display: grid;
   grid-template-columns: var(--provider-field-label-width) minmax(0, 1fr);
   align-items: start;
-  gap: 12px;
+  gap: var(--form-label-gap);
 }
 .provider-field-label {
   display: block;
   margin: 0;
-  padding-top: 10px;
+  padding-top: var(--form-label-offset);
   color: var(--color-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--font-size-body);
+  font-weight: 500;
   line-height: 1.4;
   text-align: right;
 }
@@ -224,7 +224,7 @@ function removeHeader(index: number) {
 .proxy-switch-field {
   display: flex;
   align-items: center;
-  min-height: 40px;
+  min-height: var(--control-height);
 }
 .proxy-fields {
   display: grid;
@@ -268,17 +268,13 @@ function removeHeader(index: number) {
 }
 .proxy-headers-head > div {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   min-width: 0;
-  gap: 10px;
+  gap: 5px;
 }
 .proxy-headers-head strong {
   color: var(--color-text);
   font-size: 13px;
-}
-.proxy-headers-head span {
-  color: var(--muted);
-  font-size: 11px;
 }
 .button.compact {
   min-height: 34px;
@@ -289,7 +285,7 @@ function removeHeader(index: number) {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  column-gap: 12px;
+  column-gap: var(--form-label-gap);
   row-gap: 9px;
 }
 .proxy-header-row {
@@ -323,8 +319,8 @@ function removeHeader(index: number) {
   font-weight: 600;
 }
 .proxy-header-remove {
-  width: 36px;
-  height: 40px;
+  width: var(--control-height);
+  height: var(--control-height);
   color: var(--color-danger);
 }
 .proxy-header-remove:hover:not(:disabled) {

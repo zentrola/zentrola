@@ -36,6 +36,18 @@ const stamp = Date.now(),
   memberName = `Web 验收 ${stamp}`,
   groupName = `Web 验收组 ${stamp}`
 const dialog = () => page.locator('dialog').last()
+const navigationGroups = {
+  用户管理: '基础配置',
+  用户分组: '基础配置',
+  服务商: '基础配置',
+  用量分析: '使用记录',
+  操作日志: '使用记录',
+}
+const navigateTo = async (name) => {
+  const group = page.getByRole('button', { name: navigationGroups[name], exact: true })
+  if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click()
+  await page.getByRole('link', { name, exact: true }).click()
+}
 const api = async (path, method = 'GET') => {
   const response = await context.request.fetch(`${apiBase}/api/v1${path}`, {
     method,
@@ -66,6 +78,7 @@ try {
   await page.getByLabel('密码', { exact: true }).fill(password)
   const login = await clickResponse(page.getByRole('button', { name: '登录控制台' }), '/auth/login')
   token = login.token
+  await navigateTo('用户管理')
   await page.getByRole('heading', { name: '用户管理', exact: true }).waitFor()
   step = 'create_member'
   await page.getByRole('button', { name: '创建用户' }).click()
@@ -75,7 +88,7 @@ try {
   ).id
   await page.getByText(memberName, { exact: true }).waitFor()
   step = 'create_group'
-  await page.getByRole('link', { name: '用户分组', exact: true }).click()
+  await navigateTo('用户分组')
   const models = await api('/models?limit=100')
   const model = models.items.find((item) => item.code === 'deepseek-v4-flash')
   modelID = model.id
@@ -109,7 +122,7 @@ try {
   const resource = resources.items.find((item) => item.name === 'DeepSeek 开发资源')
   const providers = await api('/providers?limit=100')
   const provider = providers.items.find((item) => item.id === resource.providerId)
-  await page.getByRole('link', { name: '服务商', exact: true }).click()
+  await navigateTo('服务商')
   await page
     .getByRole('row')
     .filter({ hasText: provider.name })
@@ -118,7 +131,7 @@ try {
   await dialog().getByText('连接测试通过', { exact: true }).waitFor({ timeout: 25000 })
   await dialog().getByRole('button', { name: '关闭', exact: true }).last().click()
   step = 'issue_revoke_key'
-  await page.getByRole('link', { name: '用户管理', exact: true }).click()
+  await navigateTo('用户管理')
   await page
     .getByRole('row')
     .filter({ hasText: memberName })
@@ -151,13 +164,13 @@ try {
   await dialog().getByRole('button', { name: '关闭', exact: true }).click()
   assert.ok((await api(`/members/${memberID}/keys`)).items[0].revokedAt)
   step = 'usage_and_logs'
-  await page.getByRole('link', { name: '用量记录' }).click()
+  await navigateTo('用量分析')
   await page.getByRole('button', { name: '详情', exact: true }).first().waitFor()
   await page.screenshot({ path: '../.cache/web-visual/usage.png', fullPage: true })
   await page.getByRole('combobox', { name: '用户', exact: true }).selectOption(memberID)
   await page.getByRole('button', { name: '搜索', exact: true }).click()
   await page.getByText('当前时间范围内暂无调用记录。可调整筛选条件后重试。').waitFor()
-  await page.getByRole('link', { name: '操作日志', exact: true }).click()
+  await navigateTo('操作日志')
   await page.getByRole('button', { name: '详情', exact: true }).first().waitFor()
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [1, 0])
   assert.equal(errors.length, 0)

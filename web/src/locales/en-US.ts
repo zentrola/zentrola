@@ -1,3 +1,5 @@
+import knowledgeEn from './knowledge.en-US'
+
 export default {
   brand: 'Zentrola',
   meta: { title: 'Zentrola · Admin Console' },
@@ -11,6 +13,8 @@ export default {
   communityRepository: 'Open the Zentrola GitHub repository in a new tab',
   appVersion: 'Application version',
   governance: 'Basic configuration',
+  knowledgeSection: 'Knowledge base',
+  knowledge: knowledgeEn,
   records: 'Records',
   admin: 'Administrator',
   menu: 'Open navigation',
@@ -71,6 +75,10 @@ export default {
     retryIn: 'Try again in {time}',
   },
   nav: {
+    knowledgeBases: 'Knowledge bases',
+    knowledgeArticles: 'Articles',
+    knowledgeFiles: 'Files',
+    knowledgeSearch: 'Search test',
     home: 'Home',
     members: 'Users',
     applications: 'Applications',
@@ -83,6 +91,14 @@ export default {
     operations: 'Operation logs',
   },
   desc: {
+    knowledgeBases:
+      'Manage embedding models, chunking, and status of knowledge bases, and watch content counts and reprocessing progress.',
+    knowledgeArticles:
+      'Write and maintain Markdown articles. They are chunked and embedded automatically after saving.',
+    knowledgeFiles:
+      'Upload Markdown, plain text, and PDF files. File content is read-only; parsed text can be previewed.',
+    knowledgeSearch:
+      'Test hybrid retrieval with a question and see how each search path ranks the results.',
     home: 'Monitor this month’s model availability, token usage, and team activity.',
     members: 'Manage users and access keys. Group membership determines model access.',
     applications: 'Manage applications and App Keys. Group membership determines model access.',
@@ -230,9 +246,15 @@ export default {
       OPENAI_CHAT: 'OpenAI Chat',
       OPENAI_RESPONSES: 'OpenAI Responses',
       OPENAI_IMAGES: 'OpenAI Images',
+      OPENAI_EMBEDDINGS: 'OpenAI Embeddings',
+      OPENAI_RERANK: 'Rerank',
       ANTHROPIC_MESSAGES: 'Anthropic Messages',
     },
-    principalTypes: { MEMBER: 'User', APPLICATION: 'Application' },
+    principalTypes: {
+      MEMBER: 'User',
+      APPLICATION: 'Application',
+      SYSTEM: 'System (knowledge base)',
+    },
   },
   home: {
     refresh: 'Refresh',
@@ -528,6 +550,28 @@ export default {
     noKeys: 'No access keys yet.',
   },
   applications: {
+    apiDocsAction: 'API reference',
+    apiDocsTitle: 'API reference',
+    apiDocsIntro:
+      'Call the gateway with an application App Key. Group membership determines model access.',
+    apiProtocol: 'API protocol',
+    apiBaseUrl: 'Base URL',
+    apiAuth: 'Authentication header',
+    apiEndpoints: 'Available endpoints (paths relative to the Base URL)',
+    apiModels: 'List authorized logical models',
+    apiChat: 'Chat completions',
+    apiResponses: 'Responses inference',
+    apiImages: 'Image generation',
+    apiEmbeddings: 'Text embeddings',
+    apiMessages: 'Messages inference',
+    apiCountTokens: 'Count input tokens',
+    apiAnthropicHeaders:
+      'Use either x-api-key or Bearer authentication for Anthropic requests, never both. Messages requests also need anthropic-version.',
+    apiOpenaiNote:
+      'Embedding models are not listed by GET /v1/models; call POST /v1/embeddings directly. Responses requests through a Codex subscription require stream: true.',
+    apiExample: 'Example request',
+    apiExampleHint:
+      'Replace <App Key> with the complete key saved at issuance and <model-code> with an authorized logical model code.',
     create: 'Create application',
     edit: 'Edit',
     editTitle: 'Edit {name}',
@@ -598,7 +642,6 @@ export default {
     selectAll: 'Select all',
     invertSelection: 'Invert selection',
     inputModalityTag: 'Input: {type}',
-    outputModalityTag: 'Output: {type}',
     filteredModelCount: '{count} shown',
     noMatchingModels: 'No matching models.',
     clearModelFilters: 'Clear filters',
@@ -629,7 +672,7 @@ export default {
     editAction: 'Edit',
     searchLabel: 'Model name',
     searchPlaceholder: 'Enter a model name',
-    empty: 'No models yet. Add an official model and define its input and output types.',
+    empty: 'No models yet. Add an official model and choose its model type.',
     create: 'Add model',
     edit: 'Edit model',
     providerPriorities: 'Provider priority',
@@ -655,7 +698,27 @@ export default {
     publisherPlaceholder: 'Select a publisher (optional)',
     publisherHint: 'Identifies the original model publisher and does not affect provider routing.',
     input: 'Input types',
-    output: 'Output types',
+    inputHint: 'Applies to chat models only and identifies multimodal input support.',
+    type: 'Model type',
+    typeHint:
+      'Chat models serve chat and image endpoints, embedding models vectorize knowledge bases, and rerank models reorder search results.',
+    CHAT: 'Chat',
+    EMBEDDING: 'Embedding',
+    RERANK: 'Rerank',
+    spec: 'Specs',
+    dimensions: 'Dimensions',
+    dimensionsHint:
+      'Vector dimensions used by this platform, up to {max}. Models with larger defaults must accept the dimensions parameter.',
+    customDimensions: 'Supports custom dimensions',
+    customDimensionsHint: 'Select when the model accepts the dimensions parameter.',
+    maxInputTokens: 'Max input tokens',
+    maxInputTokensHint:
+      'Maximum tokens per input. Required for embedding models; knowledge base chunks cannot exceed this value.',
+    dimensionsTag: '{value} dimensions',
+    customDimensionsTag: 'Custom dimensions',
+    knowledgeUnavailableTag: 'Unavailable for knowledge bases (limit {max})',
+    dimensionsInvalid: 'Dimensions must be an integer from 1 to {max}.',
+    maxInputTokensInvalid: 'Max input tokens must be a positive integer.',
     TEXT: 'Text',
     IMAGE: 'Image',
     AUDIO: 'Audio',
@@ -664,7 +727,7 @@ export default {
       'Use official model details. New models stay disabled until provider mapping is ready.',
     codeChange:
       'The model code changed. Clients must use the new code after saving; the model ID, grants, and usage history are retained.',
-    modalityRequired: 'Choose at least one input type and one output type.',
+    modalityRequired: 'Choose at least one input type for a chat model.',
     remarkPlaceholder: 'Describe the model’s purpose, limitations, or other notes',
     delete: 'Delete',
     deleteTitle: 'Delete model',
@@ -1096,6 +1159,7 @@ export default {
     statisticsFilters: 'Ranking filters',
     member: 'User',
     application: 'Application',
+    system: 'System (knowledge base)',
     principal: 'Principal',
     principalType: 'Principal type',
     memberPlaceholder: 'Enter username',
@@ -1227,6 +1291,35 @@ export default {
     },
   },
   errors: {
+    KNOWLEDGE_BASE_NAME_EXISTS: 'A knowledge base with this name already exists.',
+    KNOWLEDGE_EMBEDDING_MODEL_UNAVAILABLE:
+      'Choose an active embedding model that is served by exactly one provider.',
+    KNOWLEDGE_RERANK_MODEL_UNAVAILABLE:
+      'Choose an active rerank model mapped to a provider with an OpenAI-compatible endpoint and an API key.',
+    KNOWLEDGE_BASE_STATE_CONFLICT:
+      'The knowledge base status does not allow this: a disabled one cannot be reconfigured, and one that is reprocessing cannot be disabled.',
+    KNOWLEDGE_CATEGORY_NOT_FOUND:
+      'The category does not exist in this knowledge base. Refresh and try again.',
+    KNOWLEDGE_CATEGORY_NAME_EXISTS:
+      'A category with this name already exists under the same parent.',
+    KNOWLEDGE_CATEGORY_NOT_EMPTY:
+      'Remove the subcategories, articles, and files in this category first.',
+    KNOWLEDGE_CATEGORY_TOO_DEEP: 'Categories can be nested at most 3 levels deep.',
+    KNOWLEDGE_CATEGORY_CYCLE: 'A category cannot be moved into itself or its subcategories.',
+    KNOWLEDGE_NOT_RETRYABLE: 'Only failed items can be retried.',
+    KNOWLEDGE_FILE_NAME_INVALID:
+      'The file name is empty, too long, or contains control characters.',
+    KNOWLEDGE_FILE_TYPE_UNSUPPORTED: 'Only .md, .markdown, .txt, and .pdf files are supported.',
+    KNOWLEDGE_FILE_TOO_LARGE: 'The file exceeds the upload size limit.',
+    KNOWLEDGE_FILE_EMPTY: 'The file has no content.',
+    KNOWLEDGE_FILE_INVALID_PDF: 'The file is not a valid PDF.',
+    KNOWLEDGE_FILE_ENCODING_UNSUPPORTED: 'Text files must be encoded in UTF-8 or GBK.',
+    KNOWLEDGE_UPLOAD_TOO_MANY_FILES:
+      'Too many files in one upload; the extra files were not processed.',
+    KNOWLEDGE_ORIGINAL_FILE_MISSING:
+      'The original file is missing. Check that KNOWLEDGE_FILE_DIR is shared by all instances.',
+    KNOWLEDGE_SEARCH_UNAVAILABLE:
+      'The embedding model is unavailable and the question has no usable keywords. Try again later.',
     CURRENT_PASSWORD_INCORRECT:
       'The current password is incorrect. Repeated failures may lock the account.',
     ALREADY_INITIALIZED: 'An administrator already exists. Sign in with the existing account.',
@@ -1251,6 +1344,12 @@ export default {
       'Ensure at least one effective credential passes a connection test before enabling the provider.',
     MODEL_SYNC_CREDENTIAL_REQUIRED:
       'Add or enable a provider credential before synchronizing models.',
+    EMBEDDING_MODEL_SINGLE_PROVIDER:
+      'An embedding model can be served by only one provider. Remove its mappings on other providers first.',
+    EMBEDDING_MODEL_IN_USE:
+      'This embedding model is used by a knowledge base. It cannot be disabled or deleted, and its code, type, vector specifications, and provider mappings cannot be changed. Switch the knowledge base to another model in its vector settings first.',
+    RERANK_MODEL_IN_USE:
+      'This rerank model is used by a knowledge base. It cannot be disabled or deleted, and its code and type cannot be changed. Remove or replace the rerank model in the knowledge base first.',
     PROXY_CONFIGURATION_UNRECOVERABLE:
       'The proxy configuration cannot be decrypted. Save the provider proxy configuration again.',
     PROXY_AUTH_REJECTED:

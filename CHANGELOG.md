@@ -4,6 +4,66 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [1.4.0] - 2026-11-29
+
+### Added / 新增
+
+- Knowledge bases can optionally select a rerank model, including one served by a different provider from the embedding model. Search reranks four times the requested result count (at least 20, at most 50) of RRF candidates through a compatible `/rerank` endpoint, sending at most 2,000 characters of each chunk, reports the score and latency, and falls back to RRF if reranking fails.
+- 知识库可选配重排序模型，允许与向量模型使用不同服务商。检索会通过兼容 `/rerank` 接口重排返回条数 4 倍（至少 20 条、最多 50 条）的 RRF 候选，每个切块最多发送 2000 字，并展示评分与耗时；重排失败时回退原 RRF 顺序。
+- Each knowledge base has a relevance threshold (default 0.5), the maximum cosine distance a vector candidate may have; keyword matches are not affected. The rerank model and the threshold are saved with the name and description through `PATCH /api/v1/knowledge-bases/{id}` (or with the vector settings through `reconfigure`) in one transaction, take effect on the next search, and do not reprocess content.
+- Rerank requests to Qwen (DashScope) endpoints ending in `/compatible-mode/v1` are sent to `/compatible-api/v1/reranks` on the same host, which uses the same request and response format.
+- 通义千问（DashScope）端点地址以 `/compatible-mode/v1` 结尾时，重排序请求发往同一域名下的 `/compatible-api/v1/reranks`，请求与响应格式相同。
+- 每个知识库可设置相关度阈值（默认 0.5），即向量候选允许的最大余弦距离，关键词命中不受影响。重排序模型与该阈值随名称、说明经 `PATCH /api/v1/knowledge-bases/{id}`（或随向量配置经 `reconfigure`）在同一事务中保存，下次检索立即生效，无需重新处理内容。
+- Add a built-in knowledge base. Administrators maintain knowledge bases, a shared category tree of up to 3 levels, Markdown articles written in the Admin Web, and uploaded `.md`, `.markdown`, `.txt`, and `.pdf` files under the new Knowledge base menu. Content is chunked by structure and embedded by a background worker on every Backend instance, and the Search test page runs hybrid search that fuses pgvector HNSW vector search and pg_bigm keyword search with RRF, with category filters, page ranges for PDFs, and automatic fallback to a single path. See [Knowledge base](docs/knowledge-base.md).
+- 新增内置知识库。管理员在新的“知识库”菜单中维护知识库、最多 3 级且文章与文件共用的分类树、在后台编写的 Markdown 文章，以及上传的 `.md`、`.markdown`、`.txt`、`.pdf` 文件。内容按结构切块，由每个 Backend 实例上的后台任务向量化；“检索测试”页提供混合检索，用 RRF 融合 pgvector HNSW 向量检索与 pg_bigm 关键词检索，支持按分类过滤、PDF 结果带页码，任一路不可用时自动降级。见[知识库](docs/knowledge-base.zh-CN.md)。
+- Extract text from PDFs with the built-in pdfium engine running as WebAssembly, so no system libraries are required. PDF originals are stored in `KNOWLEDGE_FILE_DIR`; scanned PDFs without a text layer are not supported yet and fail with a clear reason.
+- PDF 文字由内置的 pdfium 引擎（以 WebAssembly 运行）提取，无需安装系统库。PDF 原件保存在 `KNOWLEDGE_FILE_DIR`；暂不支持没有文字层的扫描件，这类文件会直接失败并给出原因。
+- Changing a knowledge base's embedding model, dimensions, or chunking parameters shows an impact estimate first. After confirmation, all existing chunks are deleted and every article and file is reprocessed; search keeps working with incomplete results and reports progress.
+- 修改知识库的向量模型、维度或切块参数时先预估影响；确认后删除全部现有切块，所有文章和文件重新处理，期间检索照常可用但结果不完整，并显示处理进度。
+- Add model types `CHAT`, `EMBEDDING`, and `RERANK`, with dimensions, custom-dimension support, and max input tokens for embedding models. Existing models become chat models.
+- 模型新增类型 `CHAT`、`EMBEDDING`、`RERANK`，向量模型可配置维度、是否支持自定义维度和最大输入长度；已有模型自动设为对话模型。
+- Add `POST /v1/embeddings` to the gateway. It accepts embedding models only, does not support streaming, routes to the first OpenAI-compatible provider mapping served by an API key, and records input tokens. Chat and image endpoints accept chat models only, and `GET /v1/models` lists chat models only.
+- 网关新增 `POST /v1/embeddings`：只接受向量模型，不支持流式，路由到排序最前、以 API Key 接入的 OpenAI 兼容服务商映射，并记录输入 Token。对话与图片接口只接受对话模型，`GET /v1/models` 只列出对话模型。
+- Embedding usage from knowledge base processing and search is recorded under a built-in system principal and shown as "System (knowledge base)" in usage analytics and cost management.
+- 知识库后台处理与检索产生的向量化用量记在内置的系统主体名下，在用量分析和成本管理中显示为“系统（知识库）”。
+- Add `KNOWLEDGE_STORAGE_DRIVER`, `KNOWLEDGE_FILE_DIR`, `KNOWLEDGE_UPLOAD_MAX_BYTES`, `KNOWLEDGE_UPLOAD_MAX_FILES`, `KNOWLEDGE_UPLOAD_READ_TIMEOUT`, `KNOWLEDGE_WORKER_INTERVAL`, `KNOWLEDGE_WORKER_BATCH`, `KNOWLEDGE_WORKER_LOCK_TTL`, `KNOWLEDGE_EMBED_TIMEOUT`, `KNOWLEDGE_PDF_MAX_PAGES`, and `KNOWLEDGE_PDF_PARSE_TIMEOUT`. All have defaults; see [Knowledge base file storage](docs/operations.md#knowledge-base-file-storage).
+- 新增配置项 `KNOWLEDGE_STORAGE_DRIVER`、`KNOWLEDGE_FILE_DIR`、`KNOWLEDGE_UPLOAD_MAX_BYTES`、`KNOWLEDGE_UPLOAD_MAX_FILES`、`KNOWLEDGE_UPLOAD_READ_TIMEOUT`、`KNOWLEDGE_WORKER_INTERVAL`、`KNOWLEDGE_WORKER_BATCH`、`KNOWLEDGE_WORKER_LOCK_TTL`、`KNOWLEDGE_EMBED_TIMEOUT`、`KNOWLEDGE_PDF_MAX_PAGES`、`KNOWLEDGE_PDF_PARSE_TIMEOUT`，均有默认值，见[知识库文件存储](docs/operations.zh-CN.md#知识库文件存储)。
+
+### Changed / 变更
+
+- **Breaking:** the model management API removes `outputModalities`; requests that still send it return `400`.
+- **不兼容变更**：模型管理接口删除 `outputModalities` 字段，继续传入时返回 `400`。
+- An embedding model can be mapped to only one provider and has no failover. Adding a mapping for an embedding model already served by another provider returns `409 EMBEDDING_MODEL_SINGLE_PROVIDER`, and a model served by multiple providers cannot become an embedding model. Chat and rerank models keep multi-provider failover.
+- 向量模型只能映射到一个服务商，不做故障转移：为已由其他服务商提供的向量模型添加映射时返回 `409 EMBEDDING_MODEL_SINGLE_PROVIDER`，已由多个服务商提供的模型不能改为向量模型。对话与重排序模型仍支持多服务商故障转移。
+- An embedding model used by a knowledge base that is not deleted cannot be disabled or deleted, and its code, type, dimensions, custom-dimension support, and max input tokens cannot be changed. Its provider mapping cannot be removed or have its upstream model code changed, and a provider that maps it cannot be deleted. These operations return `409 EMBEDDING_MODEL_IN_USE`; switch the knowledge base to another model first.
+- 被未删除知识库使用的向量模型不能停用或删除，也不能修改编码、类型、向量维度、是否支持自定义维度和最大输入长度；不能移除它的服务商映射或修改上游模型编码，也不能删除映射了它的服务商。这些操作返回 `409 EMBEDDING_MODEL_IN_USE`，需先在知识库中切换到其他模型。
+- The Backend now requires the `vector` (pgvector 0.8 or later), `pg_bigm`, and `btree_gin` extensions and checks them before applying migrations, stopping with an error that lists missing extensions.
+- Backend 现在依赖 `vector`（pgvector 0.8 及以上）、`pg_bigm` 和 `btree_gin` 扩展，执行迁移前会检查，缺少时报错退出并列出缺少的扩展。
+- Add a separate `location` for knowledge base uploads to the Nginx example, raising the body size limit and timeouts for that path.
+- Nginx 示例为知识库上传路径增加单独的 `location`，放宽该路径的请求体上限与超时。
+- Add the go-pdfium and wazero dependencies and update the third-party license notices.
+- Embedding model dimensions are limited to 2,000, the knowledge base index limit. Existing models that support custom dimensions and were registered above 2,000 are set to 2,000. Existing models without custom-dimension support keep their original value and can still be edited as long as the dimensions stay unchanged.
+- 向量模型维度上限改为 2000，与知识库索引上限一致。已登记超过 2000 维且支持自定义维度的存量模型改为 2000 维；不支持自定义维度的存量模型保留原值，维度保持不变时仍可修改其他字段。
+- 新增 go-pdfium 与 wazero 依赖，并同步第三方许可证声明。
+
+### Documentation / 文档
+
+- Document that `/v1/responses` through a Codex subscription requires `"stream": true`; a missing or `false` value returns `400 INVALID_REQUEST`, and `/v1/chat/completions` should be used for non-streaming results. Add `400 INVALID_REQUEST` troubleshooting, including non-ASCII `curl -d` bodies on the Windows command line.
+- 补充说明通过 Codex 订阅调用 `/v1/responses` 时必须设置 `"stream": true`，缺少或为 `false` 时返回 `400 INVALID_REQUEST`，需要非流式结果时改用 `/v1/chat/completions`；常见问题新增 `400 INVALID_REQUEST` 排查，包括在 Windows 命令行用 `curl -d` 直接传入中文等非 ASCII 正文的情况。
+
+### Upgrade notes / 升级说明
+
+- Migrations `00066` to `00075` are applied at startup when `MIGRATIONS_AUTO_APPLY=true`; otherwise run `zentrola migrate` before starting the new version. `00069` builds an index on `usage_record` with `CREATE INDEX CONCURRENTLY` outside a transaction; it takes longer on large tables, and can be run again if interrupted.
+- 升级需执行迁移 `00066` 至 `00075`：`MIGRATIONS_AUTO_APPLY=true` 时 Backend 启动会自动执行，否则请在启动新版本前运行 `zentrola migrate`。`00069` 在事务外以 `CREATE INDEX CONCURRENTLY` 为 `usage_record` 建索引，数据量大时耗时较长，中断后重新执行迁移即可。
+- Before upgrading, provide the required extensions: Compose deployments use `longjianghu/postgres:17.11-alpine3.24` (introduced in 1.3.3); external databases need pgvector and pg_bigm installed, and an account allowed to create extensions or a DBA running `CREATE EXTENSION vector; CREATE EXTENSION pg_bigm; CREATE EXTENSION btree_gin;`.
+- 升级前先准备扩展：Compose 部署使用 `longjianghu/postgres:17.11-alpine3.24`（1.3.3 起提供）；外部数据库需安装 pgvector 与 pg_bigm，并使用有权创建扩展的账号，或由 DBA 执行 `CREATE EXTENSION vector; CREATE EXTENSION pg_bigm; CREATE EXTENSION btree_gin;`。
+- Replace Backend and Admin Web together, and update scripts that still send `outputModalities`.
+- Backend 与 Admin Web 需同时替换，仍传入 `outputModalities` 的脚本需同步修改。
+- PDF originals default to `data/knowledge`, inside the `zentrola_data` volume for Compose and container deployments. Binary deployments must make sure the directory is writable; multi-instance deployments must share it across all Backend instances. Back up this directory at the same point in time as PostgreSQL.
+- PDF 原件默认保存在 `data/knowledge`，Compose 与容器部署中位于 `zentrola_data` 卷内；二进制部署需确认该目录可写，多实例部署必须让所有 Backend 实例共享该目录。备份时需与 PostgreSQL 使用同一时间点备份该目录。
+- Down migrations refuse to run once related data exists, and the down migration of `00074` cannot restore embedding dimensions it lowered to 2,000; to roll back, restore the pre-upgrade backup. See [Upgrading to the knowledge base release](docs/operations.md#upgrading-to-the-knowledge-base-release).
+- 已有相关数据时 Down Migration 会拒绝执行，`00074` 的 Down Migration 也无法还原被改为 2000 的向量维度，回滚请使用升级前的备份恢复。见[升级到包含知识库的版本](docs/operations.zh-CN.md#升级到包含知识库的版本)。
+
 ## [1.3.4] - 2026-11-20
 
 ### Changed / 变更
@@ -345,6 +405,7 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - 支持协议转换、流式响应、工具调用和服务商故障切换的 OpenAI/Anthropic 兼容网关。
 - 中英文管理界面、独立发布包和 Docker Compose 部署方式。
 
+[1.4.0]: https://github.com/zentrola/zentrola/releases/tag/v1.4.0
 [1.3.4]: https://github.com/zentrola/zentrola/releases/tag/v1.3.4
 [1.3.3]: https://github.com/zentrola/zentrola/releases/tag/v1.3.3
 [1.3.2]: https://github.com/zentrola/zentrola/releases/tag/v1.3.2

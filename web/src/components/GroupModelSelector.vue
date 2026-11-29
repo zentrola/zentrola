@@ -145,14 +145,12 @@ function modalityLabel(values: string[]) {
               <span class="group-model-code">{{ model.code }}</span>
             </span>
             <span class="group-model-tags">
-              <span v-if="model.inputModalities.length" class="modality-tag">{{
+              <span v-if="model.modelType !== 'CHAT'" class="modality-tag">{{
+                t(`models.${model.modelType}`)
+              }}</span>
+              <span v-else-if="model.inputModalities.length" class="modality-tag">{{
                 t('groups.inputModalityTag', {
                   type: modalityLabel(model.inputModalities),
-                })
-              }}</span>
-              <span v-if="model.outputModalities.length" class="modality-tag">{{
-                t('groups.outputModalityTag', {
-                  type: modalityLabel(model.outputModalities),
                 })
               }}</span>
             </span>
@@ -184,14 +182,12 @@ function modalityLabel(values: string[]) {
               <span class="group-model-code">{{ model.code }}</span>
             </span>
             <span class="group-model-tags">
-              <span v-if="model.inputModalities.length" class="modality-tag">{{
+              <span v-if="model.modelType !== 'CHAT'" class="modality-tag">{{
+                t(`models.${model.modelType}`)
+              }}</span>
+              <span v-else-if="model.inputModalities.length" class="modality-tag">{{
                 t('groups.inputModalityTag', {
                   type: modalityLabel(model.inputModalities),
-                })
-              }}</span>
-              <span v-if="model.outputModalities.length" class="modality-tag">{{
-                t('groups.outputModalityTag', {
-                  type: modalityLabel(model.outputModalities),
                 })
               }}</span>
             </span>
@@ -296,8 +292,8 @@ function modalityLabel(values: string[]) {
   margin: 10px;
 }
 .group-model-search-box input[type='search'] {
-  min-height: 36px;
-  padding: 7px 36px 7px 11px;
+  min-height: var(--control-height);
+  padding: 5px 36px 5px 10px;
   font-size: 12px;
   background: #f8fafc;
 }

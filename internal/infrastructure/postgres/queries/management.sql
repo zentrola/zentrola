@@ -149,10 +149,10 @@ WHERE m.id=$1 AND m.is_deleted=false;
 -- name: ManageModelStatus :exec
 UPDATE model SET status=$2,updated_by=$3,updated_at=$4 WHERE id=$1 AND is_deleted=false;
 -- name: ManageCreateModel :exec
-INSERT INTO model(id,model_code,display_name,input_modalities,output_modalities,remark,status,publisher_provider_id,created_by,updated_by,created_at,updated_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$10);
+INSERT INTO model(id,model_code,display_name,model_type,input_modalities,embedding_dimensions,supports_custom_dimensions,max_input_tokens,remark,status,publisher_provider_id,created_by,updated_by,created_at,updated_at)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13,$13);
 -- name: ManageUpdateModel :exec
-UPDATE model SET model_code=$2,display_name=$3,input_modalities=$4,output_modalities=$5,remark=$6,publisher_provider_id=$7,updated_by=$8,updated_at=$9
+UPDATE model SET model_code=$2,display_name=$3,model_type=$4,input_modalities=$5,embedding_dimensions=$6,supports_custom_dimensions=$7,max_input_tokens=$8,remark=$9,publisher_provider_id=$10,updated_by=$11,updated_at=$12
 WHERE id=$1 AND is_deleted=false;
 -- name: ManageDeleteModelMappings :exec
 UPDATE provider_model SET is_deleted=true,updated_by=$2,updated_at=$3
@@ -234,6 +234,9 @@ UPDATE provider SET status=$2,updated_by=$3,updated_at=$4 WHERE id=$1 AND is_del
 SELECT * FROM provider_model
 WHERE provider_id=$1 AND is_deleted=false
 ORDER BY priority,id;
+
+-- name: ManageCountKnowledgeBasesUsingModel :one
+SELECT count(*) FROM knowledge_base WHERE (embedding_model_id=$1 OR rerank_model_id=$1) AND NOT is_deleted;
 
 -- name: ManageModelProviderMappings :many
 SELECT pm.id,pm.provider_id,p.provider_name,p.status AS provider_status,

@@ -96,6 +96,9 @@ func (p *gatewayResponsePump) configureObserver() (bool, string, string, bool) {
 		}
 	case gw.OpenAIProtocol:
 		*p.observer = gw.NewOpenAIUsageObserver(responseStream)
+	case gw.OpenAIEmbeddingsProtocol:
+		// 向量化接口只返回 JSON；上游误返回 SSE 时无法解析为 JSON，按响应不完整记录，不会以 0 Token 计成功。
+		*p.observer = gw.NewOpenAIEmbeddingsUsageObserver()
 	case gw.AnthropicProtocol:
 		*p.observer = gw.NewUsageObserver(responseStream)
 	}

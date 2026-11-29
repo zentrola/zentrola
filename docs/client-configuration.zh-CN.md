@@ -8,7 +8,7 @@
 
 | 协议                 | Base URL                           | 支持的路径                                                                | 认证方式                              |
 | -------------------- | ---------------------------------- | ------------------------------------------------------------------------- | ------------------------------------- |
-| OpenAI Compatible    | `https://<gateway-host>/v1`        | `GET /v1/models`、`POST /v1/chat/completions`、`POST /v1/responses`、`POST /v1/images/generations` | `Authorization: Bearer <virtual-key>` |
+| OpenAI Compatible    | `https://<gateway-host>/v1`        | `GET /v1/models`、`POST /v1/chat/completions`、`POST /v1/responses`、`POST /v1/images/generations`、`POST /v1/embeddings` | `Authorization: Bearer <virtual-key>` |
 | Anthropic Compatible | `https://<gateway-host>/anthropic` | `GET /anthropic/v1/models`、`POST /anthropic/v1/messages`、`POST /anthropic/v1/messages/count_tokens` | `x-api-key: <virtual-key>` 或 Bearer  |
 
 调用 Anthropic 接口时不要同时发送 `x-api-key` 和 `Authorization`。
@@ -41,6 +41,8 @@ Remove-Variable secureKey, zentrolaKey
 从 `GET /v1/models` 返回结果中选择一个逻辑模型编码。客户端配置文件及支持的环境变量可能随客户端版本变化；需要持久化配置时，以客户端当前官方文档为准。
 
 使用 Codex 个人订阅时，`/v1/responses` 是原生路径。网关也可将 `/v1/chat/completions` 的文本、图片及函数工具请求转换为 Responses，并将流式或非流式结果转回 Chat Completions；不支持的 Chat 字段返回 `400 INVALID_REQUEST`，不会被静默丢弃。Codex 订阅要求输出上限至少为 16 Token，转换时会将 Chat 请求中 1–15 的 `max_tokens` 或 `max_completion_tokens` 提升到 16，实际输出可能超过客户端请求的上限。订阅上游不接受 `temperature` 和 `top_p`：显式默认值 1 会被省略，其他值返回 `400 INVALID_REQUEST`。订阅上游始终使用流式请求，非流式 Chat 响应由网关在上游完成后组装。
+
+通过 Codex 订阅调用 `/v1/responses` 时，请求体必须包含 `"stream": true`。订阅端点只提供 SSE，网关不会把流式事件重新聚合为非流式 Responses JSON，缺少 `stream` 或值为 `false` 时返回 `400 INVALID_REQUEST`。需要非流式结果时改用 `/v1/chat/completions`。
 
 ## Claude Code 和 Anthropic 兼容客户端
 
@@ -105,6 +107,7 @@ curl https://<gateway-host>/anthropic/v1/messages \
 
 - `401`：Virtual Key 缺失、错误、过期或已撤销。
 - `403`：成员已停用，或未获得请求的逻辑模型权限。
+- `400 INVALID_REQUEST`：请求路径、请求头或请求体不符合要求。常见原因：通过 Codex 订阅调用 `/v1/responses` 时未设置 `"stream": true`；请求中带有订阅上游不支持的 Chat 字段；在 Windows 命令行用 `curl -d` 直接传入中文等非 ASCII 正文时，正文可能按本地代码页编码而不再是合法的 UTF-8 JSON，可将正文保存为 UTF-8 文件后使用 `--data-binary @body.json` 发送。
 - 路由不可用：检查模型、服务商、映射和凭据是否启用，以及凭据是否被阻断。
 - 模型列表为空：检查成员所属 Group 及 Group Model Allowlist。
 - Admin Web 跨域失败：更新 `CORS_ALLOWED_ORIGINS`；普通 Gateway API Client 不受浏览器 CORS 的同类限制。

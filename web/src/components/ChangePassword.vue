@@ -3,6 +3,7 @@ import { computed, ref, nextTick } from 'vue'
 import { api, ApiError, errorText } from '../api'
 import { t } from '../i18n'
 import { showErrorToast } from '../toast'
+import FieldHelp from './FieldHelp.vue'
 import Modal from './Modal.vue'
 
 defineProps<{ username: string }>()
@@ -69,86 +70,98 @@ async function submit() {
 
 <template>
   <Modal :title="t('passwordChange.title')" :busy="busy" @close="emit('close')">
-    <p class="password-hint" id="password-change-hint">{{ t('passwordChange.hint') }}</p>
-    <form
-      id="password-change-form"
-      ref="form"
-      novalidate
-      aria-describedby="password-change-hint"
-      @submit.prevent="submit"
-    >
+    <form id="password-change-form" ref="form" novalidate @submit.prevent="submit">
       <input type="text" name="username" autocomplete="username" :value="username" hidden />
-      <label for="current-password"
-        >{{ t('passwordChange.current') }}
-        <input
-          id="current-password"
-          v-model="currentPassword"
-          name="currentPassword"
-          type="password"
-          autocomplete="current-password"
-          required
-          autofocus
-          :disabled="busy"
-          :aria-invalid="submitted && !!errors.currentPassword"
-          :aria-describedby="
-            submitted && errors.currentPassword ? 'current-password-error' : undefined
-          "
-        />
-      </label>
-      <p
-        v-if="submitted && errors.currentPassword"
-        id="current-password-error"
-        class="auth-field-error"
-        role="alert"
-      >
-        {{ errors.currentPassword }}
-      </p>
-      <label for="new-password"
-        >{{ t('passwordChange.new') }}
-        <input
-          id="new-password"
-          v-model="newPassword"
-          name="newPassword"
-          type="password"
-          autocomplete="new-password"
-          required
-          :disabled="busy"
-          :aria-invalid="submitted && !!errors.newPassword"
-          :aria-describedby="submitted && errors.newPassword ? 'new-password-error' : undefined"
-        />
-      </label>
-      <p
-        v-if="submitted && errors.newPassword"
-        id="new-password-error"
-        class="auth-field-error"
-        role="alert"
-      >
-        {{ errors.newPassword }}
-      </p>
-      <label for="confirm-new-password"
-        >{{ t('passwordChange.confirm') }}
-        <input
-          id="confirm-new-password"
-          v-model="confirmation"
-          name="confirmation"
-          type="password"
-          autocomplete="new-password"
-          required
-          :disabled="busy"
-          :aria-invalid="submitted && !!errors.confirmation"
-          :aria-describedby="
-            submitted && errors.confirmation ? 'confirm-new-password-error' : undefined
-          "
-        />
-      </label>
-      <p
-        v-if="submitted && errors.confirmation"
-        id="confirm-new-password-error"
-        class="auth-field-error"
-        role="alert"
-      >
-        {{ errors.confirmation }}
-      </p>
+      <div class="form-rows">
+        <div class="form-row">
+          <label class="form-row-label" for="current-password">{{
+            t('passwordChange.current')
+          }}</label>
+          <div class="form-row-control">
+            <input
+              id="current-password"
+              v-model="currentPassword"
+              name="currentPassword"
+              type="password"
+              autocomplete="current-password"
+              required
+              autofocus
+              :disabled="busy"
+              :aria-invalid="submitted && !!errors.currentPassword"
+              :aria-describedby="
+                submitted && errors.currentPassword ? 'current-password-error' : undefined
+              "
+            />
+            <p
+              v-if="submitted && errors.currentPassword"
+              id="current-password-error"
+              class="auth-field-error"
+              role="alert"
+            >
+              {{ errors.currentPassword }}
+            </p>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-row-label form-label-with-help">
+            <label for="new-password">{{ t('passwordChange.new') }}</label>
+            <FieldHelp id="new-password-hint" :text="t('passwordChange.hint')" symbol="!" />
+          </div>
+          <div class="form-row-control">
+            <input
+              id="new-password"
+              v-model="newPassword"
+              name="newPassword"
+              type="password"
+              autocomplete="new-password"
+              required
+              :disabled="busy"
+              :aria-invalid="submitted && !!errors.newPassword"
+              :aria-describedby="
+                submitted && errors.newPassword
+                  ? 'new-password-hint new-password-error'
+                  : 'new-password-hint'
+              "
+            />
+            <p
+              v-if="submitted && errors.newPassword"
+              id="new-password-error"
+              class="auth-field-error"
+              role="alert"
+            >
+              {{ errors.newPassword }}
+            </p>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="form-row-label" for="confirm-new-password">{{
+            t('passwordChange.confirm')
+          }}</label>
+          <div class="form-row-control">
+            <input
+              id="confirm-new-password"
+              v-model="confirmation"
+              name="confirmation"
+              type="password"
+              autocomplete="new-password"
+              required
+              :disabled="busy"
+              :aria-invalid="submitted && !!errors.confirmation"
+              :aria-describedby="
+                submitted && errors.confirmation ? 'confirm-new-password-error' : undefined
+              "
+            />
+            <p
+              v-if="submitted && errors.confirmation"
+              id="confirm-new-password-error"
+              class="auth-field-error"
+              role="alert"
+            >
+              {{ errors.confirmation }}
+            </p>
+          </div>
+        </div>
+      </div>
     </form>
     <template #footer>
       <button type="button" class="button" :disabled="busy" @click="emit('close')">
@@ -160,11 +173,3 @@ async function submit() {
     </template>
   </Modal>
 </template>
-
-<style scoped>
-.password-hint {
-  color: var(--muted);
-  margin: 0 0 20px;
-  line-height: 1.7;
-}
-</style>

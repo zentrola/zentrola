@@ -35,8 +35,12 @@ export interface Model {
   code: string
   name: string
   status: string
+  modelType: ModelType
   inputModalities: Modality[]
-  outputModalities: Modality[]
+  // 向量规格仅向量模型有值。
+  embeddingDimensions: number | null
+  supportsCustomDimensions: boolean
+  maxInputTokens: number | null
   remark: string
   publisherProviderId: string | null
   publisherProviderName: string | null
@@ -44,6 +48,7 @@ export interface Model {
   updatedAt: string
 }
 export type Modality = 'TEXT' | 'IMAGE' | 'AUDIO' | 'VIDEO'
+export type ModelType = 'CHAT' | 'EMBEDDING' | 'RERANK'
 export interface Provider {
   id: string
   code: string
@@ -249,7 +254,7 @@ export interface Usage {
   clientProtocol: string
   principalId: string
   principalName: string
-  principalType: 'MEMBER' | 'APPLICATION'
+  principalType: 'MEMBER' | 'APPLICATION' | 'SYSTEM'
   modelId: string
   resourceId: string
   providerId: string
@@ -339,7 +344,7 @@ export interface BillingCurrencyTotal {
 export interface BillingPrincipalTotal {
   principalId: string
   principalName: string
-  principalType: 'MEMBER' | 'APPLICATION'
+  principalType: 'MEMBER' | 'APPLICATION' | 'SYSTEM'
   billingType: BillingType
   currency: BillingCurrency
   amount: string
@@ -371,7 +376,7 @@ export interface BillingDocumentItem {
   id: string
   principalId: string
   principalName: string
-  principalType: 'MEMBER' | 'APPLICATION'
+  principalType: 'MEMBER' | 'APPLICATION' | 'SYSTEM'
   usageTokens: number
   allocationRatio: string | null
   amount: string
@@ -387,7 +392,7 @@ export interface UnratedUsage {
   usageRecordId: string
   principalId: string
   principalName: string
-  principalType: 'MEMBER' | 'APPLICATION'
+  principalType: 'MEMBER' | 'APPLICATION' | 'SYSTEM'
   credentialId: string
   credentialName: string
   providerModelId: string
@@ -432,7 +437,7 @@ export interface UsageCost {
   attemptNo: number
   principalId: string
   principalName: string
-  principalType: 'MEMBER' | 'APPLICATION'
+  principalType: 'MEMBER' | 'APPLICATION' | 'SYSTEM'
   modelId: string
   modelName: string
   providerId: string

@@ -35,12 +35,11 @@ func (qwenAdapter) Request(source mgmt.ModelDiscoverySource, page int, _ string)
 	endpoint.Path = "/api/v1/models"
 	endpoint.RawPath = ""
 	query := endpoint.Query()
-	query.Set("capabilities", "TG")
-	query.Set("features", "model-experience")
+	// 目录中的阿里云 text-embedding 模型不属于 qwen/TG/model-experience 筛选结果，
+	// 只按推理能力取目录，再在 Decode 中限定可同步的模型编码。
 	query.Set("language", "en-US")
 	query.Set("page_no", strconv.Itoa(page))
 	query.Set("page_size", strconv.Itoa(qwenCatalogPageSize))
-	query.Set("providers", "qwen")
 	query.Set("supports", "inference")
 	endpoint.RawQuery = query.Encode()
 	return catalogRequest{URL: endpoint.String(), Bearer: true, NetworkScope: configuredEndpoint.NetworkScope}, nil
@@ -57,8 +56,7 @@ func (qwenAdapter) Decode(_ mgmt.ModelDiscoverySource, data []byte, requestedPag
 				Model             string `json:"model"`
 				Name              string `json:"name"`
 				InferenceMetadata struct {
-					RequestModality  []string `json:"request_modality"`
-					ResponseModality []string `json:"response_modality"`
+					RequestModality []string `json:"request_modality"`
 				} `json:"inference_metadata"`
 			} `json:"models"`
 		} `json:"output"`
@@ -83,10 +81,9 @@ func (qwenAdapter) Decode(_ mgmt.ModelDiscoverySource, data []byte, requestedPag
 		}
 		seen[item.Model] = struct{}{}
 		models = append(models, mgmt.DiscoveredModel{
-			Code:             item.Model,
-			Name:             qwenDisplayName(item.Model, item.Name),
-			InputModalities:  qwenModalities(item.InferenceMetadata.RequestModality),
-			OutputModalities: qwenModalities(item.InferenceMetadata.ResponseModality),
+			Code:            item.Model,
+			Name:            qwenDisplayName(item.Model, item.Name),
+			InputModalities: qwenModalities(item.InferenceMetadata.RequestModality),
 		})
 	}
 	sort.Slice(models, func(i, j int) bool { return models[i].Code < models[j].Code })
@@ -119,7 +116,8 @@ func qwenCatalogEndpoint(endpoints []mgmt.ProviderEndpoint) mgmt.ProviderEndpoin
 }
 
 func isQwenModelCode(code string) bool {
-	return strings.HasPrefix(strings.ToLower(code), "qwen")
+	normalized := strings.ToLower(code)
+	return strings.HasPrefix(normalized, "qwen") || normalized == "text-embedding-v3" || normalized == "text-embedding-v4"
 }
 
 func qwenDisplayName(code, name string) string {
@@ -129,7 +127,7 @@ func qwenDisplayName(code, name string) string {
 	}
 	parts := strings.Split(code, "-")
 	for index := range parts {
-		if index == 0 {
+		if index == 0 && strings.HasPrefix(strings.ToLower(parts[index]), "qwen") {
 			parts[index] = "Qwen" + parts[index][len("qwen"):]
 			continue
 		}

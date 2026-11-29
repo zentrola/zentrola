@@ -27,6 +27,7 @@ import TechnicalValue from '../components/TechnicalValue.vue'
 import TokenQuotaUsage from '../components/TokenQuotaUsage.vue'
 import AddTokenQuotaModal from '../components/AddTokenQuotaModal.vue'
 import RowActionMenu from '../components/RowActionMenu.vue'
+import ApplicationApiDocsModal from '../components/applications/ApplicationApiDocsModal.vue'
 const { kind = 'member' } = defineProps<{ kind?: 'member' | 'application' }>()
 const basePath = computed(() => (kind === 'application' ? '/applications' : '/members'))
 const local = (key: string, values: Record<string, string | number> = {}) =>
@@ -57,6 +58,7 @@ const creating = ref(false),
 const statusTarget = ref<Member | null>(null),
   selected = ref<Member | null>(null),
   viewingKeys = ref<Member | null>(null),
+  showingApiDocs = ref(false),
   deleteTarget = ref<Member | null>(null),
   quotaTarget = ref<Member | null>(null),
   quotaRemovalTarget = ref<Member | null>(null)
@@ -232,7 +234,17 @@ async function copyKey() {
 }
 </script>
 <template>
-  <PageHeader :name="kind === 'application' ? 'applications' : 'members'" />
+  <PageHeader :name="kind === 'application' ? 'applications' : 'members'">
+    <button
+      v-if="kind === 'application'"
+      type="button"
+      class="button"
+      aria-haspopup="dialog"
+      @click="showingApiDocs = true"
+    >
+      {{ t('applications.apiDocsAction') }}
+    </button>
+  </PageHeader>
   <section class="panel">
     <ListSearch
       v-model="keyword"
@@ -380,6 +392,7 @@ async function copyKey() {
       @page-size="setPageSize"
     />
   </section>
+  <ApplicationApiDocsModal v-if="showingApiDocs" @close="showingApiDocs = false" />
   <MemberKeys v-if="viewingKeys" :member="viewingKeys" :kind="kind" @close="viewingKeys = null" />
   <AddTokenQuotaModal
     v-if="quotaTarget"
@@ -396,24 +409,24 @@ async function copyKey() {
     @close="closeMemberForm"
     ><form id="member-form" class="member-form" @submit.prevent="saveMember">
       <div class="member-form-fields">
-        <div class="member-form-row">
-          <label class="member-form-label required-label" for="member-name-input">{{
+        <div class="form-row">
+          <label class="form-row-label required-label" for="member-name-input">{{
             local('member')
           }}</label>
-          <div class="member-form-control">
+          <div class="form-row-control">
             <input id="member-name-input" v-model="name" required autofocus :disabled="busy" />
           </div>
         </div>
-        <div class="member-form-row">
+        <div class="form-row">
           <div
             id="member-groups-title"
-            class="member-form-label"
+            class="form-row-label"
             :class="{ 'required-label': creating }"
           >
             {{ local('groups') }}
           </div>
           <section
-            class="member-form-control member-group-field"
+            class="form-row-control member-group-field"
             aria-labelledby="member-groups-title"
             :aria-required="creating"
           >
@@ -440,11 +453,9 @@ async function copyKey() {
             </div>
           </section>
         </div>
-        <div class="member-form-row">
-          <label class="member-form-label" for="member-remark-input">{{
-            t('common.remark')
-          }}</label>
-          <div class="member-form-control">
+        <div class="form-row">
+          <label class="form-row-label" for="member-remark-input">{{ t('common.remark') }}</label>
+          <div class="form-row-control">
             <textarea
               id="member-remark-input"
               v-model="remark"
@@ -568,7 +579,7 @@ async function copyKey() {
 .key-form-row {
   display: grid;
   grid-template-columns: 150px minmax(0, 1fr);
-  gap: 18px;
+  gap: var(--form-label-gap);
   align-items: center;
 }
 .key-form-label {
@@ -584,7 +595,7 @@ async function copyKey() {
 .key-form-switch {
   display: flex;
   align-items: center;
-  min-height: 40px;
+  min-height: var(--control-height);
 }
 @media (max-width: 640px) {
   .key-form-row {
@@ -648,36 +659,12 @@ async function copyKey() {
   display: grid;
   gap: 12px;
 }
-.member-form-row {
-  display: grid;
-  grid-template-columns: 80px minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
-}
-.member-form-label {
-  display: block;
-  margin: 0;
-  padding-top: 10px;
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.4;
-  text-align: right;
-}
-.member-form-control {
-  min-width: 0;
-}
-.member-form-control > input,
-.member-form-control > textarea {
+.member-form-fields .form-row-control > input,
+.member-form-fields .form-row-control > textarea {
   padding: 8px 10px;
 }
-.member-form-control > textarea {
+.member-form-fields .form-row-control > textarea {
   min-height: 76px;
-}
-.required-label::after {
-  content: '*';
-  margin-left: 4px;
-  color: var(--danger);
 }
 .member-group-field {
   min-width: 0;
@@ -685,7 +672,7 @@ async function copyKey() {
 .member-group-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 24px;
+  gap: 4px 20px;
   max-height: 176px;
   overflow: auto;
   padding: 0;
@@ -694,7 +681,7 @@ async function copyKey() {
   display: flex;
   flex-direction: row;
   align-items: center;
-  flex: 0 1 150px;
+  flex: 0 1 140px;
   gap: 8px;
   padding: 5px 0;
   margin: 0;
@@ -716,14 +703,6 @@ async function copyKey() {
   flex-basis: 100%;
 }
 @media (max-width: 640px) {
-  .member-form-row {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .member-form-label {
-    padding-top: 0;
-    text-align: left;
-  }
   .member-group-option {
     flex-basis: calc(50% - 12px);
   }

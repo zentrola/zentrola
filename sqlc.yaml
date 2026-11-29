@@ -12,3 +12,12 @@ sql:
         emit_pointers_for_null_types: true
         # 不生成 JSON 标签，数据库记录不能直接作为 Admin API 响应。
         emit_json_tags: false
+        overrides:
+          # pgvector 列按文本格式 [0.1,0.2,...] 读写，由 postgres 包编解码，不引入额外依赖。
+          - db_type: "vector"
+            go_type: "string"
+          - db_type: "vector"
+            nullable: true
+            go_type:
+              type: "string"
+              pointer: true

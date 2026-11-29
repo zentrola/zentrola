@@ -7,6 +7,7 @@ import type {
   ProviderEndpoint,
 } from '../../src/types'
 import { stamp, longID } from './constants'
+import { createKnowledgeState } from './handlers/knowledge'
 
 // 种子数据用前端类型约束；服务商的 modelCount 由模拟接口按映射实时计算。
 type SeedProvider = Omit<Provider, 'modelCount' | 'endpoints'> & {
@@ -40,8 +41,11 @@ export function createMockState() {
       code: 'deepseek-v4-flash',
       name: 'DeepSeek V4 Flash',
       status: 'ACTIVE',
+      modelType: 'CHAT',
       inputModalities: ['TEXT'],
-      outputModalities: ['TEXT'],
+      embeddingDimensions: null,
+      supportsCustomDimensions: false,
+      maxInputTokens: null,
       remark: '',
       publisherProviderId: '81',
       publisherProviderName: 'DeepSeek',
@@ -53,8 +57,11 @@ export function createMockState() {
       code: 'claude-sonnet',
       name: 'Claude Sonnet',
       status: 'ACTIVE',
+      modelType: 'CHAT',
       inputModalities: ['TEXT', 'IMAGE'],
-      outputModalities: ['TEXT'],
+      embeddingDimensions: null,
+      supportsCustomDimensions: false,
+      maxInputTokens: null,
       remark: '',
       publisherProviderId: null,
       publisherProviderName: null,
@@ -223,6 +230,7 @@ export function createMockState() {
     safeProviderProxy,
     relationships,
     flags,
+    knowledge: createKnowledgeState(),
   }
 }
 

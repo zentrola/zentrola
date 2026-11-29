@@ -117,7 +117,7 @@ func (s *QueryService) Query(ctx context.Context, a admin.Identity, f Filter) (P
 	if f.After < 0 || f.Limit < 1 || f.Limit > 100 || f.From.IsZero() || !f.To.After(f.From) || f.To.Sub(f.From) > 366*24*time.Hour {
 		return Page{}, appsec.ErrInvalidArgument
 	}
-	if f.PrincipalType != "" && f.PrincipalType != "MEMBER" && f.PrincipalType != "APPLICATION" {
+	if f.PrincipalType != "" && f.PrincipalType != "MEMBER" && f.PrincipalType != "APPLICATION" && f.PrincipalType != "SYSTEM" {
 		return Page{}, appsec.ErrInvalidArgument
 	}
 	for _, id := range []*int64{f.PrincipalID, f.ModelID, f.ProviderID, f.ResourceID} {

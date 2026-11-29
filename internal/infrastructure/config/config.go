@@ -41,6 +41,29 @@ type Config struct {
 	Gateway              Gateway
 	Usage                Usage
 	Billing              Billing
+	Knowledge            Knowledge
+}
+
+// Knowledge 是知识库的系统配置。
+type Knowledge struct {
+	// StorageDriver 是新上传原件的存储方式，第一版只支持 local。
+	StorageDriver string
+	// FileDir 是本地存储根目录；相对路径按工作目录解析，多实例部署时必须共享。
+	FileDir string
+	// UploadMaxBytes 与 UploadMaxFiles 是单个文件的大小上限与每次上传的文件数上限。
+	UploadMaxBytes int64
+	UploadMaxFiles int
+	// UploadReadTimeout 是读取一次上传请求体的时限。
+	UploadReadTimeout time.Duration
+	// WorkerInterval、WorkerBatch、WorkerLockTTL 是后台处理任务的轮询间隔、每轮领取数（也是并发数）与处理锁有效期。
+	WorkerInterval time.Duration
+	WorkerBatch    int
+	WorkerLockTTL  time.Duration
+	// EmbedTimeout 是单次向量化调用的超时。
+	EmbedTimeout time.Duration
+	// PDFMaxPages 与 PDFParseTimeout 是单个 PDF 的页数上限与解析超时。
+	PDFMaxPages     int
+	PDFParseTimeout time.Duration
 }
 
 type Usage struct {
@@ -329,6 +352,20 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 			SubscriptionRefreshConcurrency:       integer("CODEX_SUBSCRIPTION_REFRESH_CONCURRENCY", "4", 128),
 			ClaudeCodeVersion:                    strings.TrimSpace(get("CLAUDE_CODE_VERSION", "")),
 		},
+		Knowledge: Knowledge{
+			StorageDriver: strings.ToLower(strings.TrimSpace(get("KNOWLEDGE_STORAGE_DRIVER", "local"))),
+			FileDir:       strings.TrimSpace(get("KNOWLEDGE_FILE_DIR", "data/knowledge")),
+			// 单个文件最大 100 MiB，避免请求体上限（单个上限 × 文件数）溢出或占用过多内存。
+			UploadMaxBytes:    int64(integer("KNOWLEDGE_UPLOAD_MAX_BYTES", "10485760", 100<<20)),
+			UploadMaxFiles:    integer("KNOWLEDGE_UPLOAD_MAX_FILES", "20", 100),
+			UploadReadTimeout: duration("KNOWLEDGE_UPLOAD_READ_TIMEOUT", "5m"),
+			WorkerInterval:    duration("KNOWLEDGE_WORKER_INTERVAL", "5s"),
+			WorkerBatch:       integer("KNOWLEDGE_WORKER_BATCH", "4", 64),
+			WorkerLockTTL:     duration("KNOWLEDGE_WORKER_LOCK_TTL", "10m"),
+			EmbedTimeout:      duration("KNOWLEDGE_EMBED_TIMEOUT", "60s"),
+			PDFMaxPages:       integer("KNOWLEDGE_PDF_MAX_PAGES", "500", 5000),
+			PDFParseTimeout:   duration("KNOWLEDGE_PDF_PARSE_TIMEOUT", "2m"),
+		},
 		Security: Security{
 			MasterKey:        get("MASTER_KEY", ""),
 			JWTSecret:        get("ADMIN_JWT_SECRET", ""),
@@ -369,6 +406,16 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		if strings.TrimSpace(value) == "" {
 			problems = append(problems, fmt.Errorf("%s is required", key))
 		}
+	}
+	if cfg.Knowledge.StorageDriver != "local" {
+		problems = append(problems, errors.New("KNOWLEDGE_STORAGE_DRIVER must be local"))
+	}
+	// 处理锁必须比单次向量化长，否则还在处理的项会被其他实例重复领取。
+	if cfg.Knowledge.WorkerLockTTL <= cfg.Knowledge.EmbedTimeout || cfg.Knowledge.WorkerLockTTL <= cfg.Knowledge.PDFParseTimeout {
+		problems = append(problems, errors.New("KNOWLEDGE_WORKER_LOCK_TTL must be greater than KNOWLEDGE_EMBED_TIMEOUT and KNOWLEDGE_PDF_PARSE_TIMEOUT"))
+	}
+	if cfg.Knowledge.FileDir == "" {
+		problems = append(problems, errors.New("KNOWLEDGE_FILE_DIR is required"))
 	}
 	switch cfg.Postgres.SSLMode {
 	case "disable", "require", "verify-ca", "verify-full":

@@ -153,6 +153,90 @@ func TestImageGenerationRejectsSubscriptionCredential(t *testing.T) {
 	}
 }
 
+func TestEmbeddingsForwarding(t *testing.T) {
+	c := NewGatewayClient(time.Second)
+	const body = `{"model":"text-embedding-v4","input":["第一段","second"],"dimensions":1024}`
+	c.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://api.example.com/v1/embeddings" || r.Method != http.MethodPost {
+			t.Fatalf("unexpected Embeddings URL: %s", r.URL)
+		}
+		if r.Header.Get("Authorization") != "Bearer upstream-only" {
+			t.Fatalf("unexpected Embeddings headers: %+v", r.Header)
+		}
+		data, _ := io.ReadAll(r.Body)
+		if string(data) != body {
+			t.Fatalf("Embeddings request changed: %s", data)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"object":"list","data":[],"usage":{"prompt_tokens":3,"total_tokens":3}}`)),
+		}, nil
+	})
+	response, err := c.Open(context.Background(), gw.Route{BaseURL: "https://api.example.com/v1"}, gw.Request{
+		Protocol: gw.OpenAIEmbeddingsProtocol,
+		Path:     "/v1/embeddings",
+		Body:     []byte(body),
+	}, []byte("upstream-only"))
+	if err != nil || response.Status != http.StatusOK {
+		t.Fatalf("Embeddings forwarding failed: response=%+v err=%v", response, err)
+	}
+	response.Body.Close()
+	if _, err := c.Open(context.Background(), gw.Route{AuthType: "SUBSCRIPTION", AuthAdapter: "OPENAI_CODEX"}, gw.Request{
+		Protocol: gw.OpenAIEmbeddingsProtocol, Path: "/v1/embeddings", Body: []byte(body),
+	}, []byte("subscription")); !errors.Is(err, gw.ErrRoute) {
+		t.Fatalf("Embeddings accepted a subscription credential: %v", err)
+	}
+}
+
+func TestRerankForwardingUsesConfiguredProviderBase(t *testing.T) {
+	client := NewGatewayClient(time.Second)
+	client.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://api.example.com/v2/rerank" || r.Header.Get("Authorization") != "Bearer rerank-key" {
+			t.Fatalf("unexpected rerank request: %s %s", r.URL, r.Header.Get("Authorization"))
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"results":[]}`))}, nil
+	})
+	response, err := client.Open(context.Background(), gw.Route{BaseURL: "https://api.example.com/v2", EndpointProtocol: gw.OpenAIEndpoint},
+		gw.Request{Protocol: gw.OpenAIRerankProtocol, Path: "/v1/rerank", Body: []byte(`{"model":"rerank"}`)}, []byte("rerank-key"))
+	if err != nil || response.Status != http.StatusOK {
+		t.Fatalf("rerank response = %+v, %v", response, err)
+	}
+	_ = response.Body.Close()
+}
+
+func TestRerankURL(t *testing.T) {
+	tests := map[string]string{
+		"https://api.example.com/v1":                                    "https://api.example.com/v1/rerank",
+		"https://api.example.com/v1/":                                   "https://api.example.com/v1/rerank",
+		"https://dashscope.aliyuncs.com/compatible-mode/v1":             "https://dashscope.aliyuncs.com/compatible-api/v1/reranks",
+		"https://ws-1.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/": "https://ws-1.cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks",
+		// 只匹配路径末尾，其他位置出现同名片段时仍按通用协议拼接。
+		"https://proxy.example.com/compatible-mode/v1/extra": "https://proxy.example.com/compatible-mode/v1/extra/rerank",
+	}
+	for base, want := range tests {
+		if got := rerankURL(base); got != want {
+			t.Errorf("rerankURL(%q) = %q, want %q", base, got, want)
+		}
+	}
+}
+
+func TestRerankForwardingUsesQwenRerankEndpoint(t *testing.T) {
+	client := NewGatewayClient(time.Second)
+	client.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://dashscope.aliyuncs.com/compatible-api/v1/reranks" {
+			t.Fatalf("unexpected rerank URL: %s", r.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"results":[]}`))}, nil
+	})
+	response, err := client.Open(context.Background(), gw.Route{BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", EndpointProtocol: gw.OpenAIEndpoint},
+		gw.Request{Protocol: gw.OpenAIRerankProtocol, Path: "/v1/rerank", Body: []byte(`{"model":"qwen3-rerank"}`)}, []byte("rerank-key"))
+	if err != nil || response.Status != http.StatusOK {
+		t.Fatalf("rerank response = %+v, %v", response, err)
+	}
+	_ = response.Body.Close()
+}
+
 func TestCodexSubscriptionResponsesForwarding(t *testing.T) {
 	c := NewGatewayClient(time.Second)
 	var headers http.Header

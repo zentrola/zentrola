@@ -19,6 +19,7 @@ import (
 	billingapp "github.com/zentrola/zentrola/internal/application/billing"
 	"github.com/zentrola/zentrola/internal/application/gateway"
 	"github.com/zentrola/zentrola/internal/application/health"
+	knowledgeapp "github.com/zentrola/zentrola/internal/application/knowledge"
 	"github.com/zentrola/zentrola/internal/application/management"
 	quotaapp "github.com/zentrola/zentrola/internal/application/quota"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
@@ -27,12 +28,14 @@ import (
 	"github.com/zentrola/zentrola/internal/infrastructure/anthropic"
 	"github.com/zentrola/zentrola/internal/infrastructure/anthropicclaude"
 	"github.com/zentrola/zentrola/internal/infrastructure/config"
+	localfiles "github.com/zentrola/zentrola/internal/infrastructure/filestore/local"
 	"github.com/zentrola/zentrola/internal/infrastructure/gatewaycache"
 	"github.com/zentrola/zentrola/internal/infrastructure/idgen"
 	"github.com/zentrola/zentrola/internal/infrastructure/logging"
 	"github.com/zentrola/zentrola/internal/infrastructure/modelcatalog"
 	"github.com/zentrola/zentrola/internal/infrastructure/openai"
 	"github.com/zentrola/zentrola/internal/infrastructure/openaicodex"
+	"github.com/zentrola/zentrola/internal/infrastructure/pdftext"
 	"github.com/zentrola/zentrola/internal/infrastructure/postgres"
 	"github.com/zentrola/zentrola/internal/infrastructure/redisstate"
 	cryptosec "github.com/zentrola/zentrola/internal/infrastructure/security"
@@ -251,6 +254,15 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		reset := appsec.NewPasswordReset(postgres.NewSecurityStore(pool, ids, logger), passwords)
 		return resetPassword(startup, output, command.username, reset.Reset)
 	}
+	// 知识库原件目录在启动时自检：不可写时直接退出，避免上传时才发现挂载或权限问题。
+	knowledgeFiles, err := localfiles.New(cfg.Knowledge.FileDir)
+	if err != nil {
+		return err
+	}
+	if err := knowledgeFiles.Check(startup); err != nil {
+		return fmt.Errorf("knowledge file directory is not writable; check the KNOWLEDGE_FILE_DIR mount and permissions: %w", err)
+	}
+	logger.Info("knowledge file storage ready", "storage_driver", cfg.Knowledge.StorageDriver, "file_dir", knowledgeFiles.Root())
 	credentials, err := cryptosec.NewCredentials(master)
 	if err != nil {
 		return err
@@ -332,6 +344,22 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 	quotaService := quotaapp.New(postgres.NewQuotaStore(pool, logger), logger)
 	gatewayStore := gatewaycache.NewGatewayStore(postgres.NewGatewayStore(pool, logger), gatewayCache, logger)
 	anthropicClient.ObserveSubscriptionResponses(anthropicclaude.NewQuotaObserver(gatewayStore, logger))
+	// 用量写入器先于网关服务创建：知识库内部向量化由网关服务直接提交用量；
+	// 它的 defer 也因此更晚执行，关闭时能写完其他组件提交的用量。
+	usageStore := postgres.NewUsageStore(pool, logger)
+	usageWriter, err := usageapp.NewWriter(usageStore, logger, usageapp.Options{QueueSize: cfg.Usage.QueueSize, BatchSize: cfg.Usage.BatchSize, FlushInterval: cfg.Usage.FlushInterval, WriteTimeout: cfg.Usage.WriteTimeout})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		flush, done := context.WithTimeout(context.Background(), cfg.Usage.ShutdownTimeout)
+		defer done()
+		if err := usageWriter.Close(flush); err != nil {
+			runErr = errors.Join(runErr, err)
+		}
+		m := usageWriter.Metrics()
+		logger.Info("usage writer stopped", "persisted", m.Persisted, "failed", m.Failed, "pending", m.Pending)
+	}()
 	gatewayService := gateway.New(
 		gatewayStore, credentials, compatibleUpstream,
 		gateway.WithRouteState(routeState),
@@ -342,6 +370,7 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		gateway.WithCredentialRefreshTimeout(cfg.Gateway.SubscriptionRefreshCredentialTimeout),
 		gateway.WithSubscriptionRefresher(codexSubscription),
 		gateway.WithSubscriptionRefresher(claudeSubscription),
+		gateway.WithUsageSubmitter(usageWriter),
 	)
 	subscriptionWorker, err := gateway.NewSubscriptionRefreshWorker(
 		gatewayService, logger, cfg.Gateway.SubscriptionRefreshInterval, cfg.Gateway.SubscriptionRunTimeout,
@@ -364,19 +393,46 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 			runErr = errors.Join(runErr, errors.New("cannot stop subscription refresh worker"))
 		}
 	}()
-	usageStore := postgres.NewUsageStore(pool, logger)
-	usageWriter, err := usageapp.NewWriter(usageStore, logger, usageapp.Options{QueueSize: cfg.Usage.QueueSize, BatchSize: cfg.Usage.BatchSize, FlushInterval: cfg.Usage.FlushInterval, WriteTimeout: cfg.Usage.WriteTimeout})
+	// 知识库服务依赖网关的内部向量化（检索时把问题向量化），在网关服务之后创建。
+	knowledgeService := knowledgeapp.New(
+		postgres.NewKnowledgeStore(pool, ids, logger), ids, postgres.NewKnowledgeVectorIndexes(pool, logger),
+		knowledgeapp.WithLogger(logger), knowledgeapp.WithFileStore(knowledgeFiles),
+		knowledgeapp.WithUploadLimits(cfg.Knowledge.UploadMaxBytes, cfg.Knowledge.UploadMaxFiles),
+		knowledgeapp.WithSearch(postgres.NewKnowledgeSearchStore(pool, logger), knowledgeEmbedder{gatewayService}),
+		knowledgeapp.WithReranker(knowledgeReranker{gatewayService}),
+	)
+	// 建索引在后台执行，退出时在期限内等待；中断留下的无效索引会在下次维护或处理时重建，不影响退出结果。
+	defer func() {
+		indexShutdown, indexCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		defer indexCancel()
+		if err := knowledgeService.Close(indexShutdown); err != nil {
+			logger.Warn("knowledge vector index maintenance interrupted by shutdown", "error_code", "KNOWLEDGE_VECTOR_INDEX_FAILED")
+		}
+	}()
+	// PDF 引擎在第一次解析时加载；实例数与每轮领取数一致。处理任务先关闭，引擎后关闭。
+	pdfExtractor := pdftext.New(cfg.Knowledge.WorkerBatch, logger)
+	defer pdfExtractor.Close()
+	knowledgeProcessor, err := knowledgeapp.NewProcessor(
+		postgres.NewKnowledgeWorkerStore(pool, logger), knowledgeEmbedder{gatewayService}, postgres.NewKnowledgeVectorIndexes(pool, logger),
+		logger, knowledgeapp.ProcessorOptions{
+			Owner: knowledgeWorkerOwner(), Interval: cfg.Knowledge.WorkerInterval, Batch: cfg.Knowledge.WorkerBatch,
+			LockTTL: cfg.Knowledge.WorkerLockTTL, EmbedTimeout: cfg.Knowledge.EmbedTimeout,
+		},
+		knowledgeapp.WithPDFParsing(knowledgeFiles, pdfExtractor, cfg.Knowledge.PDFMaxPages, cfg.Knowledge.PDFParseTimeout),
+	)
 	if err != nil {
 		return err
 	}
+	knowledgeProcessor.Start()
+	logger.Info("knowledge processing worker started",
+		"interval", cfg.Knowledge.WorkerInterval, "batch", cfg.Knowledge.WorkerBatch,
+		"lock_ttl", cfg.Knowledge.WorkerLockTTL, "embed_timeout", cfg.Knowledge.EmbedTimeout)
 	defer func() {
-		flush, done := context.WithTimeout(context.Background(), cfg.Usage.ShutdownTimeout)
-		defer done()
-		if err := usageWriter.Close(flush); err != nil {
-			runErr = errors.Join(runErr, err)
+		workerShutdown, workerCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		defer workerCancel()
+		if err := knowledgeProcessor.Close(workerShutdown); err != nil {
+			runErr = errors.Join(runErr, errors.New("cannot stop knowledge processing worker"))
 		}
-		m := usageWriter.Metrics()
-		logger.Info("usage writer stopped", "persisted", m.Persisted, "failed", m.Failed, "pending", m.Pending)
 	}()
 	billingStore := postgres.NewBillingStore(pool)
 	billingService := billingapp.New(billingStore, ids)
@@ -433,7 +489,7 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 	var active sync.WaitGroup
 	var admission sync.Mutex
 	stopping := false
-	router := httptransport.NewRouter(logger, readiness, httptransport.CORSOptions{Enabled: cfg.CORS.Enabled, Origins: cfg.CORS.Origins}, cfg.HealthTimeout, cfg.Environment, &httptransport.SecurityHandlers{Admin: adminService, Keys: keyService, MemberProvisioning: appsec.NewMemberProvisioning(keyService, postgres.NewMemberProvisionStore(pool, ids, logger), gatewayCache), Management: managementService, Applications: management.NewApplications(managementStore, ids), Gateway: gatewayHandler, OpenAI: openaiHandler, ActiveModels: gatewayCache, Usage: usageapp.NewQuery(usageStore), SelfQuota: usageapp.NewSelfQuota(postgres.NewSelfQuotaStore(pool, logger), usageapp.WithUpstreamQuotaRefresher(managementService)), TokenQuotas: quotaService, UsageWriter: usageWriter, Billing: billingService, BillingCosts: billingapp.NewUsageCostQuery(billingStore), BodyReadTimeout: cfg.BodyReadTimeout, Version: resolveBackendVersion(zentrola.Version())})
+	router := httptransport.NewRouter(logger, readiness, httptransport.CORSOptions{Enabled: cfg.CORS.Enabled, Origins: cfg.CORS.Origins}, cfg.HealthTimeout, cfg.Environment, &httptransport.SecurityHandlers{Admin: adminService, Keys: keyService, MemberProvisioning: appsec.NewMemberProvisioning(keyService, postgres.NewMemberProvisionStore(pool, ids, logger), gatewayCache), Management: managementService, Applications: management.NewApplications(managementStore, ids), Knowledge: knowledgeService, Gateway: gatewayHandler, OpenAI: openaiHandler, ActiveModels: gatewayCache, Usage: usageapp.NewQuery(usageStore), SelfQuota: usageapp.NewSelfQuota(postgres.NewSelfQuotaStore(pool, logger), usageapp.WithUpstreamQuotaRefresher(managementService)), TokenQuotas: quotaService, UsageWriter: usageWriter, Billing: billingService, BillingCosts: billingapp.NewUsageCostQuery(billingStore), BodyReadTimeout: cfg.BodyReadTimeout, KnowledgeUploadReadTimeout: cfg.Knowledge.UploadReadTimeout, Version: resolveBackendVersion(zentrola.Version())})
 	server := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

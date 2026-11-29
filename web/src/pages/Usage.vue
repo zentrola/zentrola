@@ -64,12 +64,20 @@ function errorDescription(errorType: string | null) {
       : t('errors.UNKNOWN'),
   )
 }
+// 知识库后台调用记在 SYSTEM 主体名下，与用户、应用区分显示。
+function principalTypeLabel(type: string) {
+  if (type === 'APPLICATION') return t('usage.application')
+  if (type === 'SYSTEM') return t('usage.system')
+  return t('usage.member')
+}
 function protocolLabel(protocol: string) {
   const labels: Record<string, string> = {
     OPENAI: 'OpenAI',
     OPENAI_CHAT: 'OpenAI Chat',
     OPENAI_RESPONSES: 'OpenAI Responses',
     OPENAI_IMAGES: 'OpenAI Images',
+    OPENAI_EMBEDDINGS: 'OpenAI Embeddings',
+    OPENAI_RERANK: 'Rerank',
     ANTHROPIC: 'Anthropic',
     ANTHROPIC_MESSAGES: 'Anthropic',
   }
@@ -533,9 +541,7 @@ onMounted(() => {
               </td>
               <td>
                 <strong>{{ row.principalName || row.principalId }}</strong>
-                <small class="subline">{{
-                  t(row.principalType === 'APPLICATION' ? 'usage.application' : 'usage.member')
-                }}</small>
+                <small class="subline">{{ principalTypeLabel(row.principalType) }}</small>
                 <TechnicalValue
                   v-if="row.principalName"
                   :value="row.principalId"
@@ -598,7 +604,7 @@ onMounted(() => {
         <TechnicalValue :value="selected.requestId" />
       </dd>
       <dt>
-        {{ t(selected.principalType === 'APPLICATION' ? 'usage.application' : 'usage.member') }}
+        {{ principalTypeLabel(selected.principalType) }}
       </dt>
       <dd>
         {{ selected.principalName || selected.principalId

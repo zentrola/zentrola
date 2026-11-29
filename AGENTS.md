@@ -31,7 +31,7 @@ Go 代码必须经过 `gofmt`；包名使用简短的小写单词，导出标识
 
 ## 测试规范
 
-验证逻辑和服务行为应编写聚焦的 Go 表驱动测试。Playwright 文件命名为 `*.spec.ts`，默认浏览器测试必须使用模拟 API。提交前运行 `go test ./...`、`npm run build` 和 `npm test`；改动存储层、迁移或事务时还要运行 `ZENTROLA_INTEGRATION=1 go test ./internal/infrastructure/postgres/`，它读取根目录 `.env` 的 PostgreSQL 配置并在随机 schema 中执行。不得将真实服务凭据写入测试数据、截图或日志。
+验证逻辑和服务行为应编写聚焦的 Go 表驱动测试。Playwright 文件命名为 `*.spec.ts`，默认浏览器测试必须使用模拟 API。提交前运行 `go test ./...`、`npm run build` 和 `npm test`；改动存储层、迁移或事务时还要运行 `ZENTROLA_INTEGRATION=1 go test ./internal/infrastructure/postgres/`，它读取根目录 `.env` 的 PostgreSQL 配置（进程环境变量优先）并在随机 schema 中执行；数据库必须提供 pgvector 与 pg_bigm，可用 `docker/postgres` 构建的镜像，测试会把扩展安装到 `public`。不得将真实服务凭据写入测试数据、截图或日志。
 
 ## Commit 与 Pull Request 规范
 

@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { modalities, type ModelForm } from '../../modelForm'
+import {
+  dimensionsInputMax,
+  maxEmbeddingDimensions,
+  modalities,
+  modelTypes,
+  type ModelForm,
+} from '../../modelForm'
 import type { Model, Provider } from '../../types'
+import FieldHelp from '../FieldHelp.vue'
 import Modal from '../Modal.vue'
 
 // form 由父组件持有，弹窗只负责字段编辑与提交。
@@ -24,11 +31,11 @@ const emit = defineEmits<{ close: []; submit: [] }>()
   >
     <p v-if="!editTarget" class="model-form-hint">{{ t('models.createHint') }}</p>
     <form id="model-form" class="model-form" @submit.prevent="emit('submit')">
-      <div class="model-form-row">
-        <label class="model-form-label required-label" for="model-code-input">{{
+      <div class="form-row">
+        <label class="form-row-label required-label" for="model-code-input">{{
           t('models.code')
         }}</label>
-        <div class="model-form-control">
+        <div class="form-row-control">
           <input
             id="model-code-input"
             v-model="form.code"
@@ -39,22 +46,23 @@ const emit = defineEmits<{ close: []; submit: [] }>()
           />
         </div>
       </div>
-      <div class="model-form-row">
-        <label class="model-form-label required-label" for="model-name-input">{{
+      <div class="form-row">
+        <label class="form-row-label required-label" for="model-name-input">{{
           t('models.name')
         }}</label>
-        <div class="model-form-control">
+        <div class="form-row-control">
           <input id="model-name-input" v-model="form.name" required :disabled="busy" />
         </div>
       </div>
       <p v-if="editTarget && form.code !== editTarget.code" class="alert" role="status">
         {{ t('models.codeChange') }}
       </p>
-      <div class="model-form-row">
-        <label class="model-form-label" for="model-publisher-input">{{
-          t('models.publisher')
-        }}</label>
-        <div class="model-form-control">
+      <div class="form-row">
+        <div class="form-row-label form-label-with-help">
+          <label for="model-publisher-input">{{ t('models.publisher') }}</label>
+          <FieldHelp :text="t('models.publisherHint')" symbol="!" />
+        </div>
+        <div class="form-row-control">
           <select
             id="model-publisher-input"
             v-model="form.publisherProviderId"
@@ -65,50 +73,99 @@ const emit = defineEmits<{ close: []; submit: [] }>()
               {{ provider.name }}
             </option>
           </select>
-          <small class="model-field-hint">{{ t('models.publisherHint') }}</small>
         </div>
       </div>
-      <div class="model-form-row">
-        <div id="model-input-title" class="model-form-label required-label">
-          {{ t('models.input') }}
+      <div class="form-row">
+        <div class="form-row-label form-label-with-help">
+          <label class="required-label" for="model-type-input">{{ t('models.type') }}</label>
+          <FieldHelp :text="t('models.typeHint')" symbol="!" />
         </div>
-        <div
-          class="model-form-control modality-options"
-          role="group"
-          aria-labelledby="model-input-title"
-        >
-          <label v-for="value in modalities" :key="value"
-            ><input
-              v-model="form.inputModalities"
-              type="checkbox"
-              :value="value"
+        <div class="form-row-control">
+          <select id="model-type-input" v-model="form.modelType" :disabled="busy">
+            <option v-for="value in modelTypes" :key="value" :value="value">
+              {{ t(`models.${value}`) }}
+            </option>
+          </select>
+        </div>
+      </div>
+      <div v-if="form.modelType === 'CHAT'" class="form-row">
+        <div class="form-row-label form-label-with-help">
+          <span id="model-input-title" class="required-label">{{ t('models.input') }}</span>
+          <FieldHelp :text="t('models.inputHint')" symbol="!" />
+        </div>
+        <div class="form-row-control">
+          <div class="modality-options" role="group" aria-labelledby="model-input-title">
+            <label v-for="value in modalities" :key="value"
+              ><input
+                v-model="form.inputModalities"
+                type="checkbox"
+                :value="value"
+                :disabled="busy"
+              />{{ t(`models.${value}`) }}</label
+            >
+          </div>
+        </div>
+      </div>
+      <template v-if="form.modelType === 'EMBEDDING'">
+        <div class="form-row">
+          <div class="form-row-label form-label-with-help">
+            <label class="required-label" for="model-dimensions-input">{{
+              t('models.dimensions')
+            }}</label>
+            <FieldHelp
+              :text="t('models.dimensionsHint', { max: maxEmbeddingDimensions })"
+              symbol="!"
+            />
+          </div>
+          <div class="form-row-control">
+            <input
+              id="model-dimensions-input"
+              type="number"
+              inputmode="numeric"
+              min="1"
+              :max="dimensionsInputMax(editTarget)"
+              step="1"
+              :value="form.embeddingDimensions"
+              :placeholder="`1-${maxEmbeddingDimensions}`"
+              required
               :disabled="busy"
-            />{{ t(`models.${value}`) }}</label
+              @input="form.embeddingDimensions = ($event.target as HTMLInputElement).value"
+            />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-row-label">{{ t('models.customDimensions') }}</div>
+          <div class="form-row-control modality-options">
+            <label
+              ><input v-model="form.supportsCustomDimensions" type="checkbox" :disabled="busy" />{{
+                t('models.customDimensionsHint')
+              }}</label
+            >
+          </div>
+        </div>
+      </template>
+      <div class="form-row">
+        <div class="form-row-label form-label-with-help">
+          <label
+            :class="{ 'required-label': form.modelType === 'EMBEDDING' }"
+            for="model-max-input-input"
+            >{{ t('models.maxInputTokens') }}</label
           >
+          <FieldHelp :text="t('models.maxInputTokensHint')" symbol="!" />
+        </div>
+        <div class="form-row-control">
+          <input
+            id="model-max-input-input"
+            v-model="form.maxInputTokens"
+            inputmode="numeric"
+            :required="form.modelType === 'EMBEDDING'"
+            :disabled="busy"
+          />
         </div>
       </div>
-      <div class="model-form-row">
-        <div id="model-output-title" class="model-form-label required-label">
-          {{ t('models.output') }}
-        </div>
-        <div
-          class="model-form-control modality-options"
-          role="group"
-          aria-labelledby="model-output-title"
-        >
-          <label v-for="value in modalities" :key="value"
-            ><input
-              v-model="form.outputModalities"
-              type="checkbox"
-              :value="value"
-              :disabled="busy"
-            />{{ t(`models.${value}`) }}</label
-          >
-        </div>
-      </div>
-      <div class="model-form-row">
-        <label class="model-form-label" for="model-remark-input">{{ t('common.remark') }}</label>
-        <div class="model-form-control">
+      <div class="form-row">
+        <label class="form-row-label" for="model-remark-input">{{ t('common.remark') }}</label>
+        <div class="form-row-control">
           <textarea
             id="model-remark-input"
             v-model="form.remark"
@@ -142,36 +199,6 @@ const emit = defineEmits<{ close: []; submit: [] }>()
   margin: 0 0 20px;
   color: var(--muted);
 }
-.model-form-row {
-  display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-}
-.model-form-label {
-  display: block;
-  margin: 0;
-  padding-top: 10px;
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.4;
-  text-align: right;
-}
-.model-form-control {
-  min-width: 0;
-}
-.model-field-hint {
-  display: block;
-  margin-top: 6px;
-  color: var(--muted);
-  line-height: 1.5;
-}
-.required-label::after {
-  content: '*';
-  margin-left: 4px;
-  color: var(--danger);
-}
 .modality-options {
   display: flex;
   flex-wrap: wrap;
@@ -196,15 +223,5 @@ const emit = defineEmits<{ close: []; submit: [] }>()
   margin: 0;
   padding: 0;
   accent-color: var(--blue);
-}
-@media (max-width: 640px) {
-  .model-form-row {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-  .model-form-label {
-    padding-top: 0;
-    text-align: left;
-  }
 }
 </style>

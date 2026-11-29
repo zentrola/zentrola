@@ -134,7 +134,7 @@ When dependencies change, refresh and review the distributable license inventory
 
 CI also verifies that `sqlc generate` and the license inventory leave the working tree unchanged.
 
-PostgreSQL integration tests require `ZENTROLA_INTEGRATION=1`. Default Playwright tests use mocked APIs and must not contact real providers.
+PostgreSQL integration tests require `ZENTROLA_INTEGRATION=1` and a database with pgvector and pg_bigm, such as one started from the image built in `docker/postgres`; the tests install the extensions into `public`. Default Playwright tests use mocked APIs and must not contact real providers.
 
 ## Documentation
 

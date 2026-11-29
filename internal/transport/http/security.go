@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	billingapp "github.com/zentrola/zentrola/internal/application/billing"
 	gw "github.com/zentrola/zentrola/internal/application/gateway"
+	kb "github.com/zentrola/zentrola/internal/application/knowledge"
 	mgmt "github.com/zentrola/zentrola/internal/application/management"
 	quotaapp "github.com/zentrola/zentrola/internal/application/quota"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
@@ -29,6 +30,7 @@ type SecurityHandlers struct {
 	Keys               *appsec.Keys
 	Management         *mgmt.Service
 	Applications       *mgmt.ApplicationService
+	Knowledge          *kb.Service
 	Gateway            *GatewayHandler
 	OpenAI             *GatewayHandler
 	ActiveModels       gw.ActiveModelReader
@@ -40,8 +42,10 @@ type SecurityHandlers struct {
 	BillingCosts       *billingapp.UsageCostQueryService
 	UsageWriter        *usageapp.Writer
 	BodyReadTimeout    time.Duration
-	Version            string
-	logger             *slog.Logger
+	// KnowledgeUploadReadTimeout 是知识库文件上传读取整个请求体的时限，替代普通接口的 BodyReadTimeout。
+	KnowledgeUploadReadTimeout time.Duration
+	Version                    string
+	logger                     *slog.Logger
 }
 type adminIdentityKey struct{}
 type principalIdentityKey struct{}
@@ -174,6 +178,10 @@ func (s *SecurityHandlers) mount(r chi.Router) {
 			// @Router /api/v1/access-keys/{id}/revoke [post]
 			protected.Post("/access-keys/{id}/revoke", s.revokeKey)
 			protected.Put("/access-keys/{id}/management-permission", s.setKeyManagementPermission)
+			// 知识库路由独立于其他管理服务挂载，只依赖知识库服务本身。
+			if s.Knowledge != nil {
+				s.mountKnowledgeRoutes(protected)
+			}
 			if s.Management != nil {
 				s.mountManagement(protected)
 			}
@@ -560,6 +568,8 @@ func requestBodyLimit(payload any) int64 {
 	case *CreateResourceRequest, *UpdateCredentialRequest, *ModelProviderPriorityRequest:
 		// 凭据和批量映射请求可能较大；凭据自身仍由各请求的 Valid 限制。
 		return credentialLimit
+	case *KnowledgeArticleRequest, *KnowledgeArticleUpdateRequest:
+		return knowledgeArticleBodyLimit
 	default:
 		return defaultLimit
 	}

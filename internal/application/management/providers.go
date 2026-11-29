@@ -44,6 +44,7 @@ type resourceConnectionProbe interface {
 
 type ProviderSession interface {
 	ProviderReadSession
+	KnowledgeModelReader
 	ProviderWriter
 	ModelWriter
 	AuditWriter
@@ -454,6 +455,15 @@ func (s *ProviderService) replaceProviderMappings(ctx context.Context, w Provide
 				return nil, appsec.ErrInvalidArgument
 			}
 			validatedModels[input.ModelID] = struct{}{}
+			if _, exists := currentByModel[input.ModelID]; !exists {
+				elsewhere, err := embeddingMappedElsewhere(ctx, w, model, provider.ID)
+				if err != nil {
+					return nil, err
+				}
+				if elsewhere {
+					return nil, ErrEmbeddingModelSingleProvider
+				}
+			}
 		}
 		mapping, exists := currentByModel[input.ModelID]
 		if !exists {
@@ -470,6 +480,17 @@ func (s *ProviderService) replaceProviderMappings(ctx context.Context, w Provide
 		mapping.UpdatedAt = now
 		desired = append(desired, mapping)
 		retained[mapping.ID] = struct{}{}
+	}
+
+	// 被知识库引用的向量模型不能移除映射或修改上游编码，否则会混入不一致的向量。
+	for _, mapping := range current {
+		next, keep := desiredByModel(desired, mapping.ModelID)
+		if keep && next.UpstreamModelCode == mapping.UpstreamModelCode {
+			continue
+		}
+		if err := ensureMappedModelUnused(ctx, w, mapping.ModelID); err != nil {
+			return nil, err
+		}
 	}
 
 	// 先停用并逻辑删除被移除的映射，避免后续创建映射时触发唯一键冲突。
@@ -491,6 +512,32 @@ func (s *ProviderService) replaceProviderMappings(ctx context.Context, w Provide
 	}
 	sort.Slice(desired, func(i, j int) bool { return desired[i].ID < desired[j].ID })
 	return desired, nil
+}
+
+func desiredByModel(desired []ProviderMapping, modelID int64) (ProviderMapping, bool) {
+	for _, mapping := range desired {
+		if mapping.ModelID == modelID {
+			return mapping, true
+		}
+	}
+	return ProviderMapping{}, false
+}
+
+type mappedModelSession interface {
+	ModelLookup
+	KnowledgeModelReader
+}
+
+// ensureMappedModelUnused 读取映射对应的模型，被知识库引用的向量模型返回 ErrEmbeddingModelInUse。
+func ensureMappedModelUnused(ctx context.Context, w mappedModelSession, modelID int64) error {
+	model, err := w.Model(ctx, modelID)
+	if errors.Is(err, appsec.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return ensureEmbeddingModelUnused(ctx, w, model)
 }
 
 func (s *ProviderService) CreateProvider(ctx context.Context, actor admin.Identity, input ProviderInput, meta appsec.RequestMeta) (Provider, error) {
@@ -818,6 +865,11 @@ func (s *ProviderService) DeleteProvider(ctx context.Context, actor admin.Identi
 		mappings, err := w.ProviderMappings(ctx, id)
 		if err != nil {
 			return err
+		}
+		for _, mapping := range mappings {
+			if err := ensureMappedModelUnused(ctx, w, mapping.ModelID); err != nil {
+				return err
+			}
 		}
 		before := providerSnapshot(provider, mappings)
 		if err := w.DeleteProvider(ctx, id, businessTime(s.now)); err != nil {

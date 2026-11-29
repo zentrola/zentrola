@@ -19,6 +19,8 @@ type mappingWriter struct {
 	models   map[int64]Model
 	updated  []ProviderMapping
 	deleted  []int64
+	// inUse 是被知识库引用的模型 ID。
+	inUse map[int64]bool
 }
 
 type providerStatusWriter struct {

@@ -58,8 +58,7 @@ func TestDiscoverAnthropicModelsAcrossPagesWithAPIKey(t *testing.T) {
 		models[0].Code != "claude-haiku-5-5" || models[0].Name != "Claude haiku 5 5" ||
 		!slices.Equal(models[0].InputModalities, []string{"TEXT"}) ||
 		models[1].Code != "claude-sonnet-5-5" || models[1].Name != "Claude Sonnet 5.5" ||
-		!slices.Equal(models[1].InputModalities, []string{"TEXT", "IMAGE"}) ||
-		!slices.Equal(models[1].OutputModalities, []string{"TEXT"}) {
+		!slices.Equal(models[1].InputModalities, []string{"TEXT", "IMAGE"}) {
 		t.Fatalf("unexpected discovery: %+v %+v", models, result)
 	}
 	output := logs.String()

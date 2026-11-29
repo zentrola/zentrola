@@ -23,8 +23,8 @@ func TestCredentialPriceIntegration(t *testing.T) {
 VALUES (70,'price-admin','test-hash','Price Admin','ACTIVE','system','system',now(),now())`,
 		`INSERT INTO provider (id,provider_code,provider_name,provider_type,status,created_by,updated_by,created_at,updated_at)
 VALUES (40,'price-provider','Price Provider','OFFICIAL','ACTIVE','system','system',now(),now())`,
-		`INSERT INTO model (id,model_code,display_name,input_modalities,output_modalities,status,created_by,updated_by,created_at,updated_at)
-VALUES (30,'price-model','Price Model','["TEXT"]','["TEXT"]','ACTIVE','system','system',now(),now())`,
+		`INSERT INTO model (id,model_code,display_name,input_modalities,status,created_by,updated_by,created_at,updated_at)
+VALUES (30,'price-model','Price Model','["TEXT"]','ACTIVE','system','system',now(),now())`,
 		`INSERT INTO provider_model (id,provider_id,model_id,upstream_model_code,priority,created_by,updated_by,created_at,updated_at)
 VALUES (50,40,30,'price-model',100,'system','system',now(),now())`,
 		`INSERT INTO provider_credential (id,provider_id,resource_name,credential_ciphertext,credential_nonce,key_version,created_by,updated_by,created_at,updated_at)

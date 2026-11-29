@@ -33,6 +33,7 @@ type ProviderLookup interface {
 type ModelSession interface {
 	ModelLookup
 	ProviderLookup
+	KnowledgeModelReader
 	CreateModel(context.Context, Model) error
 	UpdateModel(context.Context, Model) error
 	UpdateModelMappingPriority(context.Context, int64, int32, time.Time) error
@@ -72,32 +73,129 @@ func (input *ModelInput) Normalize() {
 	input.Code = strings.TrimSpace(input.Code)
 	input.Name = strings.TrimSpace(input.Name)
 	input.Remark = strings.TrimSpace(input.Remark)
+	input.Type = strings.TrimSpace(input.Type)
+	if input.Type == "" {
+		input.Type = catalog.ModelTypeChat
+	}
 	for index := range input.InputModalities {
 		input.InputModalities[index] = strings.TrimSpace(input.InputModalities[index])
 	}
-	for index := range input.OutputModalities {
-		input.OutputModalities[index] = strings.TrimSpace(input.OutputModalities[index])
+	if len(input.InputModalities) == 0 {
+		input.InputModalities = []string{"TEXT"}
 	}
 }
 
-func (input ModelInput) Valid() bool { return validModelInput(input) }
+func (input ModelInput) spec() catalog.ModelSpec {
+	return catalog.ModelSpec{
+		Type: input.Type, EmbeddingDimensions: input.EmbeddingDimensions,
+		SupportsCustomDimensions: input.SupportsCustomDimensions, MaxInputTokens: input.MaxInputTokens,
+	}
+}
 
-func validModelInput(input ModelInput) bool {
+func (input ModelInput) Valid() bool { return validModelFields(input) && input.spec().Valid() }
+
+func validModelFields(input ModelInput) bool {
 	return validText(input.Code, 128) && validText(input.Name, 128) &&
 		(input.PublisherProviderID == nil || *input.PublisherProviderID > 0) &&
-		validRemark(input.Remark) &&
-		catalog.ValidModalities(input.InputModalities) && catalog.ValidModalities(input.OutputModalities)
+		validRemark(input.Remark) && catalog.ValidModalities(input.InputModalities)
+}
+
+func (m Model) spec() catalog.ModelSpec {
+	return catalog.ModelSpec{
+		Type: m.Type, EmbeddingDimensions: m.EmbeddingDimensions,
+		SupportsCustomDimensions: m.SupportsCustomDimensions, MaxInputTokens: m.MaxInputTokens,
+	}
 }
 
 func applyModelInput(m Model, input ModelInput) Model {
 	m.Code, m.Name, m.Remark = input.Code, input.Name, input.Remark
-	m.InputModalities, m.OutputModalities = slices.Clone(input.InputModalities), slices.Clone(input.OutputModalities)
+	m.Type, m.InputModalities = input.Type, slices.Clone(input.InputModalities)
+	m.EmbeddingDimensions = cloneInt32(input.EmbeddingDimensions)
+	m.SupportsCustomDimensions = input.SupportsCustomDimensions
+	m.MaxInputTokens = cloneInt32(input.MaxInputTokens)
 	m.PublisherProviderID, m.PublisherProviderName = nil, nil
 	if input.PublisherProviderID != nil {
 		publisherID := *input.PublisherProviderID
 		m.PublisherProviderID = &publisherID
 	}
 	return m
+}
+
+type modelMappingLister interface {
+	ModelProviderMappings(context.Context, int64) ([]ModelProviderMapping, error)
+}
+
+// embeddingMappedElsewhere 判断向量模型是否已由 providerID 以外的服务商提供。
+// 管理写入在同一把事务锁下串行执行，这里的先查后写不会与并发写入交错。
+func embeddingMappedElsewhere(ctx context.Context, r modelMappingLister, model Model, providerID int64) (bool, error) {
+	if model.Type != catalog.ModelTypeEmbedding {
+		return false, nil
+	}
+	mappings, err := r.ModelProviderMappings(ctx, model.ID)
+	if err != nil {
+		return false, err
+	}
+	for _, mapping := range mappings {
+		if mapping.ProviderID != providerID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// ensureEmbeddingModelUnused 在向量模型被未删除的知识库引用时返回 ErrEmbeddingModelInUse。
+// 其他类型的模型不会被知识库引用，直接放行，不查询知识库。
+// 知识库写入与管理写入共用同一把事务锁，这里的先查后写不会与并发建库或切换模型交错。
+func ensureEmbeddingModelUnused(ctx context.Context, r KnowledgeModelReader, model Model) error {
+	if model.Type != catalog.ModelTypeEmbedding {
+		return nil
+	}
+	count, err := r.KnowledgeBasesUsingModel(ctx, model.ID)
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return ErrEmbeddingModelInUse
+	}
+	return nil
+}
+
+func ensureRerankModelUnused(ctx context.Context, r KnowledgeModelReader, model Model) error {
+	if model.Type != catalog.ModelTypeRerank {
+		return nil
+	}
+	count, err := r.KnowledgeBasesUsingModel(ctx, model.ID)
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return ErrRerankModelInUse
+	}
+	return nil
+}
+
+// embeddingIdentityChanged 判断修改是否会改变向量模型生成的向量：编码（映射未填上游编码时即上游编码）、
+// 类型和向量规格。名称、说明、发布方和输入类型不影响向量。
+func embeddingIdentityChanged(before, after Model) bool {
+	return before.Code != after.Code || before.Type != after.Type ||
+		!equalInt32(before.EmbeddingDimensions, after.EmbeddingDimensions) ||
+		before.SupportsCustomDimensions != after.SupportsCustomDimensions ||
+		!equalInt32(before.MaxInputTokens, after.MaxInputTokens)
+}
+
+func equalInt32(a, b *int32) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func cloneInt32(value *int32) *int32 {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	return &copied
 }
 
 func hydrateModelPublisher(ctx context.Context, w ProviderLookup, model *Model) error {
@@ -138,7 +236,9 @@ func (s *ModelService) CreateModel(ctx context.Context, actor admin.Identity, in
 
 func (s *ModelService) UpdateModel(ctx context.Context, actor admin.Identity, id int64, input ModelInput, meta appsec.RequestMeta) (Model, error) {
 	input.Normalize()
-	if id <= 0 || !input.Valid() {
+	spec := input.spec()
+	legacy := !spec.Valid() && spec.LegacyDimensionsCandidate()
+	if id <= 0 || !validModelFields(input) || (!spec.Valid() && !legacy) {
 		return Model{}, appsec.ErrInvalidArgument
 	}
 	var model Model
@@ -147,8 +247,31 @@ func (s *ModelService) UpdateModel(ctx context.Context, actor admin.Identity, id
 		if err != nil {
 			return err
 		}
+		// 超过上限的存量维度只能原样保留，不能新填或改成另一个超限值。
+		if legacy && !spec.KeepsLegacyDimensions(before.spec()) {
+			return appsec.ErrInvalidArgument
+		}
 		model = applyModelInput(before, input)
 		model.UpdatedAt = businessTime(s.now)
+		if embeddingIdentityChanged(before, model) {
+			if err := ensureEmbeddingModelUnused(ctx, w, before); err != nil {
+				return err
+			}
+		}
+		if before.Code != model.Code || before.Type != model.Type {
+			if err := ensureRerankModelUnused(ctx, w, before); err != nil {
+				return err
+			}
+		}
+		if model.Type == catalog.ModelTypeEmbedding {
+			mappings, err := w.ModelProviderMappings(ctx, id)
+			if err != nil {
+				return err
+			}
+			if len(mappings) > 1 {
+				return ErrEmbeddingModelSingleProvider
+			}
+		}
 		if err := hydrateModelPublisher(ctx, w, &model); err != nil {
 			return err
 		}
@@ -167,6 +290,12 @@ func (s *ModelService) DeleteModel(ctx context.Context, actor admin.Identity, id
 	return s.store.WriteModel(ctx, actor, func(w ModelSession) error {
 		model, err := w.Model(ctx, id)
 		if err != nil {
+			return err
+		}
+		if err := ensureEmbeddingModelUnused(ctx, w, model); err != nil {
+			return err
+		}
+		if err := ensureRerankModelUnused(ctx, w, model); err != nil {
 			return err
 		}
 		if err := w.DeleteModel(ctx, id, businessTime(s.now)); err != nil {
@@ -277,6 +406,14 @@ func (s *ModelService) SetModelStatus(ctx context.Context, actor admin.Identity,
 		}
 		if m.Status == status {
 			return nil
+		}
+		if status != "ACTIVE" {
+			if err := ensureEmbeddingModelUnused(ctx, w, m); err != nil {
+				return err
+			}
+			if err := ensureRerankModelUnused(ctx, w, m); err != nil {
+				return err
+			}
 		}
 		if err := w.SetModelStatus(ctx, id, status); err != nil {
 			return err

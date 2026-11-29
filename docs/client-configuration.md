@@ -8,7 +8,7 @@ Every client uses a member Virtual Key. The key identifies the member; model acc
 
 | Protocol             | Base URL                           | Supported paths                                                           | Authentication                        |
 | -------------------- | ---------------------------------- | ------------------------------------------------------------------------- | ------------------------------------- |
-| OpenAI compatible    | `https://<gateway-host>/v1`        | `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/images/generations` | `Authorization: Bearer <virtual-key>` |
+| OpenAI compatible    | `https://<gateway-host>/v1`        | `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/images/generations`, `POST /v1/embeddings` | `Authorization: Bearer <virtual-key>` |
 | Anthropic compatible | `https://<gateway-host>/anthropic` | `GET /anthropic/v1/models`, `POST /anthropic/v1/messages`, `POST /anthropic/v1/messages/count_tokens` | `x-api-key: <virtual-key>` or Bearer  |
 
 Do not send both `x-api-key` and `Authorization` to the Anthropic endpoint.
@@ -41,6 +41,8 @@ Remove-Variable secureKey, zentrolaKey
 Select one of the logical-model codes returned by `GET /v1/models`. Client-specific configuration files and supported environment variables can change between client releases; prefer the client's current official documentation when persistent configuration is required.
 
 For Codex personal subscriptions, `/v1/responses` is the native path. The gateway can also convert text, image, and function-tool requests from `/v1/chat/completions` to Responses and convert streaming or non-streaming results back to Chat Completions. Unsupported Chat fields return `400 INVALID_REQUEST` instead of being silently discarded. Codex subscriptions require an output limit of at least 16 tokens, so Chat `max_tokens` or `max_completion_tokens` values from 1 to 15 are raised to 16 during conversion; the actual output may exceed the client's requested limit. The subscription upstream rejects `temperature` and `top_p`: explicit default values of 1 are omitted, while other values return `400 INVALID_REQUEST`. The subscription upstream always receives a streaming request; the gateway assembles a non-streaming Chat response after upstream completion.
+
+When calling `/v1/responses` through a Codex subscription, the request body must include `"stream": true`. The subscription endpoint only provides SSE, and the gateway does not re-aggregate streaming events into a non-streaming Responses JSON object; a missing or `false` `stream` returns `400 INVALID_REQUEST`. Use `/v1/chat/completions` when a non-streaming result is required.
 
 ## Claude Code and Anthropic-compatible clients
 
@@ -105,6 +107,7 @@ curl https://<gateway-host>/anthropic/v1/messages \
 
 - `401`: the Virtual Key is missing, invalid, expired, or revoked.
 - `403`: the member is disabled or has not been granted the requested logical model.
+- `400 INVALID_REQUEST`: the request path, headers, or body is not accepted. Common causes: calling `/v1/responses` through a Codex subscription without `"stream": true`; sending Chat fields the subscription upstream does not support; or passing non-ASCII text such as Chinese directly with `curl -d` on the Windows command line, where the body may be encoded with the local code page and is no longer valid UTF-8 JSON. Save the body as a UTF-8 file and send it with `--data-binary @body.json`.
 - Route unavailable: confirm that the model, provider, mapping, and credential are enabled and that the credential is not blocked.
 - Empty model list: confirm Group membership and model allowlists.
 - Cross-origin Admin Web errors: update `CORS_ALLOWED_ORIGINS`; gateway API clients are not governed by browser CORS in the same way.

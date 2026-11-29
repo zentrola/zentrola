@@ -12,7 +12,7 @@ Zentrola is an enterprise AI coding control plane for governing and delivering m
 
 It sits between AI coding clients such as Codex and Claude Code and an organization's model subscriptions. Teams keep using their preferred clients, while administrators centrally manage providers, credentials, logical models, access policies, user and application keys, Token quotas, usage costs, and audit records.
 
-> Zentrola is under active development. Version `1.3.4` supports WorkBuddy and DeepSeek Harness through Chat Completions conversion for Codex subscriptions. Built-in tool, knowledge, and skill governance, SSO, and complete high-availability guidance remain future work.
+> Zentrola is under active development. Version `1.4.0` adds a built-in knowledge base with hybrid search and optional reranking, and supports WorkBuddy and DeepSeek Harness through Chat Completions conversion for Codex subscriptions. Built-in tool and skill governance, SSO, and complete high-availability guidance remain future work.
 
 ![Zentrola Admin Console](docs/assets/admin-console.png)
 
@@ -78,7 +78,7 @@ Model-catalog synchronization currently has dedicated adapters for Anthropic, Op
 ### Requirements
 
 - A supported Windows, macOS, or Linux host
-- PostgreSQL 17
+- PostgreSQL 17 with the pgvector (0.8 or later) and pg_bigm extensions; the Compose image `longjianghu/postgres:17.11-alpine3.24` includes both
 - Redis for gateway caches and route cooldown state; gateway routing falls back to PostgreSQL when Redis is temporarily unavailable
 
 Use a published bundle for your operating system and architecture from [GitHub Releases](https://github.com/zentrola/zentrola/releases) when one is available. A bundle contains the Backend, Admin Web, static assets, `VERSION`, `.env.example`, project license files, and third-party license notices.

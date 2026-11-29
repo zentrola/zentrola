@@ -19,14 +19,23 @@ func groupView(r dbgen.PrincipalGroup) mgmt.Group {
 	return mgmt.Group{ID: r.ID, Code: r.GroupCode, Name: r.GroupName, MonthlyTokenLimit: r.MonthlyTokenLimit, Remark: r.Remark, Status: r.Status, CreatedAt: r.CreatedAt.Time.UTC()}
 }
 
-func modelView(id int64, code, name, status string, inputJSON, outputJSON []byte, remark string, publisherProviderID *int64, publisherProviderName *string, createdAt, updatedAt time.Time) mgmt.Model {
+// modelSpecColumns 是模型类型和向量规格列；几种查询行的列相同，统一在这里转换。
+type modelSpecColumns struct {
+	modelType           string
+	embeddingDimensions *int32
+	customDimensions    bool
+	maxInputTokens      *int32
+}
+
+func modelView(id int64, code, name, status string, spec modelSpecColumns, inputJSON []byte, remark string, publisherProviderID *int64, publisherProviderName *string, createdAt, updatedAt time.Time) mgmt.Model {
 	// 数组格式由数据库 CHECK 保证；响应只暴露业务字段。
-	input, output := []string{}, []string{}
+	input := []string{}
 	_ = json.Unmarshal(inputJSON, &input)
-	_ = json.Unmarshal(outputJSON, &output)
 	return mgmt.Model{
 		ID: id, Code: code, Name: name, Status: status,
-		InputModalities: input, OutputModalities: output, Remark: remark,
+		Type: spec.modelType, InputModalities: input,
+		EmbeddingDimensions: spec.embeddingDimensions, SupportsCustomDimensions: spec.customDimensions,
+		MaxInputTokens: spec.maxInputTokens, Remark: remark,
 		PublisherProviderID: publisherProviderID, PublisherProviderName: publisherProviderName,
 		CreatedAt: createdAt.UTC(), UpdatedAt: updatedAt.UTC(),
 	}

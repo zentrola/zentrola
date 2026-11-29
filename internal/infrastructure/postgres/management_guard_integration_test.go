@@ -22,8 +22,8 @@ func TestPriceGuardsRejectChangesAffectingBilledHistory(t *testing.T) {
          VALUES (71,'guard-admin','test-hash','Guard Admin','ACTIVE','system','system',$1,$1)`,
 		`INSERT INTO principal (id,principal_type,name,status,created_by,updated_by,created_at,updated_at)
          VALUES (1401,'MEMBER','Guard Member','ACTIVE','system','system',$1,$1)`,
-		`INSERT INTO model (id,model_code,display_name,input_modalities,output_modalities,status,created_by,updated_by,created_at,updated_at)
-         VALUES (2401,'guard-model','Guard Model','["TEXT"]','["TEXT"]','ACTIVE','system','system',$1,$1)`,
+		`INSERT INTO model (id,model_code,display_name,input_modalities,status,created_by,updated_by,created_at,updated_at)
+         VALUES (2401,'guard-model','Guard Model','["TEXT"]','ACTIVE','system','system',$1,$1)`,
 		`INSERT INTO provider (id,provider_code,provider_name,provider_type,status,created_by,updated_by,created_at,updated_at)
          VALUES (3401,'guard-provider','Guard Provider','OFFICIAL','ACTIVE','system','system',$1,$1)`,
 		`INSERT INTO provider_model (id,provider_id,model_id,upstream_model_code,priority,created_by,updated_by,created_at,updated_at)
