@@ -53,10 +53,10 @@ test('刷新及关闭后重新打开恢复身份和路由，不重新登录或�
     expiresAt: state.expiresAt,
     identity: { id: '1', username: 'admin', displayName: '管理员' },
   })
-  await navigateTo(page, '模型')
-  await expect(page.getByRole('heading', { name: '模型', exact: true })).toBeVisible()
+  await navigateTo(page, '模型管理')
+  await expect(page.getByRole('heading', { name: '模型管理', exact: true })).toBeVisible()
   await page.reload()
-  await expect(page.getByRole('heading', { name: '模型', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '模型管理', exact: true })).toBeVisible()
   expect(state.meCalls).toBe(1)
   expect(await stored(page)).toBe(saved)
   await page.close()

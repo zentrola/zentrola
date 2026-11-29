@@ -127,7 +127,7 @@ test.describe('用户分组', () => {
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     expect(state.relationships.get('groups/51/models')?.has('72')).toBe(false)
     state.groups[0].status = 'DISABLED'
-    await navigateTo(page, '模型')
+    await navigateTo(page, '模型管理')
     await navigateTo(page, '用户分组')
     await page.getByRole('button', { name: '编辑', exact: true }).click()
     await expect(active).toBeChecked()
