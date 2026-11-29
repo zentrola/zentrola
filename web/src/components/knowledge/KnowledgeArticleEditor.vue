@@ -35,61 +35,83 @@ const preview = computed(() => markdownPreview(props.form.content))
       class="kb-form kb-article-form"
       @submit.prevent="emit('submit')"
     >
-      <div class="kb-article-meta">
-        <label class="kb-field">
-          <span class="required-label">{{ t('knowledge.article.title') }}</span>
-          <input v-model="form.title" required :disabled="busy" autofocus />
-        </label>
-        <label class="kb-field">
-          <span>{{ t('knowledge.category.label') }}</span>
-          <select v-model="form.categoryId" :disabled="busy">
-            <option value="">{{ t('knowledge.category.none') }}</option>
-            <option v-for="node in nodes" :key="node.category.id" :value="node.category.id">
-              {{ '　'.repeat(node.depth - 1) + node.category.name }}
-            </option>
-          </select>
-        </label>
-        <label class="kb-field kb-field-narrow">
-          <span>{{ t('knowledge.sortOrder') }}</span>
-          <input v-model="form.sortOrder" inputmode="numeric" :disabled="busy" />
-        </label>
-      </div>
-      <div class="kb-editor-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="tab === 'edit'"
-          :class="{ active: tab === 'edit' }"
-          @click="tab = 'edit'"
-        >
-          {{ t('knowledge.article.write') }}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="tab === 'preview'"
-          :class="{ active: tab === 'preview' }"
-          @click="tab = 'preview'"
-        >
-          {{ t('knowledge.article.preview') }}
-        </button>
-      </div>
-      <div class="kb-editor" :class="`show-${tab}`">
-        <textarea
-          v-model="form.content"
-          class="kb-editor-input"
-          :aria-label="t('knowledge.article.content')"
-          :placeholder="t('knowledge.article.contentPlaceholder')"
-          required
-          spellcheck="false"
-          :disabled="busy"
-        />
-        <!-- eslint-disable-next-line vue/no-v-html -->
-        <div
-          class="kb-markdown kb-editor-preview"
-          :aria-label="t('knowledge.article.preview')"
-          v-html="preview"
-        />
+      <div class="form-rows">
+        <div class="form-row">
+          <label class="form-row-label required-label" for="kb-article-title">{{
+            t('knowledge.article.title')
+          }}</label>
+          <div class="form-row-control">
+            <input id="kb-article-title" v-model="form.title" required :disabled="busy" autofocus />
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="form-row-label" for="kb-article-category">{{
+            t('knowledge.category.label')
+          }}</label>
+          <div class="form-row-control">
+            <select id="kb-article-category" v-model="form.categoryId" :disabled="busy">
+              <option value="">{{ t('knowledge.category.none') }}</option>
+              <option v-for="node in nodes" :key="node.category.id" :value="node.category.id">
+                {{ '　'.repeat(node.depth - 1) + node.category.name }}
+              </option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="form-row-label" for="kb-article-sort">{{ t('knowledge.sortOrder') }}</label>
+          <div class="form-row-control">
+            <input
+              id="kb-article-sort"
+              v-model="form.sortOrder"
+              inputmode="numeric"
+              :disabled="busy"
+            />
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="form-row-label required-label" for="kb-article-content">{{
+            t('knowledge.article.content')
+          }}</label>
+          <div class="form-row-control">
+            <div class="kb-editor-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="tab === 'edit'"
+                :class="{ active: tab === 'edit' }"
+                @click="tab = 'edit'"
+              >
+                {{ t('knowledge.article.write') }}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="tab === 'preview'"
+                :class="{ active: tab === 'preview' }"
+                @click="tab = 'preview'"
+              >
+                {{ t('knowledge.article.preview') }}
+              </button>
+            </div>
+            <div class="kb-editor" :class="`show-${tab}`">
+              <textarea
+                id="kb-article-content"
+                v-model="form.content"
+                class="kb-editor-input"
+                :placeholder="t('knowledge.article.contentPlaceholder')"
+                required
+                spellcheck="false"
+                :disabled="busy"
+              />
+              <!-- eslint-disable-next-line vue/no-v-html -->
+              <div
+                class="kb-markdown kb-editor-preview"
+                :aria-label="t('knowledge.article.preview')"
+                v-html="preview"
+              />
+            </div>
+          </div>
+        </div>
       </div>
       <p v-if="contentChanged" class="alert" role="status">
         {{ t('knowledge.article.reprocessHint') }}
