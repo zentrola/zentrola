@@ -361,7 +361,9 @@ test.describe('个人订阅', () => {
     await expect(sourceGuide).toContainText('explorer.exe')
     await expect(sourceGuide).toContainText('xdg-open ~/.codex')
     await expect(sourceGuide.getByRole('button', { name: /复制 .* 命令/ })).toHaveCount(3)
-    await expect(modal(page)).toContainText('运行上方命令打开 Codex 目录，然后选择 auth.json。')
+    await expect(
+      modal(page).getByRole('img', { name: '运行上方命令打开 Codex 目录，然后选择 auth.json。' }),
+    ).toHaveText('!')
     await modal(page)
       .getByLabel('Codex auth.json', { exact: true })
       .setInputFiles({

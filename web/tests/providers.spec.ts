@@ -1180,9 +1180,12 @@ test.describe('服务商', () => {
     await dialog
       .getByLabel('代理服务器地址', { exact: true })
       .fill('http://proxy-user:proxy-password@proxy.example.com:8080')
-    const proxyHeaderHint = dialog.getByText('Header Value 加密保存，且只发送给代理服务器。', {
+    // 说明以感叹号图标展示在“代理 Header”标题旁，悬停显示原文。
+    const proxyHeaderHint = dialog.getByRole('img', {
+      name: 'Header Value 加密保存，且只发送给代理服务器。',
       exact: true,
     })
+    await expect(proxyHeaderHint).toHaveText('!')
     const addProxyHeaderButton = dialog.getByRole('button', { name: '添加 Header', exact: true })
     await expect(dialog.locator('.proxy-headers-head > div')).toHaveCSS('display', 'flex')
     const proxyHeaderHintBox = await proxyHeaderHint.boundingBox()
