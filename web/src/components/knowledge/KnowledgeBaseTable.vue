@@ -2,7 +2,7 @@
 import { count, date } from '../../composables'
 import { t } from '../../i18n'
 import type { KnowledgeBase } from '../../knowledge'
-import { reindexProgress } from '../../knowledgeRules'
+import { authorizedGroupNames, reindexProgress } from '../../knowledgeRules'
 import StatusSwitch from '../StatusSwitch.vue'
 import TableScroll from '../TableScroll.vue'
 
@@ -12,6 +12,9 @@ const emit = defineEmits<{
   changeStatus: [base: KnowledgeBase]
   delete: [base: KnowledgeBase]
 }>()
+function groupNames(base: KnowledgeBase) {
+  return authorizedGroupNames(base.authorizedGroups, t('knowledge.base.groupDisabled'))
+}
 function percent(base: KnowledgeBase) {
   const { done, total } = reindexProgress(base)
   return total ? Math.floor((done / total) * 100) : 100
@@ -26,6 +29,7 @@ function percent(base: KnowledgeBase) {
         <col class="kb-model-column" />
         <col class="kb-chunk-column" />
         <col class="kb-content-column" />
+        <col class="kb-groups-column" />
         <col class="kb-updated-column" />
         <col class="kb-action-column" />
       </colgroup>
@@ -36,6 +40,7 @@ function percent(base: KnowledgeBase) {
           <th>{{ t('knowledge.base.model') }}</th>
           <th>{{ t('knowledge.base.chunking') }}</th>
           <th>{{ t('knowledge.base.content') }}</th>
+          <th>{{ t('knowledge.base.authorizedGroups') }}</th>
           <th>{{ t('common.updated') }}</th>
           <th class="align-right">{{ t('common.actions') }}</th>
         </tr>
@@ -104,6 +109,11 @@ function percent(base: KnowledgeBase) {
               >
             </div>
           </td>
+          <td>
+            <span class="kb-groups" :title="groupNames(base) ?? undefined">{{
+              groupNames(base) ?? t('common.none')
+            }}</span>
+          </td>
           <td>{{ date(base.updatedAt) }}</td>
           <td>
             <div class="row-actions">
@@ -122,7 +132,7 @@ function percent(base: KnowledgeBase) {
 </template>
 <style scoped>
 .kb-table {
-  min-width: 1100px;
+  min-width: 1260px;
   table-layout: fixed;
 }
 .kb-name-column {
@@ -139,6 +149,16 @@ function percent(base: KnowledgeBase) {
 }
 .kb-content-column {
   width: 16%;
+}
+.kb-groups-column {
+  width: 160px;
+}
+.kb-groups {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 .kb-updated-column {
   width: 150px;

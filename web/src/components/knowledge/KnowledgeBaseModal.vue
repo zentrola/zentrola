@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import type { KnowledgeBase, ReindexEstimate } from '../../knowledge'
-import { defaultMaxVectorDistance, type BaseConfigForm } from '../../knowledgeRules'
+import {
+  authorizedGroupNames,
+  defaultMaxVectorDistance,
+  type BaseConfigForm,
+} from '../../knowledgeRules'
 import type { Model } from '../../types'
 import FieldHelp from '../FieldHelp.vue'
 import Modal from '../Modal.vue'
@@ -110,6 +114,22 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
           />
         </div>
       </div>
+      <div v-if="editTarget" class="form-row">
+        <div class="form-row-label form-label-with-help">
+          <span id="kb-authorized-groups-label">{{ t('knowledge.base.authorizedGroups') }}</span>
+          <FieldHelp :text="t('knowledge.base.authorizedGroupsHint')" symbol="!" />
+        </div>
+        <div class="form-row-control">
+          <p class="kb-authorized-groups" aria-labelledby="kb-authorized-groups-label">
+            {{
+              authorizedGroupNames(
+                editTarget.authorizedGroups,
+                t('knowledge.base.groupDisabled'),
+              ) ?? t('common.none')
+            }}
+          </p>
+        </div>
+      </div>
       <p v-if="editTarget?.status === 'DISABLED'" class="kb-hint kb-form-note">
         {{ t('knowledge.base.editDisabledHint') }}
       </p>
@@ -135,3 +155,11 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
     </template>
   </Modal>
 </template>
+<style scoped>
+.kb-authorized-groups {
+  margin: 0;
+  padding-top: var(--form-label-offset);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+</style>

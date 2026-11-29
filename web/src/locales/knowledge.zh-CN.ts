@@ -56,6 +56,11 @@ export default {
     deleteAction: '删除',
     delete: '删除知识库',
     deleted: '知识库已删除',
+    authorizedGroups: '授权分组',
+    authorizedGroupsHint:
+      '组内成员和应用可用 Access Key 检索该知识库。授权在“用户分组”页修改，停用分组的授权暂不生效。',
+    groupDisabled: '已停用',
+    createdGrantHint: '知识库已创建。在“用户分组”中授权后，成员和应用才能检索。',
     empty: '还没有知识库',
     disableQuestion: '停用知识库“{name}”？',
     disableConsequence: '停用后不能检索，也不会处理新内容；已有内容保留，重新启用后恢复。',

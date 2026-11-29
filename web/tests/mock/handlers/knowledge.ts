@@ -148,6 +148,7 @@ function baseView(state: KnowledgeState, base: any) {
     chunkCount: state.chunks.filter((chunk) => chunk.knowledgeBaseId === base.id).length,
     pendingCount: items.filter((item) => ['PENDING', 'PROCESSING'].includes(item.status)).length,
     failedCount: items.filter((item) => item.status === 'FAILED').length,
+    authorizedGroups: base.authorizedGroups ?? [],
   }
 }
 

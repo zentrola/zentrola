@@ -144,8 +144,12 @@ func knowledgeError(err error) error {
 func knowledgeBaseView(id int64, status, name, description string, modelID int64, modelCode, modelName string,
 	rerankID *int64, rerankCode, rerankName *string, maxVectorDistance float64,
 	dimensions, embeddingVersion, target, max, overlap, chunkVersion int32, reindexStartedAt, createdAt, updatedAt time.Time,
-	reindexing bool, articles, files, chunks, pending, failed int64) kb.KnowledgeBase {
-	view := kb.KnowledgeBase{
+	reindexing bool, articles, files, chunks, pending, failed int64, authorizedGroups string) (kb.KnowledgeBase, error) {
+	groups := []kb.AuthorizedGroup{}
+	if err := json.Unmarshal([]byte(authorizedGroups), &groups); err != nil {
+		return kb.KnowledgeBase{}, err
+	}
+	view := kb.KnowledgeBase{AuthorizedGroups: groups,
 		ID: id, Status: status, Name: name, Description: description,
 		EmbeddingModelID: modelID, EmbeddingModelCode: modelCode, EmbeddingModelName: modelName,
 		RerankModelID: rerankID, RerankModelCode: rerankCode, RerankModelName: rerankName, MaxVectorDistance: maxVectorDistance,
@@ -158,7 +162,7 @@ func knowledgeBaseView(id int64, status, name, description string, modelID int64
 		started := reindexStartedAt.UTC()
 		view.ReindexStartedAt = &started
 	}
-	return view
+	return view, nil
 }
 
 func (s *knowledgeSession) KnowledgeBases(ctx context.Context, page kb.Page, filter kb.BaseFilter) ([]kb.KnowledgeBase, error) {
@@ -170,11 +174,15 @@ func (s *knowledgeSession) KnowledgeBases(ctx context.Context, page kb.Page, fil
 	}
 	result := make([]kb.KnowledgeBase, 0, len(rows))
 	for _, r := range rows {
-		result = append(result, knowledgeBaseView(r.ID, r.Status, r.Name, r.Description, r.EmbeddingModelID, r.EmbeddingModelCode,
+		view, err := knowledgeBaseView(r.ID, r.Status, r.Name, r.Description, r.EmbeddingModelID, r.EmbeddingModelCode,
 			r.EmbeddingModelName, r.RerankModelID, r.RerankModelCode, r.RerankModelName, r.MaxVectorDistance,
 			r.EmbeddingDimensions, r.EmbeddingVersion, r.ChunkTargetTokens, r.ChunkMaxTokens,
 			r.ChunkOverlapTokens, r.ChunkConfigVersion, r.ReindexStartedAt.Time, r.CreatedAt.Time, r.UpdatedAt.Time,
-			r.ReindexStartedAt.Valid, r.ArticleCount, r.FileCount, r.ChunkCount, r.PendingCount, r.FailedCount))
+			r.ReindexStartedAt.Valid, r.ArticleCount, r.FileCount, r.ChunkCount, r.PendingCount, r.FailedCount, r.AuthorizedGroups)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, view)
 	}
 	return result, nil
 }
@@ -194,7 +202,7 @@ func (s *knowledgeSession) KnowledgeBase(ctx context.Context, id int64) (kb.Know
 		r.EmbeddingModelName, r.RerankModelID, r.RerankModelCode, r.RerankModelName, r.MaxVectorDistance,
 		r.EmbeddingDimensions, r.EmbeddingVersion, r.ChunkTargetTokens, r.ChunkMaxTokens,
 		r.ChunkOverlapTokens, r.ChunkConfigVersion, r.ReindexStartedAt.Time, r.CreatedAt.Time, r.UpdatedAt.Time,
-		r.ReindexStartedAt.Valid, r.ArticleCount, r.FileCount, r.ChunkCount, r.PendingCount, r.FailedCount), nil
+		r.ReindexStartedAt.Valid, r.ArticleCount, r.FileCount, r.ChunkCount, r.PendingCount, r.FailedCount, r.AuthorizedGroups)
 }
 
 func (s *knowledgeSession) EmbeddingModel(ctx context.Context, id int64) (kb.EmbeddingModel, error) {
