@@ -72,6 +72,7 @@ test.describe('用户与应用', () => {
         const created = {
           id: '71',
           name: input.name,
+          monthlyTokenLimit: null,
           remark: input.remark,
           status: 'DISABLED',
           createdAt: stamp,
@@ -858,6 +859,7 @@ test.describe('用户与应用', () => {
               {
                 id: after ? '90071992547409930' : longID,
                 name: after ? '第二页成员' : '第一页成员',
+                monthlyTokenLimit: null,
                 status: 'ACTIVE',
                 createdAt: stamp,
               },
@@ -941,6 +943,7 @@ test.describe('用户与应用', () => {
       const item = {
         id: after === opaqueCursor ? '90071992547409929' : longID,
         name: after === opaqueCursor ? '跨页目标成员' : '第一页成员',
+        monthlyTokenLimit: null,
         remark: '',
         status: 'ACTIVE',
         createdAt: stamp,
@@ -990,6 +993,7 @@ test.describe('用户与应用', () => {
                 {
                   id: after ? '90071992547409929' : longID,
                   name: after ? '第二页成员' : '第一页成员',
+                  monthlyTokenLimit: null,
                   remark: '',
                   status: 'ACTIVE',
                   createdAt: stamp,

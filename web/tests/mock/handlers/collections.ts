@@ -1,6 +1,10 @@
 import { longID, stamp } from '../constants'
 import type { MockContext, MockResult } from '../context'
 
+// 后端成员与分组总会返回 monthlyTokenLimit，未设置额度时为 null；用例直接写入的数据可能缺这个字段。
+const withTokenLimit = <T extends { monthlyTokenLimit?: string | null }>(rows: T[]) =>
+  rows.map((row) => ({ ...row, monthlyTokenLimit: row.monthlyTokenLimit ?? null }))
+
 // 一级资源列表与操作日志
 export function handleCollections(ctx: MockContext): MockResult {
   const { url, path, method, segments, reply, pageReply } = ctx
@@ -23,7 +27,9 @@ export function handleCollections(ctx: MockContext): MockResult {
   if (segments.length === 1 && method === 'GET') {
     if (path === '/members') {
       memberListQueries.push(new URLSearchParams(url.searchParams))
-      return pageReply([...members].sort((a, b) => (BigInt(a.id) > BigInt(b.id) ? -1 : 1)))
+      return pageReply(
+        withTokenLimit([...members].sort((a, b) => (BigInt(a.id) > BigInt(b.id) ? -1 : 1))),
+      )
     }
     if (path === '/models') {
       modelQueries.push(new URLSearchParams(url.searchParams))
@@ -49,7 +55,9 @@ export function handleCollections(ctx: MockContext): MockResult {
       groupQueries.push(new URLSearchParams(url.searchParams))
       const status = url.searchParams.get('status')
       const filtered = status ? groups.filter((group) => group.status === status) : groups
-      return pageReply([...filtered].sort((a, b) => (BigInt(a.id) > BigInt(b.id) ? -1 : 1)))
+      return pageReply(
+        withTokenLimit([...filtered].sort((a, b) => (BigInt(a.id) > BigInt(b.id) ? -1 : 1))),
+      )
     }
     if (path === '/resources')
       return pageReply(
