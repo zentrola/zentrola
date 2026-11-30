@@ -132,26 +132,23 @@ function percent(base: KnowledgeBase) {
 </template>
 <style scoped>
 .kb-table {
-  min-width: 1260px;
+  min-width: 1100px;
   table-layout: fixed;
 }
-.kb-name-column {
-  width: 22%;
-}
 .kb-status-column {
-  width: 150px;
+  width: 100px;
 }
 .kb-model-column {
-  width: 17%;
+  width: 170px;
 }
 .kb-chunk-column {
-  width: 120px;
+  width: 110px;
 }
 .kb-content-column {
-  width: 16%;
+  width: 170px;
 }
 .kb-groups-column {
-  width: 160px;
+  width: 140px;
 }
 .kb-groups {
   display: -webkit-box;
@@ -164,7 +161,7 @@ function percent(base: KnowledgeBase) {
   width: 150px;
 }
 .kb-action-column {
-  width: 120px;
+  width: 100px;
 }
 .kb-progress {
   display: grid;
