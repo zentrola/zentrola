@@ -347,10 +347,20 @@ func (s *GatewayStore) ResolveRerankRoutes(ctx context.Context, modelID int64) (
 	return next.ResolveRerankRoutes(ctx, modelID)
 }
 
+// ResolveKnowledgeQuota 直接读取数据库：知识库检索的额度范围随分组授权变化，需要最新状态。
+func (s *GatewayStore) ResolveKnowledgeQuota(ctx context.Context, principalID, knowledgeBaseID int64) (gw.KnowledgeQuota, error) {
+	next, ok := s.next.(gw.KnowledgeQuotaStore)
+	if !ok {
+		return gw.KnowledgeQuota{}, gw.ErrUnavailable
+	}
+	return next.ResolveKnowledgeQuota(ctx, principalID, knowledgeBaseID)
+}
+
 // 网关服务按类型断言取用这些可选能力；缓存层漏实现时断言失败，功能会静默不可用，因此在编译期检查。
 var (
-	_ gw.EmbeddingStore = (*GatewayStore)(nil)
-	_ gw.RerankStore    = (*GatewayStore)(nil)
+	_ gw.EmbeddingStore      = (*GatewayStore)(nil)
+	_ gw.RerankStore         = (*GatewayStore)(nil)
+	_ gw.KnowledgeQuotaStore = (*GatewayStore)(nil)
 )
 
 func (s *GatewayStore) BlockResource(ctx context.Context, identity appsec.PrincipalIdentity, resourceID int64, block gw.ResourceBlock) error {

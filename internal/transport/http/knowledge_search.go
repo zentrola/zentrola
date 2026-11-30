@@ -52,6 +52,7 @@ func (r KnowledgeSearchRequest) input() kb.SearchInput {
 }
 
 var knowledgeSearchErrorMappings = []applicationErrorMapping{
+	{kb.ErrQuotaExceeded, http.StatusTooManyRequests, "BUDGET_EXCEEDED", "The monthly token quota has been reached. Ask an administrator to add quota or retry next month."},
 	{kb.ErrSearchUnavailable, http.StatusServiceUnavailable, "KNOWLEDGE_SEARCH_UNAVAILABLE", "The embedding model is unavailable and the query has no usable keywords. Try again later."},
 }
 

@@ -32,6 +32,14 @@ export interface KnowledgeBase {
   failedCount: number
   createdAt: string
   updatedAt: string
+  // 授权了该知识库的分组，只读展示；授权在用户分组页修改。
+  authorizedGroups: AuthorizedGroup[]
+}
+
+export interface AuthorizedGroup {
+  id: string
+  name: string
+  status: 'ACTIVE' | 'DISABLED'
 }
 
 export interface VectorConfig {

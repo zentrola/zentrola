@@ -120,6 +120,15 @@ type KnowledgeBase struct {
 	FailedCount  int64     `json:"failedCount"`
 	CreatedAt    time.Time `json:"createdAt"`
 	UpdatedAt    time.Time `json:"updatedAt"`
+	// AuthorizedGroups 是授权了该知识库的分组，只读展示；授权在用户分组上配置。没有授权时为空数组。
+	AuthorizedGroups []AuthorizedGroup `json:"authorizedGroups"`
+}
+
+// AuthorizedGroup 是授权了知识库的分组摘要；停用分组（status=DISABLED）的授权暂不生效。
+type AuthorizedGroup struct {
+	ID     int64  `json:"id,string"`
+	Name   string `json:"name"`
+	Status string `json:"status" enums:"ACTIVE,DISABLED"`
 }
 
 func (b KnowledgeBase) record() KnowledgeBaseRecord {

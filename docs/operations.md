@@ -82,6 +82,16 @@ All other `KNOWLEDGE_*` settings have defaults and can be left unset; see `.env.
 
 To roll back to an older version, restore from the pre-upgrade backup. To avoid data loss, the down migrations of these versions refuse to run once related data exists, for example embedding or rerank models, embedding or knowledge base usage records, knowledge bases, or knowledge base operation logs. The down migration of `00074` cannot restore the original embedding dimensions it lowered.
 
+### Upgrading to 1.5.0
+
+Release 1.5.0 includes database migration `00076`, which adds the group knowledge base access table `principal_group_knowledge_base_permission` and two operation log types. The migration only adds objects, leaves existing data unchanged, and runs quickly. In addition to the general steps above:
+
+1. **Replace Backend and Admin Web together.** The new Admin Web grants knowledge bases on the User groups page and shows authorized groups on the Knowledge base page through new Backend APIs. Older clients that call `PUT /api/v1/groups/{id}` without `knowledgeBaseIds` keep the existing knowledge base grants.
+2. **Grant search access after the upgrade.** Existing knowledge bases are not granted to any group, so members and applications cannot search them yet. To open access, select the knowledge bases for the relevant groups on the **User groups** page. See [Search by members and applications](knowledge-base.md#9-search-by-members-and-applications).
+3. **Watch usage and quotas.** When members and applications search, the embedding and rerank tokens are recorded under the caller, count toward the groups that grant the knowledge base, and are subject to personal and group monthly quotas. The admin **Search test** and background processing are still recorded under **System (knowledge base)**.
+
+To roll back, restore from the pre-upgrade backup. The down migration of `00076` refuses to run once group knowledge base access logs exist.
+
 ## Backup and recovery
 
 The master key is stored only in the selected common configuration. A binary deployment defaults to:

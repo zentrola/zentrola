@@ -2,7 +2,7 @@
 
 [English](knowledge-base.md) | [简体中文](knowledge-base.zh-CN.md)
 
-Administrators maintain knowledge bases in the Admin Web as "knowledge base → category → article / file". Zentrola parses, chunks, and embeds the content with an embedding model, and provides hybrid search that combines vector search with keyword search. In this version, search is available only on the **Search test** page of the Admin Web; it is not yet exposed to members, applications, or MCP tools.
+Administrators maintain knowledge bases in the Admin Web as "knowledge base → category → article / file". Zentrola parses, chunks, and embeds the content with an embedding model, and provides hybrid search that combines vector search with keyword search. Administrators can search on the **Search test** page. After a knowledge base is granted to a group, members and applications in that group can also search it through the API with their Access Key, or through the knowledge base skill of the Zentrola plugin (see section 9).
 
 Before deploying, make sure the database has the required extensions and the original-file directory is mounted correctly. See [Required PostgreSQL extensions](operations.md#required-postgresql-extensions) and [Knowledge base file storage](operations.md#knowledge-base-file-storage).
 
@@ -146,11 +146,43 @@ The search mode falls back automatically in the following cases, and the page sh
 
 When neither path is available, `KNOWLEDGE_SEARCH_UNAVAILABLE` is returned; try again later. A disabled knowledge base cannot be searched.
 
-## 9. Usage and cost
+## 9. Search by members and applications
 
-Embedding usage from background processing and search, and rerank usage from search, are recorded under the built-in system principal "知识库" (knowledge base), together with the knowledge base they belong to. They appear as **System (knowledge base)** on the **Usage analytics** and **Cost management** pages, separate from users and applications. Embedding models are billed on input tokens only: configure an input price for the model in the provider credential's model prices; the output price can be 0. Rerank cost requires a model price and token usage reported by the provider.
+### 9.1 Access
 
-## 10. Troubleshooting
+Search access is configured on **user groups**, the same way as model access: when you create or edit a group on the **User groups** page, select under **Knowledge bases** the knowledge bases its members and applications may search. Changes take effect when you save.
+
+- Access is denied by default: a knowledge base that no group grants can only be searched by administrators on the **Search test** page.
+- Members and applications get access through their groups, and access is the union of all their groups. Disabled groups grant nothing.
+- A disabled knowledge base cannot be newly granted; existing grants can be kept or revoked. Nobody can search a disabled knowledge base, and its grants apply again once it is re-enabled.
+- Deleting a group or a knowledge base deletes its grants. Grants and revocations are recorded in the operation log.
+- The **Knowledge base** page shows which groups each knowledge base is granted to, read-only, in the **Authorized groups** column and in the edit dialog; disabled groups are marked as disabled. A new knowledge base has no grants, and the page reminds you to grant it to a group after it is created.
+
+### 9.2 Search API
+
+These endpoints authenticate with a member's or application's Access Key (either `Authorization: Bearer <Key>` or `X-Api-Key`, not both) and return `{code, message, data}`:
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/v1/me/knowledge-bases` | Lists the knowledge bases the caller can search (ID, name, description, status), newest ID first, up to 500. |
+| `GET /api/v1/me/knowledge-bases/{id}/categories` | Returns a flat list of categories (ID, parent ID, depth, name); assemble the tree by `parentId`. |
+| `POST /api/v1/me/knowledge-bases/{id}/search` | Searches with the body `{"query": "question", "categoryId": "optional category ID", "topK": 5}`. |
+
+Search works the same way as the **Search test** (see section 8). Each result includes the source type and ID, title, file name, category path, heading path, page range, chunk text, and score, without debugging details such as ranks, distances, or timings. A knowledge base that the caller cannot access, does not exist, or is disabled always returns 404, so its existence is not revealed.
+
+### 9.3 Usage and quota
+
+When a member or application searches, the tokens used to embed the question and to rerank are recorded under the **caller** and count toward the monthly usage of the groups that grant the knowledge base. Before searching, Zentrola checks the caller's personal monthly quota and the monthly quotas of those groups; if any of them is used up, the request fails with 429 `BUDGET_EXCEEDED`. The caller does not need access to the embedding or rerank model.
+
+## 10. Usage and cost
+
+Embedding and rerank usage from background processing and from the administrators' **Search test** is recorded under the built-in system principal "知识库" (knowledge base), together with the knowledge base it belongs to. It appears as **System (knowledge base)** on the **Usage analytics** and **Cost management** pages, separate from users and applications. Usage from searches by members and applications is recorded under the caller (see 9.3). Embedding models are billed on input tokens only: configure an input price for the model in the provider credential's model prices; the output price can be 0. Rerank cost requires a model price and token usage reported by the provider.
+
+## 11. Troubleshooting
+
+**A member's search returns 404.** Make sure one of the enabled groups of the member (or application) grants the knowledge base, and the knowledge base is not disabled.
+
+**A member's search returns 429 `BUDGET_EXCEEDED`.** The monthly token quota of the member, or of a group that grants the knowledge base, is used up. Add quota or wait for the next calendar month.
 
 **No embedding model can be selected when creating a knowledge base.** Make sure the model type is **Embedding**, the model is enabled, and it is mapped on exactly one provider.
 

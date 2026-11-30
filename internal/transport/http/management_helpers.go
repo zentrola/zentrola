@@ -26,6 +26,14 @@ func requestIDs(values []string) ([]int64, error) {
 	return ids, nil
 }
 
+// optionalRequestIDs 与 requestIDs 相同，但保留 nil：字段未传时返回 nil，以便区分“不修改”与“清空”。
+func optionalRequestIDs(values []string) ([]int64, error) {
+	if values == nil {
+		return nil, nil
+	}
+	return requestIDs(values)
+}
+
 func optionalQueryValue(r *http.Request, name string) (string, error) {
 	values, exists := r.URL.Query()[name]
 	if !exists {

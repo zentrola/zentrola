@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"time"
 
-	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/catalog"
 	"github.com/zentrola/zentrola/internal/domain/usage"
 )
@@ -31,13 +30,14 @@ var (
 	ErrEmbedInvalidResponse = &Failure{"UPSTREAM_INVALID_RESPONSE", "api_error", "The embedding provider returned an invalid response.", 502}
 )
 
-// EmbedRequest 是知识库等后台功能的内部向量化请求，不经过 Access Key 与分组授权，
-// 用量记在内置 SYSTEM 主体名下并带上知识库 ID。
+// EmbedRequest 是知识库等后台功能的内部向量化请求，不经过 Access Key 与分组模型授权，用量带上知识库 ID。
+// CallerPrincipalID 为 0 时记在内置 SYSTEM 主体名下；成员或应用检索知识库时传调用方，用量记在其名下并做额度准入。
 type EmbedRequest struct {
-	ModelID         int64
-	Inputs          []string
-	Dimensions      int
-	KnowledgeBaseID int64
+	ModelID           int64
+	Inputs            []string
+	Dimensions        int
+	KnowledgeBaseID   int64
+	CallerPrincipalID int64
 	// RequestID 为空时自动生成，用于关联用量记录与日志。
 	RequestID string
 }
@@ -75,7 +75,8 @@ func WithUsageSubmitter(submitter UsageSubmitter) Option {
 func validEmbedRequest(request EmbedRequest) bool {
 	if request.ModelID <= 0 || request.KnowledgeBaseID <= 0 ||
 		request.Dimensions < 1 || request.Dimensions > catalog.MaxEmbeddingDimensions ||
-		len(request.Inputs) == 0 || len(request.Inputs) > MaxEmbedInputs || len(request.RequestID) > 64 {
+		len(request.Inputs) == 0 || len(request.Inputs) > MaxEmbedInputs || len(request.RequestID) > 64 ||
+		request.CallerPrincipalID < 0 {
 		return false
 	}
 	for _, input := range request.Inputs {
@@ -120,13 +121,17 @@ func (s *Service) Embed(ctx context.Context, request EmbedRequest) (EmbedResult,
 	if err != nil {
 		return EmbedResult{}, err
 	}
+	identity, quotaGroupIDs, err := s.knowledgeCaller(ctx, request.CallerPrincipalID, request.KnowledgeBaseID, target.SystemPrincipalID)
+	if err != nil {
+		return EmbedResult{}, err
+	}
 	if request.RequestID == "" {
 		request.RequestID = newInternalRequestID()
 	}
 	event := &usage.Event{
 		RequestID: request.RequestID, ClientProtocol: OpenAIEmbeddingsProtocol,
 		Scene: usage.SceneKnowledgeBase, KnowledgeBaseID: request.KnowledgeBaseID,
-		PrincipalID: target.SystemPrincipalID, ModelID: request.ModelID,
+		PrincipalID: identity.ID, ModelID: request.ModelID, QuotaGroupIDs: quotaGroupIDs,
 		RequestAt: time.Now().UTC(), Status: usage.Failed, ErrorType: "INVALID_REQUEST",
 	}
 	defer s.submitInternalUsage(event)
@@ -135,7 +140,6 @@ func (s *Service) Embed(ctx context.Context, request EmbedRequest) (EmbedResult,
 		Protocol: OpenAIEmbeddingsProtocol, Path: "/v1/embeddings", Body: body,
 		RequestID: request.RequestID, Trace: event,
 	}
-	identity := appsec.PrincipalIdentity{ID: target.SystemPrincipalID}
 	response, err := s.forwardCandidates(ctx, identity, upstreamRequest, parsed, target.Routes)
 	if err != nil {
 		event.ErrorType = failureCode(err)

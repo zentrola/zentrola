@@ -18,14 +18,16 @@ var _ [gateway.MaxEmbedInputs - knowledgeapp.MaxEmbedBatch]struct{}
 // 知识库送去重排的候选数不能超过网关内部重排序的上限。
 var _ [gateway.MaxRerankDocuments - knowledgeapp.MaxRerankCandidates]struct{}
 
-// knowledgeEmbedder 把知识库的向量化请求转交网关内部接口：沿用凭证、代理与熔断，用量记在知识库名下。
+// knowledgeEmbedder 把知识库的向量化请求转交网关内部接口：沿用凭证、代理与熔断；
+// 后台处理与检索测试的用量记在 SYSTEM 主体名下，成员或应用检索时记在调用方名下。
 type knowledgeEmbedder struct{ gateway *gateway.Service }
 
 type knowledgeReranker struct{ gateway *gateway.Service }
 
-func (r knowledgeReranker) Rerank(ctx context.Context, modelID, knowledgeBaseID int64, query string, documents []string) ([]knowledgeapp.RerankResult, error) {
+func (r knowledgeReranker) Rerank(ctx context.Context, input knowledgeapp.RerankInput) ([]knowledgeapp.RerankResult, error) {
 	items, err := r.gateway.Rerank(ctx, gateway.RerankRequest{
-		ModelID: modelID, KnowledgeBaseID: knowledgeBaseID, Query: query, Documents: documents,
+		ModelID: input.ModelID, KnowledgeBaseID: input.KnowledgeBaseID, CallerPrincipalID: input.CallerPrincipalID,
+		Query: input.Query, Documents: input.Documents,
 	})
 	if err != nil {
 		return nil, err
@@ -40,8 +42,12 @@ func (r knowledgeReranker) Rerank(ctx context.Context, modelID, knowledgeBaseID 
 func (e knowledgeEmbedder) Embed(ctx context.Context, input knowledgeapp.EmbedInput) ([][]float32, error) {
 	result, err := e.gateway.Embed(ctx, gateway.EmbedRequest{
 		ModelID: input.ModelID, Inputs: input.Inputs, Dimensions: input.Dimensions, KnowledgeBaseID: input.KnowledgeBaseID,
+		CallerPrincipalID: input.CallerPrincipalID,
 	})
 	if err != nil {
+		if errors.Is(err, gateway.ErrBudgetExceeded) {
+			return nil, &knowledgeapp.EmbedError{Message: "向量化失败：" + gateway.ErrBudgetExceeded.Code, Err: knowledgeapp.ErrQuotaExceeded}
+		}
 		if errors.Is(err, gateway.ErrEmbedRejected) {
 			return nil, &knowledgeapp.EmbedError{Message: "向量化失败：" + gateway.ErrEmbedRejected.Code, Err: knowledgeapp.ErrEmbedInputRejected}
 		}

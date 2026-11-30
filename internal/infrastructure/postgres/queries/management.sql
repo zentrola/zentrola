@@ -505,3 +505,28 @@ FROM model m
 JOIN principal_group_model_permission g ON g.model_id=m.id
 WHERE g.group_id=$1
   AND g.is_deleted=false AND m.is_deleted=false;
+
+-- name: ManageGroupKnowledgeBases :many
+SELECT kb.id,kb.name,kb.description,kb.status
+FROM knowledge_base kb
+JOIN principal_group_knowledge_base_permission g ON g.knowledge_base_id=kb.id
+WHERE g.group_id=$1 AND NOT g.is_deleted AND NOT kb.is_deleted AND (kb.id<$2 OR $2=0)
+ORDER BY kb.id DESC LIMIT $3;
+-- name: CountManageGroupKnowledgeBases :one
+SELECT COUNT(*)::bigint
+FROM knowledge_base kb
+JOIN principal_group_knowledge_base_permission g ON g.knowledge_base_id=kb.id
+WHERE g.group_id=$1 AND NOT g.is_deleted AND NOT kb.is_deleted;
+-- name: ManageKnowledgeBaseSummary :one
+SELECT id,name,description,status FROM knowledge_base WHERE id=$1 AND NOT is_deleted;
+-- name: ManageKnowledgeBasePermissionExists :one
+SELECT EXISTS(SELECT 1 FROM principal_group_knowledge_base_permission WHERE group_id=$1 AND knowledge_base_id=$2 AND NOT is_deleted);
+-- name: ManageGrantKnowledgeBase :exec
+INSERT INTO principal_group_knowledge_base_permission(id,group_id,knowledge_base_id,created_by,updated_by,created_at,updated_at)
+VALUES($1,$2,$3,$4,$4,$5,$5);
+-- name: ManageRevokeKnowledgeBase :exec
+UPDATE principal_group_knowledge_base_permission SET is_deleted=true,updated_by=$3,updated_at=$4
+WHERE group_id=$1 AND knowledge_base_id=$2 AND NOT is_deleted;
+-- name: ManageDeleteGroupKnowledgeBases :exec
+UPDATE principal_group_knowledge_base_permission SET is_deleted=true,updated_by=$2,updated_at=$3
+WHERE group_id=$1 AND NOT is_deleted;

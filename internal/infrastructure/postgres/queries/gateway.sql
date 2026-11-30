@@ -172,3 +172,21 @@ FROM model WHERE id=$1 AND NOT is_deleted;
 
 -- name: GatewaySystemPrincipal :one
 SELECT id FROM principal WHERE principal_type='SYSTEM' AND NOT is_deleted;
+
+-- name: GatewayKnowledgeQuotaConfiguration :one
+-- 成员或应用检索知识库时的额度：个人月额度与授权了该知识库的启用分组；不要求调用方对向量模型有授权。
+SELECT p.monthly_token_limit,
+       COALESCE(
+           jsonb_agg(DISTINCT jsonb_build_object('id', g.id, 'limit', g.monthly_token_limit))
+               FILTER (WHERE permission.group_id IS NOT NULL),
+           '[]'::jsonb
+       )::text AS group_quotas
+FROM principal p
+LEFT JOIN principal_group_membership membership
+    ON membership.principal_id=p.id AND NOT membership.is_deleted
+LEFT JOIN principal_group g
+    ON g.id=membership.group_id AND NOT g.is_deleted AND g.status='ACTIVE'
+LEFT JOIN principal_group_knowledge_base_permission permission
+    ON permission.group_id=g.id AND permission.knowledge_base_id=sqlc.arg(knowledge_base_id) AND NOT permission.is_deleted
+WHERE p.id=sqlc.arg(principal_id) AND NOT p.is_deleted
+GROUP BY p.id, p.monthly_token_limit;

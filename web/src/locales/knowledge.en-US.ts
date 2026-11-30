@@ -64,6 +64,12 @@ export default {
     deleteAction: 'Delete',
     delete: 'Delete knowledge base',
     deleted: 'Knowledge base deleted',
+    authorizedGroups: 'Authorized groups',
+    authorizedGroupsHint:
+      'Members and applications in these groups can search this knowledge base with their Access Key. Change access on the User groups page; grants of disabled groups do not apply.',
+    groupDisabled: 'disabled',
+    createdGrantHint:
+      'Knowledge base created. Grant it to a user group so members and applications can search it.',
     empty: 'No knowledge bases yet',
     disableQuestion: 'Disable knowledge base “{name}”?',
     disableConsequence:

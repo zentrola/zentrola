@@ -152,7 +152,8 @@ function save() {
       await knowledgeApi.updateBase(target.id, { name, description, retrieval: changedRetrieval })
     else await knowledgeApi.createBase({ name, description, ...nextRetrieval, ...nextConfig })
     editing.value = false
-    showSuccessToast(t('common.saved'))
+    // 新建的知识库默认没有任何分组授权，提醒管理员去分组页授权。
+    showSuccessToast(t(target ? 'common.saved' : 'knowledge.base.createdGrantHint'))
     await (target ? refresh() : load())
   })
 }
