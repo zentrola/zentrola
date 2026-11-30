@@ -19,10 +19,18 @@ export function createMockState() {
   let nextID = 100n
   const next = () => (90071992547409900n + nextID++).toString()
   const members: any[] = [
-    { id: longID, name: '林知远', remark: '平台研发组', status: 'ACTIVE', createdAt: stamp },
+    {
+      id: longID,
+      name: '林知远',
+      monthlyTokenLimit: null,
+      remark: '平台研发组',
+      status: 'ACTIVE',
+      createdAt: stamp,
+    },
     {
       id: '90071992547409932',
       name: '陈清和',
+      monthlyTokenLimit: null,
       remark: '基础架构',
       status: 'ACTIVE',
       createdAt: stamp,
@@ -30,11 +38,12 @@ export function createMockState() {
     {
       id: '90071992547409933',
       name: '周予安',
+      monthlyTokenLimit: null,
       remark: '前端研发',
       status: 'DISABLED',
       createdAt: stamp,
     },
-  ] satisfies Array<Omit<Member, 'monthlyTokenLimit'>>
+  ] satisfies Member[]
   const models: any[] = [
     {
       id: '71',
