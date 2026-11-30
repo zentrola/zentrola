@@ -768,4 +768,54 @@ test.describe('布局与综合流程', () => {
       .toBe(240)
     await expect(modelLabel).toBeVisible()
   })
+
+  test('列表表格在 1440 宽窗口下不横向滚动', async ({ page }) => {
+    // 各表的列宽之和不能超过 1440 宽窗口下内容区的可用宽度，加列或调列宽超出时这里会失败。
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await fixture(page)
+    await signIn(page, 'home')
+    const listPages = [
+      '用户管理',
+      '应用管理',
+      '用户分组',
+      '模型管理',
+      '服务商',
+      '知识库',
+      '文章管理',
+      '文件管理',
+      '用量分析',
+      '成本管理',
+      '操作日志',
+    ] as const
+    const overflowing: string[] = []
+    for (const name of listPages) {
+      await navigateTo(page, name)
+      await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+      const tabs = page.locator('.view-tabs [role="tab"]')
+      const tabCount = await tabs.count()
+      for (let index = 0; index < Math.max(tabCount, 1); index++) {
+        let label: string = name
+        if (tabCount) {
+          const tab = tabs.nth(index)
+          await tab.click()
+          await expect(tab).toHaveAttribute('aria-selected', 'true')
+          label = `${name} / ${(await tab.textContent())?.trim()}`
+        }
+        const scrolls = page.locator('.table-scroll:visible')
+        await expect(scrolls.first(), `${label} 没有可见的表格`).toBeVisible()
+        const widths = await scrolls.evaluateAll((elements) =>
+          elements.map((element) => ({
+            table: element.querySelector('table')?.className ?? '',
+            scrollWidth: element.scrollWidth,
+            clientWidth: element.clientWidth,
+          })),
+        )
+        for (const { table, scrollWidth, clientWidth } of widths) {
+          if (scrollWidth > clientWidth + 1)
+            overflowing.push(`${label} .${table}: ${scrollWidth} > ${clientWidth}`)
+        }
+      }
+    }
+    expect(overflowing).toEqual([])
+  })
 })
