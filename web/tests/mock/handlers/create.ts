@@ -33,6 +33,9 @@ export function handleCreate(ctx: MockContext): MockResult {
         ? `${fields.name} · ${subscriptionAccountRef.slice(-6)}`
         : fields.name,
       ...(path === '/groups' ? { code: body.code || `group-${id}` } : {}),
+      ...(path === '/members' || path === '/groups'
+        ? { monthlyTokenLimit: fields.monthlyTokenLimit ?? null }
+        : {}),
       status:
         path === '/members' || path === '/models' || path === '/providers' ? 'DISABLED' : 'ACTIVE',
       createdAt: stamp,

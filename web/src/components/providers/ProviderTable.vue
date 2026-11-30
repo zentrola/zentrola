@@ -267,7 +267,7 @@ function openRuntime(provider: Provider) {
 
 <style scoped>
 .providers-table {
-  min-width: 1184px;
+  min-width: 1120px;
   table-layout: fixed;
 }
 .providers-table th,
@@ -281,7 +281,7 @@ function openRuntime(provider: Provider) {
   padding-bottom: 7px;
 }
 .provider-name-column {
-  width: 300px;
+  width: 280px;
 }
 .provider-enable-column {
   width: 88px;

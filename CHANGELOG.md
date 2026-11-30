@@ -4,6 +4,25 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [1.5.1] - 2026-11-30
+
+### Fixed / 修复
+
+- The Knowledge base list no longer scrolls horizontally on common desktop widths, and the **Updated** column header is no longer covered by the pinned **Actions** column. The name column now takes the remaining width and the table needs at least 1100 pixels instead of about 1556.
+- “知识库”列表在常见桌面宽度下不再出现横向滚动条，“更新时间”表头也不再被固定的“操作”列遮挡：名称列改为占用剩余宽度，表格最小宽度由约 1556 像素降到 1100 像素。
+- The Models and Providers lists no longer scroll horizontally at a 1440-pixel window width; their minimum table width is reduced to 1120 pixels.
+- “模型管理”和“服务商”列表在 1440 像素宽的窗口下不再横向滚动，表格最小宽度降到 1120 像素。
+
+### Release / 发布
+
+- The release workflow now builds and pushes the multi-architecture (`linux/amd64`, `linux/arm64`) image `longjianghu/zentrola:<version>` to Docker Hub, plus `latest` for non-prerelease versions, and appends the image digest to the release notes. The GitHub Release title is the version number only.
+- 发布工作流自动构建并推送多架构（`linux/amd64`、`linux/arm64`）镜像 `longjianghu/zentrola:<版本号>` 到 Docker Hub，非预发布版本同时更新 `latest`，并在发布说明中追加镜像 digest；GitHub Release 标题只使用版本号。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. There are no database migrations, API changes, or configuration changes.
+- 同时替换 Backend 与 Admin Web 即可，没有数据库迁移、接口变化或配置变化。
+
 ## [1.5.0] - 2026-11-30
 
 ### Added / 新增
