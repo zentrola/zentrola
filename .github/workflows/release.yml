@@ -211,7 +211,7 @@ jobs:
           artifacts/*
           --verify-tag
           --generate-notes
-          --title "Zentrola ${{ needs.version.outputs.value }}"
+          --title "${{ needs.version.outputs.value }}"
       # 在自动生成的说明末尾追加镜像 tag 与不可变 digest。
       - name: Append image digest to release notes
         shell: bash
