@@ -612,7 +612,7 @@ test.describe('布局与综合流程', () => {
       const scroll = page.locator('.providers-table').locator('..')
       expect(
         await scroll.evaluate((element) => element.scrollWidth > element.clientWidth + 1),
-      ).toBe(width < 1920)
+      ).toBe(width < 1440)
       const headers = page.locator('.providers-table th')
       expect((await headers.nth(3).boundingBox())!.width).toBeGreaterThanOrEqual(120)
       expect((await headers.nth(6).boundingBox())!.width).toBeGreaterThanOrEqual(170)
