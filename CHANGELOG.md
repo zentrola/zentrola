@@ -4,22 +4,31 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
-## [Unreleased]
+## [1.5.0] - 2026-11-30
 
 ### Added / 新增
 
 - Knowledge bases can be granted to user groups. Members and applications in an enabled group can list the granted knowledge bases, read their categories, and search them with their Access Key through `GET /api/v1/me/knowledge-bases`, `GET /api/v1/me/knowledge-bases/{id}/categories`, and `POST /api/v1/me/knowledge-bases/{id}/search`. Access is denied by default and is the union of all groups. Administrators select the knowledge bases when creating or editing a group, or through `GET/PUT/DELETE /api/v1/groups/{id}/knowledge-bases[/{knowledgeBaseId}]`; `PUT /api/v1/groups/{id}` keeps the existing grants when `knowledgeBaseIds` is omitted. See [Knowledge base](docs/knowledge-base.md#9-search-by-members-and-applications).
 - 知识库可以授权给用户分组。启用分组内的成员和应用可用 Access Key 通过 `GET /api/v1/me/knowledge-bases`、`GET /api/v1/me/knowledge-bases/{id}/categories`、`POST /api/v1/me/knowledge-bases/{id}/search` 列出已授权的知识库、读取分类并检索。默认拒绝，多个分组取并集。管理员在新建或编辑分组时勾选知识库，也可调用 `GET/PUT/DELETE /api/v1/groups/{id}/knowledge-bases[/{knowledgeBaseId}]`；`PUT /api/v1/groups/{id}` 不传 `knowledgeBaseIds` 时保留现有授权。见[知识库](docs/knowledge-base.zh-CN.md#9-成员与应用检索)。
+- The knowledge base list and detail APIs return a read-only `authorizedGroups` field with the groups that grant each knowledge base. The Knowledge base page shows them in an **Authorized groups** column and in the edit dialog; access is still changed on the User groups page. After a knowledge base is created, the Admin Web reminds the administrator to grant it to a group.
+- 知识库列表与详情接口返回只读的 `authorizedGroups`，列出授权了该知识库的分组；“知识库”页在“授权分组”列和编辑弹窗中展示，授权仍在“用户分组”页修改。新建知识库后，管理后台提示需要在分组中授权。
 
 ### Changed / 变更
 
 - Embedding and rerank tokens of searches by members and applications are recorded under the caller and the groups that grant the knowledge base, and are subject to their monthly quotas (429 `BUDGET_EXCEEDED`). Background processing and the admin Search test are still recorded under the built-in system principal.
 - 成员和应用检索时的向量化与重排序 Token 记在调用方及授权该知识库的分组名下，并受其月度额度限制（429 `BUDGET_EXCEEDED`）；后台处理与管理员“检索测试”仍记在内置系统主体名下。
+- On the User groups page, the knowledge base explanation moves into a help icon next to the field label, and the delete confirmation states that knowledge base grants are removed as well.
+- “用户分组”页的知识库说明改为字段标签旁的提示图标；删除分组的确认文案注明知识库授权也会失效。
 
 ### Database / 数据库
 
 - Migration `00076` adds the table `principal_group_knowledge_base_permission` and the operation types `GROUP_KNOWLEDGE_BASE_GRANT` and `GROUP_KNOWLEDGE_BASE_REVOKE`. It only adds objects and is backward compatible.
 - 迁移 `00076` 新增表 `principal_group_knowledge_base_permission` 与操作类型 `GROUP_KNOWLEDGE_BASE_GRANT`、`GROUP_KNOWLEDGE_BASE_REVOKE`，只新增对象，向后兼容。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together; the Backend applies migration `00076` on startup. No configuration changes are required. Existing knowledge bases are not granted to any group after the upgrade, so members and applications cannot search them until an administrator grants them. See [Upgrade](docs/operations.md#upgrading-to-150).
+- 同时替换 Backend 与 Admin Web，Backend 启动时自动执行迁移 `00076`，无需修改配置。升级后已有知识库默认没有授权给任何分组，管理员在分组中授权后，成员和应用才能检索。见[升级说明](docs/operations.zh-CN.md#升级到-150)。
 
 ## [1.4.1] - 2026-11-29
 
@@ -441,6 +450,7 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - 支持协议转换、流式响应、工具调用和服务商故障切换的 OpenAI/Anthropic 兼容网关。
 - 中英文管理界面、独立发布包和 Docker Compose 部署方式。
 
+[1.5.0]: https://github.com/zentrola/zentrola/releases/tag/v1.5.0
 [1.4.1]: https://github.com/zentrola/zentrola/releases/tag/v1.4.1
 [1.4.0]: https://github.com/zentrola/zentrola/releases/tag/v1.4.0
 [1.3.4]: https://github.com/zentrola/zentrola/releases/tag/v1.3.4

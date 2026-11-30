@@ -12,7 +12,7 @@ Zentrola 是面向研发团队的企业 AI Coding 能力治理平台（AI Coding
 
 它位于 Codex、Claude Code 等 AI Coding Client 与企业模型订阅之间。研发人员继续使用熟悉的客户端，管理员则统一管理服务商、凭据、逻辑模型、访问权限、用户与应用密钥、Token 配额、用量成本和操作记录。
 
-> Zentrola 正在持续开发。`1.4.0` 新增内置知识库，支持混合检索与可选的重排序，并支持 WorkBuddy 和 DeepSeek Harness 通过 Chat Completions 转换使用 Codex 订阅。内建的 Tool、Skill 治理、SSO 和完整高可用方案仍属于后续工作。
+> Zentrola 正在持续开发。`1.4.0` 新增内置知识库，支持混合检索与可选的重排序；`1.5.0` 支持按分组授权知识库，成员和应用可用 Access Key 检索，也可通过 Claude Code 与 Codex 的 Zentrola 插件使用。WorkBuddy 和 DeepSeek Harness 可通过 Chat Completions 转换使用 Codex 订阅。内建的 Tool、Skill 治理、SSO 和完整高可用方案仍属于后续工作。
 
 ![Zentrola 管理控制台](docs/assets/admin-console.png)
 
