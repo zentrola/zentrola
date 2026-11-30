@@ -115,14 +115,14 @@ const emit = defineEmits<{
 
 <style scoped>
 .models-table {
-  min-width: 1180px;
+  min-width: 1120px;
   table-layout: fixed;
 }
 .model-name-column {
-  width: 26%;
+  width: 24%;
 }
 .model-publisher-column {
-  width: 160px;
+  width: 140px;
 }
 .model-status-column {
   width: 100px;
@@ -133,11 +133,8 @@ const emit = defineEmits<{
 .model-spec-column {
   width: 140px;
 }
-.model-remark-column {
-  width: calc(74% - 730px);
-}
 .model-action-column {
-  width: 170px;
+  width: 140px;
 }
 .model-code-line {
   display: flex;
