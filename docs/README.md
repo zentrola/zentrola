@@ -22,6 +22,6 @@ This directory contains user-facing documentation for installing, configuring, a
 - [Release process](../RELEASING.md)
 - [Apache License 2.0](../LICENSE)
 - [Third-party notices](../THIRD_PARTY_NOTICES.md)
-- [Project overview](../README.md)
+- [Project overview](../README.en.md)
 
 Documentation should describe released behavior. Design proposals, phase reports, real-credential test notes, and implementation checklists must stay outside this directory.

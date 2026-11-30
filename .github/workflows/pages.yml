@@ -7,6 +7,7 @@ on:
       - .github/workflows/pages.yml
       - site/**
       - docs/assets/admin-console.png
+      - docs/assets/admin-console.en.png
       - web/public/favicon.svg
   workflow_dispatch:
 
@@ -33,6 +34,7 @@ jobs:
           mkdir -p _site/assets
           cp -R site/. _site/
           cp docs/assets/admin-console.png _site/assets/admin-console.png
+          cp docs/assets/admin-console.en.png _site/assets/admin-console.en.png
           cp web/public/favicon.svg _site/assets/favicon.svg
           test -f _site/index.html
           test -f _site/en/index.html
