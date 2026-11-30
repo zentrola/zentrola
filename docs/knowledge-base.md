@@ -156,6 +156,7 @@ Search access is configured on **user groups**, the same way as model access: wh
 - Members and applications get access through their groups, and access is the union of all their groups. Disabled groups grant nothing.
 - A disabled knowledge base cannot be newly granted; existing grants can be kept or revoked. Nobody can search a disabled knowledge base, and its grants apply again once it is re-enabled.
 - Deleting a group or a knowledge base deletes its grants. Grants and revocations are recorded in the operation log.
+- The **Knowledge base** page shows which groups each knowledge base is granted to, read-only, in the **Authorized groups** column and in the edit dialog; disabled groups are marked as disabled. A new knowledge base has no grants, and the page reminds you to grant it to a group after it is created.
 
 ### 9.2 Search API
 
