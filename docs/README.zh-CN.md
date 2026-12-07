@@ -22,6 +22,6 @@
 - [发布流程](../RELEASING.md)
 - [Apache License 2.0](../LICENSE)
 - [第三方软件声明](../THIRD_PARTY_NOTICES.md)
-- [项目介绍](../README.zh-CN.md)
+- [项目介绍](../README.md)
 
 公开文档只描述已经发布的行为。设计草案、阶段报告、真实凭据测试记录和实现清单必须保留在 `../dev-docs` 中。

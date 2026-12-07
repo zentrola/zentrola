@@ -117,10 +117,22 @@ jobs:
         run: |
           version="${{ needs.version.outputs.value }}"
           tags="$IMAGE:$version"
-          # 预发布版本（如 1.6.0-rc.1）不更新 latest。
+          # 只有当前版本是全部正式版 tag 中最高的才更新 latest：
+          # 预发布版本（如 1.6.0-rc.1）和旧版本线的补丁（如 1.5.x 之后发布的 1.4.2）都不更新。
+          # 当前 tag 已推送到远程，正式版时列表至少包含它自己；查询失败则任务失败，不会误更新 latest。
           case "$version" in
             *-*) ;;
-            *) tags="$tags,$IMAGE:latest" ;;
+            *)
+              highest="$(git ls-remote --tags --refs origin 'v*' \
+                | sed 's#.*refs/tags/v##' \
+                | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
+                | sort -V | tail -n 1)"
+              if [ "$highest" = "$version" ]; then
+                tags="$tags,$IMAGE:latest"
+              else
+                echo "::notice::$version is not the highest release ($highest); latest is left unchanged."
+              fi
+              ;;
           esac
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
           echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
