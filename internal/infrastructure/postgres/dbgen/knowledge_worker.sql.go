@@ -366,7 +366,7 @@ func (q *Queries) KnowledgeCategorySubtreeIDs(ctx context.Context, arg Knowledge
 
 const knowledgeProcessingConfig = `-- name: KnowledgeProcessingConfig :one
 SELECT id,status,embedding_model_id,embedding_dimensions,embedding_version,
-       chunk_target_tokens,chunk_max_tokens,chunk_overlap_tokens,chunk_config_version
+       chunk_target_tokens,chunk_max_tokens,chunk_overlap_tokens,chunk_config_version,vision_model_id
 FROM knowledge_base WHERE id=$1 AND NOT is_deleted
 `
 
@@ -380,6 +380,7 @@ type KnowledgeProcessingConfigRow struct {
 	ChunkMaxTokens      int32
 	ChunkOverlapTokens  int32
 	ChunkConfigVersion  int32
+	VisionModelID       *int64
 }
 
 func (q *Queries) KnowledgeProcessingConfig(ctx context.Context, id int64) (KnowledgeProcessingConfigRow, error) {
@@ -395,6 +396,7 @@ func (q *Queries) KnowledgeProcessingConfig(ctx context.Context, id int64) (Know
 		&i.ChunkMaxTokens,
 		&i.ChunkOverlapTokens,
 		&i.ChunkConfigVersion,
+		&i.VisionModelID,
 	)
 	return i, err
 }
@@ -485,6 +487,53 @@ func (q *Queries) KnowledgeSearchChunks(ctx context.Context, ids []int64) ([]Kno
 			&i.Content,
 			&i.Title,
 			&i.FileName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const knowledgeTranscribedPages = `-- name: KnowledgeTranscribedPages :many
+SELECT page_no,content,model_id,input_tokens,output_tokens
+FROM knowledge_file_page
+WHERE knowledge_file_id=$1 AND parser_version=$2
+  AND source='VISION' AND status='DONE' AND model_id IS NOT NULL
+`
+
+type KnowledgeTranscribedPagesParams struct {
+	KnowledgeFileID int64
+	ParserVersion   int32
+}
+
+type KnowledgeTranscribedPagesRow struct {
+	PageNo       int32
+	Content      string
+	ModelID      *int64
+	InputTokens  *int32
+	OutputTokens *int32
+}
+
+// 同一解析版本下已由视觉模型转写成功的页面，重新解析时直接复用（断点续做、只重做失败的页面）。
+func (q *Queries) KnowledgeTranscribedPages(ctx context.Context, arg KnowledgeTranscribedPagesParams) ([]KnowledgeTranscribedPagesRow, error) {
+	rows, err := q.db.Query(ctx, knowledgeTranscribedPages, arg.KnowledgeFileID, arg.ParserVersion)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KnowledgeTranscribedPagesRow{}
+	for rows.Next() {
+		var i KnowledgeTranscribedPagesRow
+		if err := rows.Scan(
+			&i.PageNo,
+			&i.Content,
+			&i.ModelID,
+			&i.InputTokens,
+			&i.OutputTokens,
 		); err != nil {
 			return nil, err
 		}
@@ -716,4 +765,58 @@ func (q *Queries) ShareLockKnowledgeBaseVersion(ctx context.Context, id int64) (
 	var i ShareLockKnowledgeBaseVersionRow
 	err := row.Scan(&i.EmbeddingVersion, &i.ChunkConfigVersion, &i.EmbeddingModelID)
 	return i, err
+}
+
+const upsertTranscribedKnowledgeFilePage = `-- name: UpsertTranscribedKnowledgeFilePage :execrows
+INSERT INTO knowledge_file_page (status,knowledge_file_id,page_no,source,text_chars,garbled_ratio,image_coverage,invisible_text,
+    content,last_error,parser_version,model_id,input_tokens,output_tokens,created_at,updated_at)
+SELECT 'DONE',f.id,$1,'VISION',$2,$3,$4,
+    $5,$6,NULL,$7,$8,
+    $9,$10,$11,$11
+FROM (SELECT id FROM knowledge_file
+      WHERE id=$12 AND status='PROCESSING' AND locked_by=$13 AND content IS NULL
+      FOR SHARE) f
+ON CONFLICT (knowledge_file_id,page_no) DO UPDATE SET status=EXCLUDED.status,source=EXCLUDED.source,
+    text_chars=EXCLUDED.text_chars,garbled_ratio=EXCLUDED.garbled_ratio,image_coverage=EXCLUDED.image_coverage,
+    invisible_text=EXCLUDED.invisible_text,content=EXCLUDED.content,last_error=NULL,parser_version=EXCLUDED.parser_version,
+    model_id=EXCLUDED.model_id,input_tokens=EXCLUDED.input_tokens,output_tokens=EXCLUDED.output_tokens,updated_at=EXCLUDED.updated_at
+`
+
+type UpsertTranscribedKnowledgeFilePageParams struct {
+	PageNo          int32
+	TextChars       int32
+	GarbledRatio    float32
+	ImageCoverage   float32
+	InvisibleText   bool
+	Content         string
+	ParserVersion   int32
+	ModelID         *int64
+	InputTokens     *int32
+	OutputTokens    *int32
+	Now             pgtype.Timestamptz
+	KnowledgeFileID int64
+	Owner           *string
+}
+
+// 写入或覆盖一页的转写结果；只有仍由本实例持有、尚无正文的文件才写入。共享锁定文件行，与重新解析互斥。
+func (q *Queries) UpsertTranscribedKnowledgeFilePage(ctx context.Context, arg UpsertTranscribedKnowledgeFilePageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertTranscribedKnowledgeFilePage,
+		arg.PageNo,
+		arg.TextChars,
+		arg.GarbledRatio,
+		arg.ImageCoverage,
+		arg.InvisibleText,
+		arg.Content,
+		arg.ParserVersion,
+		arg.ModelID,
+		arg.InputTokens,
+		arg.OutputTokens,
+		arg.Now,
+		arg.KnowledgeFileID,
+		arg.Owner,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

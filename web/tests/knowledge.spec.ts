@@ -75,6 +75,77 @@ test.describe('知识库', () => {
     expect(saved?.rerankModelId).toBeNull()
     expect(saved?.maxVectorDistance).toBe(0.65)
   })
+  test('知识库可选绑定支持图片输入的视觉模型', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push(embeddingModel, rerankModel)
+    await signIn(page, 'home')
+    await navigateTo(page, '知识库')
+    await page.getByRole('button', { name: '新建知识库' }).click()
+    const dialog = modal(page)
+    await dialog.getByLabel('知识库名称').fill('扫描件资料库')
+    await dialog.getByLabel('向量模型', { exact: true }).selectOption('91')
+    const vision = dialog.getByLabel('视觉模型', { exact: true })
+    await expect(vision).toHaveValue('')
+    // 只列出支持图片输入的对话模型。
+    await expect(vision.locator('option')).toHaveText(['不使用', 'Claude Sonnet (claude-sonnet)'])
+    await vision.selectOption('72')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toHaveCount(0)
+    const created = state.knowledge.requests.find(
+      (request) => request.method === 'POST' && request.path === '/knowledge-bases',
+    )
+    expect(created?.body).toMatchObject({ visionModelId: '72', rerankModelId: null })
+
+    const row = page.getByRole('row').filter({ hasText: '扫描件资料库' })
+    await row.getByRole('button', { name: '编辑', exact: true }).click()
+    await expect(vision).toHaveValue('72')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toHaveCount(0)
+    // 没有修改时不提交解析设置。
+    let updates = state.knowledge.requests.filter((request) => request.method === 'PATCH')
+    expect(updates.at(-1)?.body.parsing).toBeUndefined()
+
+    await row.getByRole('button', { name: '编辑', exact: true }).click()
+    await vision.selectOption('')
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toHaveCount(0)
+    updates = state.knowledge.requests.filter((request) => request.method === 'PATCH')
+    expect(updates.at(-1)?.body).toMatchObject({ parsing: { visionModelId: null } })
+    const saved = state.knowledge.bases.find((base) => base.name === '扫描件资料库')
+    expect(saved?.visionModelId).toBeNull()
+  })
+
+  test('视觉模型已不可用时编辑弹窗保留当前值，后端拒绝时显示提示', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push(embeddingModel)
+    Object.assign(state.knowledge.bases[0], {
+      visionModelId: '71',
+      visionModelCode: 'deepseek-v4-flash',
+      visionModelName: 'DeepSeek V4 Flash',
+    })
+    await signIn(page, 'home')
+    await navigateTo(page, '知识库')
+    await page
+      .getByRole('row')
+      .filter({ hasText: '产品手册' })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const dialog = modal(page)
+    const vision = dialog.getByLabel('视觉模型', { exact: true })
+    await expect(vision).toHaveValue('71')
+    await expect(vision.locator('option:checked')).toHaveText(
+      'DeepSeek V4 Flash (deepseek-v4-flash)',
+    )
+    await vision.selectOption('72')
+    // 打开弹窗后模型被去掉了图片输入：后端拒绝，弹窗保持打开。
+    const sonnet = state.models.find((model) => model.id === '72')
+    if (sonnet) sonnet.inputModalities = ['TEXT']
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(page.locator('.toast')).toContainText('支持图片输入')
+    await expect(dialog).toBeVisible()
+    expect(state.knowledge.bases[0].visionModelId).toBe('71')
+  })
+
   test('列表与编辑弹窗只读显示授权分组，新建后提示去分组授权', async ({ page }) => {
     const state = await fixture(page)
     state.models.push(embeddingModel)
@@ -177,6 +248,7 @@ test.describe('知识库', () => {
     await expect(dialog.getByLabel('向量维度')).toHaveValue('1024')
     // 编辑时多一行只读的“授权分组”，同样带感叹号提示。
     await expect(dialog.locator('.form-label-with-help .field-help')).toHaveText([
+      '!',
       '!',
       '!',
       '!',
@@ -610,7 +682,7 @@ test.describe('知识库', () => {
           2,
           'VISION',
           'FAILED',
-          '这一页是扫描件或文字层是乱码，需要多模态模型转写，当前版本暂不支持',
+          '这一页是扫描件或文字层是乱码，需要视觉模型转写；知识库没有绑定视觉模型',
         ),
         info(3, 'SKIPPED'),
       ],
@@ -623,16 +695,87 @@ test.describe('知识库', () => {
       .getByRole('button', { name: '预览' })
       .click()
     const dialog = modal(page)
-    await expect(dialog.getByRole('status')).toContainText('有 1 页是扫描页或文字层乱码')
+    await expect(dialog.getByRole('status')).toContainText('有 1 页没能取得文字')
     const pages = dialog.locator('.kb-preview-page')
     await expect(pages).toHaveCount(3)
     await expect(pages.nth(0).locator('h3')).toHaveText(/第 1 页\s*文字层/)
-    await expect(pages.nth(1).locator('h3')).toContainText('需要模型转写')
+    await expect(pages.nth(1).locator('h3')).toContainText('模型转写')
     await expect(pages.nth(1).locator('h3')).toContainText('未转写')
-    await expect(pages.nth(1)).toContainText('需要多模态模型转写，当前版本暂不支持')
+    await expect(pages.nth(1)).toContainText('知识库没有绑定视觉模型')
     await expect(pages.nth(1).locator('pre')).toHaveText('-')
+    await expect(pages.nth(1).locator('.kb-page-model')).toHaveCount(0)
     await expect(pages.nth(2).locator('h3')).toContainText('空白页')
     await expect(pages.nth(2).locator('.kb-item-status')).toHaveCount(0)
+  })
+
+  test('PDF 预览显示模型转写的页面、所用模型与 Token', async ({ page }) => {
+    const state = await fixture(page)
+    const pdf = state.knowledge.files[0]
+    const pageBreak = String.fromCharCode(12)
+    Object.assign(pdf, {
+      content: ['第一页：Zentrola 是模型网关。', '第二页：扫描件上的文字由模型转写。'].join(
+        pageBreak,
+      ),
+      pages: [
+        pdf.pages[0],
+        {
+          ...pdf.pages[1],
+          source: 'VISION',
+          textChars: 0,
+          imageCoverage: 1,
+          modelId: '72',
+          modelCode: 'claude-sonnet',
+          modelName: 'Claude Sonnet',
+          inputTokens: 1520,
+          outputTokens: 86,
+        },
+      ],
+    })
+    await signIn(page, 'home')
+    await navigateTo(page, '文件管理')
+    await page
+      .getByRole('row')
+      .filter({ hasText: '产品介绍' })
+      .getByRole('button', { name: '预览' })
+      .click()
+    const dialog = modal(page)
+    await expect(dialog).toContainText('模型转写共 1 页，消耗输入 1,520 / 输出 86 Token。')
+    const pages = dialog.locator('.kb-preview-page')
+    await expect(pages.nth(0).locator('.kb-page-model')).toHaveCount(0)
+    await expect(pages.nth(1).locator('h3')).toContainText('模型转写')
+    await expect(pages.nth(1).locator('.kb-item-status')).toHaveCount(0)
+    await expect(pages.nth(1).locator('.kb-page-model')).toHaveText(
+      'Claude Sonnet · 输入 1,520 / 输出 86 Token',
+    )
+    await expect(pages.nth(1).locator('pre')).toHaveText('第二页：扫描件上的文字由模型转写。')
+  })
+
+  test('重新解析 PDF 可选只重做失败的页面或全部重新解析', async ({ page }) => {
+    const state = await fixture(page)
+    await signIn(page, 'home')
+    await navigateTo(page, '文件管理')
+    const row = page.getByRole('row').filter({ hasText: '产品介绍' })
+    await row.locator('summary').click()
+    await page.getByRole('button', { name: '重新解析' }).click()
+    const dialog = modal(page)
+    await expect(dialog.getByRole('radio', { name: /只重做失败的页面/ })).toBeChecked()
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(state.knowledge.requests.some((request) => request.path.endsWith('/reparse'))).toBe(
+      false,
+    )
+
+    await row.locator('summary').click()
+    await page.getByRole('button', { name: '重新解析' }).click()
+    await dialog.getByRole('radio', { name: /全部重新解析/ }).check()
+    await dialog.getByRole('button', { name: '重新解析' }).click()
+    await expect(page.locator('.toast')).toContainText('已重新排队解析')
+    await expect(row).toContainText('待处理')
+    const request = state.knowledge.requests.find((item) => item.path.endsWith('/reparse'))
+    expect(request?.body).toEqual({ onlyFailedPages: false })
+    // 待处理的文件和非 PDF 文件不提供重新解析。
+    await row.locator('summary').click()
+    await expect(page.getByRole('button', { name: '重新解析' })).toHaveCount(0)
   })
 
   test('逐页记录取不到时 PDF 预览仍展示正文', async ({ page }) => {

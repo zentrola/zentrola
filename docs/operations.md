@@ -132,10 +132,13 @@ Uploaded knowledge base PDFs are stored in a local directory, and the extracted 
 | `KNOWLEDGE_UPLOAD_READ_TIMEOUT` | `5m` | Positive duration | Time allowed to read one upload request body; replaces `HTTP_BODY_READ_TIMEOUT` for uploads. |
 | `KNOWLEDGE_WORKER_INTERVAL` | `5s` | Positive duration | Polling interval of the processing worker. |
 | `KNOWLEDGE_WORKER_BATCH` | `4` | Integer from `1` to `64` | Articles and files claimed per round, which is also the maximum concurrency per instance. |
-| `KNOWLEDGE_WORKER_LOCK_TTL` | `10m` | Greater than `KNOWLEDGE_EMBED_TIMEOUT` | Lifetime of a processing lock. It is renewed every third of its lifetime while an item is processed; items left by a stopped instance are picked up by others after it expires. |
+| `KNOWLEDGE_WORKER_LOCK_TTL` | `10m` | Greater than `KNOWLEDGE_EMBED_TIMEOUT`, `KNOWLEDGE_PDF_PARSE_TIMEOUT` and `KNOWLEDGE_PDF_VISION_PAGE_TIMEOUT` | Lifetime of a processing lock. It is renewed every third of its lifetime while an item is processed; items left by a stopped instance are picked up by others after it expires. |
 | `KNOWLEDGE_EMBED_TIMEOUT` | `60s` | Positive duration | Timeout of one embedding call. |
 | `KNOWLEDGE_PDF_MAX_PAGES` | `500` | Integer from `1` to `5000` | Maximum pages per PDF; larger files are marked failed. |
 | `KNOWLEDGE_PDF_PARSE_TIMEOUT` | `2m` | Positive duration less than `KNOWLEDGE_WORKER_LOCK_TTL` | Time allowed to parse one PDF. |
+| `KNOWLEDGE_PDF_VISION_MAX_PAGES` | `50` | Integer from `1` to `1000` | Maximum scanned or garbled pages per PDF sent to the knowledge base's vision model; larger files are marked failed. |
+| `KNOWLEDGE_PDF_VISION_PAGE_TIMEOUT` | `2m` | Positive duration less than `KNOWLEDGE_WORKER_LOCK_TTL` | Time allowed to render and transcribe one page. |
+| `KNOWLEDGE_PDF_VISION_MAX_EDGE` | `2000` | Integer from `512` to `4096` | Longest edge in pixels of a rendered page image. |
 
 - The image working directory is `/app`, so the default is `/app/data/knowledge`, which is inside the `zentrola_data` volume. Compose deployments need no extra mount.
 - At startup the Backend creates the directory and writes, reads back, and removes a probe file. If the directory is not writable, the Backend stops; check the mount and permissions. The container runs as the `zentrola` user (uid 10001), which must be able to write to a mounted host directory.

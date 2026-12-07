@@ -619,7 +619,7 @@ func (q *Queries) ManageClearPrincipalTokenQuota(ctx context.Context, arg Manage
 }
 
 const manageCountKnowledgeBasesUsingModel = `-- name: ManageCountKnowledgeBasesUsingModel :one
-SELECT count(*) FROM knowledge_base WHERE (embedding_model_id=$1 OR rerank_model_id=$1) AND NOT is_deleted
+SELECT count(*) FROM knowledge_base WHERE (embedding_model_id=$1 OR rerank_model_id=$1 OR vision_model_id=$1) AND NOT is_deleted
 `
 
 func (q *Queries) ManageCountKnowledgeBasesUsingModel(ctx context.Context, embeddingModelID int64) (int64, error) {

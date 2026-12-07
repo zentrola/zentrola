@@ -425,6 +425,34 @@ func (q *Queries) GatewayTokenQuotaConfiguration(ctx context.Context, arg Gatewa
 	return i, err
 }
 
+const gatewayVisionModel = `-- name: GatewayVisionModel :one
+SELECT id,model_code,display_name,status,model_type,(input_modalities @> '["IMAGE"]'::jsonb)::boolean AS supports_image
+FROM model WHERE id=$1 AND NOT is_deleted
+`
+
+type GatewayVisionModelRow struct {
+	ID            int64
+	ModelCode     string
+	DisplayName   string
+	Status        string
+	ModelType     string
+	SupportsImage bool
+}
+
+func (q *Queries) GatewayVisionModel(ctx context.Context, id int64) (GatewayVisionModelRow, error) {
+	row := q.db.QueryRow(ctx, gatewayVisionModel, id)
+	var i GatewayVisionModelRow
+	err := row.Scan(
+		&i.ID,
+		&i.ModelCode,
+		&i.DisplayName,
+		&i.Status,
+		&i.ModelType,
+		&i.SupportsImage,
+	)
+	return i, err
+}
+
 const listGatewaySubscriptionCredentials = `-- name: ListGatewaySubscriptionCredentials :many
 SELECT r.id AS resource_id,r.provider_id,r.auth_adapter,r.credential_refreshed_at,r.credential_expires_at,
        p.proxy_enabled,p.proxy_url_ciphertext,p.proxy_url_nonce,p.proxy_url_key_version,

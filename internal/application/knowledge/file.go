@@ -360,6 +360,13 @@ type FilePageView struct {
 	ContentChars  int     `json:"contentChars"`
 	LastError     *string `json:"lastError"`
 	ParserVersion int     `json:"parserVersion"`
+	// ModelID、ModelCode、ModelName 是转写这一页的视觉模型，没有调用模型时为空；模型已删除时只有 ID。
+	ModelID   *int64  `json:"modelId,string"`
+	ModelCode *string `json:"modelCode"`
+	ModelName *string `json:"modelName"`
+	// InputTokens、OutputTokens 是转写这一页消耗的 Token，没有调用模型或上游未返回用量时为空。
+	InputTokens  *int64 `json:"inputTokens"`
+	OutputTokens *int64 `json:"outputTokens"`
 }
 
 // FileFilter 是文件列表的筛选条件；CategoryID 非零时包含其全部子分类，Keyword 同时匹配文件名与标题。

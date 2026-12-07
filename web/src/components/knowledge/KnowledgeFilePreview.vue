@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { errorText } from '../../api'
+import { count } from '../../composables'
 import { t } from '../../i18n'
 import {
   knowledgeApi,
@@ -40,6 +41,22 @@ const pages = computed(() => {
   }))
 })
 const failedPages = computed(() => detail.value?.failedPageCount ?? 0)
+// 调用了视觉模型的页面及其 Token 合计；上游没有返回用量的页面按 0 计。
+const vision = computed(() => {
+  const used = pageInfo.value.filter((page) => page.modelId)
+  return {
+    pages: used.length,
+    input: used.reduce((sum, page) => sum + (page.inputTokens ?? 0), 0),
+    output: used.reduce((sum, page) => sum + (page.outputTokens ?? 0), 0),
+  }
+})
+function pageModel(page: KnowledgeFilePage) {
+  return t('knowledge.file.pageModel', {
+    model: page.modelName ?? page.modelCode ?? page.modelId ?? '-',
+    input: page.inputTokens === null ? '-' : count(page.inputTokens),
+    output: page.outputTokens === null ? '-' : count(page.outputTokens),
+  })
+}
 onMounted(load)
 </script>
 <template>
@@ -62,6 +79,15 @@ onMounted(load)
         <p v-if="failedPages > 0" class="alert warning" role="status">
           {{ t('knowledge.file.failedPages', { count: failedPages }) }}
         </p>
+        <p v-if="vision.pages > 0" class="kb-hint">
+          {{
+            t('knowledge.file.visionTokens', {
+              pages: vision.pages,
+              input: count(vision.input),
+              output: count(vision.output),
+            })
+          }}
+        </p>
         <section v-for="page in pages" :key="page.no" class="kb-preview-page">
           <h3>
             {{ t('knowledge.page', { page: page.no }) }}
@@ -74,6 +100,7 @@ onMounted(load)
               </span>
             </template>
           </h3>
+          <small v-if="page.info?.modelId" class="kb-page-model">{{ pageModel(page.info) }}</small>
           <small v-if="page.info?.lastError" class="kb-item-error">{{ page.info.lastError }}</small>
           <pre>{{ page.text || '-' }}</pre>
         </section>
@@ -88,3 +115,9 @@ onMounted(load)
     </template>
   </Modal>
 </template>
+<style scoped>
+.kb-page-model {
+  display: block;
+  color: var(--muted);
+}
+</style>

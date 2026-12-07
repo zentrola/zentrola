@@ -2,6 +2,7 @@
 SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code AS embedding_model_code,
        m.display_name AS embedding_model_name,kb.rerank_model_id,
        rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,kb.max_vector_distance,
+       kb.vision_model_id,vm.model_code AS vision_model_code,vm.display_name AS vision_model_name,
        kb.embedding_dimensions,kb.embedding_version,
        kb.chunk_target_tokens,kb.chunk_max_tokens,kb.chunk_overlap_tokens,kb.chunk_config_version,
        kb.reindex_started_at,kb.created_at,kb.updated_at,
@@ -20,6 +21,7 @@ SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code
 FROM knowledge_base kb
 JOIN model m ON m.id=kb.embedding_model_id
 LEFT JOIN model rm ON rm.id=kb.rerank_model_id
+LEFT JOIN model vm ON vm.id=kb.vision_model_id
 WHERE NOT kb.is_deleted
   AND (sqlc.arg(status)::text = '' OR kb.status = sqlc.arg(status)::text)
   AND (sqlc.arg(name_pattern)::text = '' OR kb.name ILIKE sqlc.arg(name_pattern)::text ESCAPE '\')
@@ -36,6 +38,7 @@ WHERE NOT is_deleted AND (sqlc.arg(status)::text = '' OR status = sqlc.arg(statu
 SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code AS embedding_model_code,
        m.display_name AS embedding_model_name,kb.rerank_model_id,
        rm.model_code AS rerank_model_code,rm.display_name AS rerank_model_name,kb.max_vector_distance,
+       kb.vision_model_id,vm.model_code AS vision_model_code,vm.display_name AS vision_model_name,
        kb.embedding_dimensions,kb.embedding_version,
        kb.chunk_target_tokens,kb.chunk_max_tokens,kb.chunk_overlap_tokens,kb.chunk_config_version,
        kb.reindex_started_at,kb.created_at,kb.updated_at,
@@ -54,6 +57,7 @@ SELECT kb.id,kb.status,kb.name,kb.description,kb.embedding_model_id,m.model_code
 FROM knowledge_base kb
 JOIN model m ON m.id=kb.embedding_model_id
 LEFT JOIN model rm ON rm.id=kb.rerank_model_id
+LEFT JOIN model vm ON vm.id=kb.vision_model_id
 WHERE kb.id=$1 AND NOT kb.is_deleted;
 
 -- name: LockKnowledgeBase :one
@@ -75,10 +79,24 @@ SELECT m.id,m.status,m.model_type,
                       AND r.is_enabled AND r.auth_type='API_KEY'))::bigint AS mapping_count
 FROM model m WHERE m.id=$1 AND NOT m.is_deleted;
 
+-- name: KnowledgeVisionModel :one
+-- 视觉模型按对话协议调用，允许 OpenAI 与 Anthropic 端点，因此只统计有这两类端点和已启用凭证的服务商映射。
+SELECT m.id,m.status,m.model_type,(m.input_modalities @> '["IMAGE"]'::jsonb)::boolean AS supports_image,
+       (SELECT count(DISTINCT pm.id) FROM provider_model pm JOIN provider p ON p.id=pm.provider_id
+        JOIN provider_endpoint pe ON pe.provider_id=p.id AND pe.protocol_type IN ('OPENAI','ANTHROPIC')
+        WHERE pm.model_id=m.id AND NOT pm.is_deleted AND NOT p.is_deleted AND p.status='ACTIVE'
+          AND EXISTS (SELECT 1 FROM provider_credential r WHERE r.provider_id=p.id AND NOT r.is_deleted
+                      AND r.is_enabled))::bigint AS mapping_count
+FROM model m WHERE m.id=$1 AND NOT m.is_deleted;
+
 -- name: CreateKnowledgeBase :exec
-INSERT INTO knowledge_base(id,status,name,description,embedding_model_id,rerank_model_id,max_vector_distance,
+INSERT INTO knowledge_base(id,status,name,description,embedding_model_id,rerank_model_id,max_vector_distance,vision_model_id,
     embedding_dimensions,chunk_target_tokens,chunk_max_tokens,chunk_overlap_tokens,created_by,updated_by,created_at,updated_at)
-VALUES($1,'READY',$2,$3,$4,sqlc.narg(rerank_model_id),sqlc.arg(max_vector_distance),$5,$6,$7,$8,$9,$9,$10,$10);
+VALUES($1,'READY',$2,$3,$4,sqlc.narg(rerank_model_id),sqlc.arg(max_vector_distance),sqlc.narg(vision_model_id),$5,$6,$7,$8,$9,$9,$10,$10);
+
+-- name: UpdateKnowledgeBaseVision :exec
+UPDATE knowledge_base SET vision_model_id=sqlc.narg(vision_model_id),updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
+WHERE id=sqlc.arg(id) AND NOT is_deleted;
 
 -- name: UpdateKnowledgeBaseRetrieval :exec
 UPDATE knowledge_base SET rerank_model_id=sqlc.narg(rerank_model_id),max_vector_distance=sqlc.arg(max_vector_distance),
@@ -150,9 +168,11 @@ FROM knowledge_file f WHERE f.id=$1;
 
 -- name: KnowledgeFilePages :many
 -- PDF 逐页解析结果，按页码排序；解析版本 3 之前的文件没有记录。
-SELECT page_no,source,status,text_chars,garbled_ratio,image_coverage,invisible_text,char_length(content)::integer AS content_chars,
-       last_error,parser_version
-FROM knowledge_file_page WHERE knowledge_file_id=$1 ORDER BY page_no;
+SELECT p.page_no,p.source,p.status,p.text_chars,p.garbled_ratio,p.image_coverage,p.invisible_text,
+       char_length(p.content)::integer AS content_chars,p.last_error,p.parser_version,
+       p.model_id,m.model_code,m.display_name AS model_name,p.input_tokens,p.output_tokens
+FROM knowledge_file_page p LEFT JOIN model m ON m.id=p.model_id
+WHERE p.knowledge_file_id=$1 ORDER BY p.page_no;
 
 -- name: KnowledgeFileSource :one
 -- 下载所需的来源：PDF 读原件，md/txt 返回入库的正文。
@@ -194,7 +214,7 @@ WHERE f.knowledge_base_id=sqlc.arg(knowledge_base_id)
 SELECT knowledge_base_id FROM knowledge_file WHERE id=$1;
 
 -- name: LockKnowledgeFile :one
-SELECT id,knowledge_base_id,category_id,status,title,file_name,sort_order
+SELECT id,knowledge_base_id,category_id,status,title,file_name,sort_order,file_type
 FROM knowledge_file WHERE id=$1 FOR UPDATE;
 
 -- name: UpdateKnowledgeFileInfo :exec
@@ -212,6 +232,13 @@ WHERE knowledge_file_id=sqlc.arg(knowledge_file_id);
 UPDATE knowledge_file SET status='PENDING',attempt_count=0,next_attempt_at=sqlc.arg(updated_at),last_error=NULL,
     updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
 WHERE id=sqlc.arg(id) AND status='FAILED';
+
+-- name: ReparseKnowledgeFile :execrows
+-- 清空 PDF 的正文与解析结果并重新排队，后台任务会重新解析；旧切块保留到新结果写回时整体替换，期间仍可检索。
+UPDATE knowledge_file SET status='PENDING',content=NULL,content_hash=NULL,content_size=NULL,parser_version=NULL,parsed_at=NULL,
+    failed_page_count=0,attempt_count=0,next_attempt_at=sqlc.arg(updated_at),last_error=NULL,locked_by=NULL,locked_until=NULL,
+    updated_by=sqlc.arg(updated_by),updated_at=sqlc.arg(updated_at)
+WHERE id=sqlc.arg(id) AND status IN ('READY','FAILED') AND file_type='PDF';
 
 -- name: DeleteKnowledgeFile :one
 -- 切块随之级联删除；返回原件路径，事务提交后在路径锁内复核引用再清理。

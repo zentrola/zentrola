@@ -3,6 +3,7 @@ package knowledge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -62,6 +63,8 @@ type ProcessingConfig struct {
 	EmbeddingVersion   int
 	Chunk              domain.ChunkConfig
 	ChunkConfigVersion int
+	// VisionModelID 是转写 PDF 扫描页和乱码页的视觉模型，为空表示不转写。
+	VisionModelID *int64
 }
 
 // ProcessedChunk 是切好并向量化的一块。
@@ -94,6 +97,10 @@ type ProcessingStore interface {
 	RetryLater(ctx context.Context, owner string, item WorkItem, status string, nextAttemptAt time.Time, message string) error
 	// SaveParsedPDF 写回 PDF 解析出的文字；文件已不由 owner 持有或已有正文时不写入并返回 false。
 	SaveParsedPDF(ctx context.Context, owner string, item WorkItem, parsed ParsedPDF, now time.Time) (bool, error)
+	// TranscribedPages 返回文件在 parserVersion 下已由视觉模型转写成功的页面，按页码索引，用于断点续做。
+	TranscribedPages(ctx context.Context, fileID int64, parserVersion int) (map[int]ParsedPage, error)
+	// SaveTranscribedPage 写入或覆盖一页的转写结果；文件已不由 owner 持有或已有正文时不写入并返回 false。
+	SaveTranscribedPage(ctx context.Context, owner string, item WorkItem, page ParsedPage, parserVersion int, now time.Time) (bool, error)
 	// ExtendLock 把仍由 owner 持有的处理中项的锁续期到 lockedUntil；返回 false 表示该项已不由 owner 持有
 	// （被编辑、重新处理、删除，或锁过期后被其他实例接手），应停止处理。
 	ExtendLock(ctx context.Context, owner string, item WorkItem, lockedUntil time.Time) (bool, error)
@@ -110,7 +117,7 @@ type ParsedPDF struct {
 	PageCount     int
 	ParserVersion int
 	Pages         []ParsedPage
-	// FailedPageCount 是没能取得文字的页数（需要多模态转写但尚未转写的页面）。
+	// FailedPageCount 是没能取得文字的页数（需要视觉模型转写但没有转写成功的页面）。
 	FailedPageCount int
 }
 
@@ -120,21 +127,18 @@ const (
 	PageStatusFailed = "FAILED"
 )
 
-// ParsedPage 是一页的来源、处理状态、判断指标和规范化后的文字。
+// ParsedPage 是一页的来源、处理状态、判断指标和规范化后的文字。调用了视觉模型的页面记录模型和 Token。
 type ParsedPage struct {
-	PageNo    int
-	Source    domain.PageSource
-	Status    string
-	Metrics   domain.PageMetrics
-	Content   string
-	LastError *string
+	PageNo       int
+	Source       domain.PageSource
+	Status       string
+	Metrics      domain.PageMetrics
+	Content      string
+	LastError    *string
+	ModelID      *int64
+	InputTokens  *int64
+	OutputTokens *int64
 }
-
-// 需要多模态转写的页面在转写功能上线前的失败说明；保留了文字层兜底文字的页面用 visionPartialMessage。
-const (
-	visionPendingMessage = "这一页是扫描件或文字层是乱码，需要多模态模型转写，当前版本暂不支持"
-	visionPartialMessage = "这一页以图片为主，需要多模态模型转写；当前只保留了文字层里的少量文字"
-)
 
 // EmbedInput 是一次内部向量化请求，用量记在知识库名下。
 type EmbedInput struct {
@@ -186,6 +190,8 @@ type Processor struct {
 
 	// pdf 为空时不处理尚未解析的 PDF（领取时跳过）。
 	pdf *pdfParsing
+	// vision 为空时不转写扫描页和乱码页，这些页面记为失败。
+	vision *pdfVision
 
 	// ensured 记录本进程已确认存在的向量索引（知识库 ID → 代次），避免每项都检查；
 	// indexMu 让并发处理的多项不会同时对同一索引执行 CREATE INDEX CONCURRENTLY。
@@ -434,13 +440,23 @@ func (p *Processor) keepLock(ctx context.Context, item WorkItem) (context.Contex
 var errUnparsedPDF = errors.New("pdf has not been parsed")
 
 func permanentFailure(err error) bool {
+	var limitErr *VisionPageLimitError
 	return errors.Is(err, domain.ErrNoTextLayer) || errors.Is(err, ErrPDFEncrypted) || errors.Is(err, ErrPDFInvalid) ||
-		errors.Is(err, ErrPDFTooManyPages) || errors.Is(err, ErrEmbedInputRejected)
+		errors.Is(err, ErrPDFTooManyPages) || errors.Is(err, ErrEmbedInputRejected) || errors.As(err, &limitErr)
 }
 
 func failureMessage(err error) string {
 	var embedErr *EmbedError
+	var limitErr *VisionPageLimitError
 	switch {
+	case errors.As(err, &limitErr):
+		return fmt.Sprintf("需要模型转写的页面有 %d 页，超过上限 %d", limitErr.Pages, limitErr.Limit)
+	case errors.Is(err, ErrVisionCallFailed):
+		return "调用视觉模型失败，稍后重试"
+	case errors.Is(err, errTranscribedEmpty):
+		return "未识别到文字"
+	case errors.Is(err, errNoTextWithoutVision):
+		return "未识别到文字；可在知识库设置里绑定视觉模型后重新解析"
 	case errors.Is(err, ErrEmbedInputRejected):
 		return rejectedInputMessage
 	case errors.As(err, &embedErr):
@@ -448,7 +464,7 @@ func failureMessage(err error) string {
 	case errors.Is(err, errUnparsedPDF):
 		return unparsedPDFMessage
 	case errors.Is(err, domain.ErrNoTextLayer):
-		return "未识别到文字，暂不支持扫描件"
+		return "未识别到文字"
 	case errors.Is(err, ErrPDFEncrypted):
 		return "PDF 已加密，暂不支持"
 	case errors.Is(err, ErrPDFTooManyPages):
@@ -654,10 +670,18 @@ func countPages(pages []domain.ParsedPDFPage, source domain.PageSource) int {
 	return count
 }
 
-// parsePDF 读取原件，逐页提取文字并判断来源，把文字层页面规范化后连同每页结果写回。返回 applied=false 表示文件已被其他实例接手或删除，本次作废。
+// errNoTextWithoutVision 表示没有可用的文字层，且知识库没有绑定视觉模型。
+var errNoTextWithoutVision = fmt.Errorf("%w: no vision model bound", domain.ErrNoTextLayer)
+
+// parsePDF 读取原件，逐页提取文字并判断来源；知识库绑定了视觉模型时逐页转写扫描页和乱码页，
+// 最后按页序合并正文，连同每页结果写回。返回 applied=false 表示文件已被其他实例接手或删除，本次作废。
 func (p *Processor) parsePDF(ctx context.Context, item WorkItem) (ParsedPDF, bool, error) {
 	if p.pdf == nil || item.FileType != FileTypePDF || item.StorageKey == nil {
 		return ParsedPDF{}, false, errUnparsedPDF
+	}
+	modelID, err := p.visionModel(ctx, item)
+	if err != nil {
+		return ParsedPDF{}, false, err
 	}
 	reader, err := p.pdf.files.Open(ctx, *item.StorageKey)
 	if err != nil {
@@ -678,24 +702,41 @@ func (p *Processor) parsePDF(ctx context.Context, item WorkItem) (ParsedPDF, boo
 		}
 		return ParsedPDF{}, false, err
 	}
-	content, pages, err := domain.ParsePDFPages(inputs, domain.DefaultRouteThresholds)
-	if err != nil {
+	_, pages, err := domain.ParsePDFPages(inputs, domain.DefaultRouteThresholds)
+	// 绑定了视觉模型时，没有文字层（扫描件）不算失败，转写后正文仍为空才失败。
+	if err != nil && !(errors.Is(err, domain.ErrNoTextLayer) && modelID != nil) {
 		if errors.Is(err, domain.ErrNoTextLayer) {
 			p.logger.InfoContext(ctx, "knowledge pdf has no usable text", "source_id", item.ID, "knowledge_base_id", item.KnowledgeBaseID,
 				"pages", len(pages), "vision_pages", countPages(pages, domain.PageVision), "skipped_pages", countPages(pages, domain.PageSkipped))
+			if p.vision != nil && countPages(pages, domain.PageVision) > 0 {
+				return ParsedPDF{}, false, errNoTextWithoutVision
+			}
 		}
 		return ParsedPDF{}, false, err
 	}
-	parsed := ParsedPDF{Content: content, ContentHash: contentHash(content), PageCount: len(pages), ParserVersion: domain.PDFParserVersion,
-		Pages: make([]ParsedPage, len(pages))}
+	parsed := ParsedPDF{PageCount: len(pages), ParserVersion: domain.PDFParserVersion, Pages: make([]ParsedPage, len(pages))}
 	for index, page := range pages {
 		parsed.Pages[index] = ParsedPage{PageNo: page.PageNo, Source: page.Source, Status: PageStatusDone, Metrics: page.Metrics, Content: page.Content}
-		if page.Source == domain.PageVision {
-			message := visionPendingMessage
-			if page.Content != "" {
-				message = visionPartialMessage
-			}
-			parsed.Pages[index].Status, parsed.Pages[index].LastError = PageStatusFailed, &message
+	}
+	if modelID == nil {
+		markUntranscribed(&parsed)
+	} else {
+		held, err := p.transcribePages(ctx, item, data, *modelID, &parsed)
+		if err != nil {
+			return ParsedPDF{}, false, err
+		}
+		if !held {
+			p.logger.InfoContext(ctx, "knowledge pdf transcription abandoned", "source_id", item.ID, "knowledge_base_id", item.KnowledgeBaseID)
+			return ParsedPDF{}, false, nil
+		}
+	}
+	content, visible := mergePages(parsed.Pages)
+	if !visible {
+		return ParsedPDF{}, false, errTranscribedEmpty
+	}
+	parsed.Content, parsed.ContentHash = content, contentHash(content)
+	for _, page := range parsed.Pages {
+		if page.Status == PageStatusFailed {
 			parsed.FailedPageCount++
 		}
 	}

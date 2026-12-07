@@ -79,6 +79,7 @@ const (
 	KnowledgeFileUpdate       Type = "KNOWLEDGE_FILE_UPDATE"
 	KnowledgeFileDelete       Type = "KNOWLEDGE_FILE_DELETE"
 	KnowledgeFileRetry        Type = "KNOWLEDGE_FILE_RETRY"
+	KnowledgeFileReparse      Type = "KNOWLEDGE_FILE_REPARSE"
 	LoginSuccess              Type = "LOGIN_SUCCESS"
 	LoginFailed               Type = "LOGIN_FAILED"
 	LoginLocked               Type = "LOGIN_LOCKED"

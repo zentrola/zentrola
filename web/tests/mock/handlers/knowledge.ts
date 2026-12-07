@@ -17,6 +17,9 @@ export function createKnowledgeState() {
       rerankModelId: null,
       rerankModelCode: null,
       rerankModelName: null,
+      visionModelId: null,
+      visionModelCode: null,
+      visionModelName: null,
       maxVectorDistance: 0.5,
       embeddingDimensions: 1024,
       embeddingVersion: 1,
@@ -93,6 +96,11 @@ export function createKnowledgeState() {
         contentChars: 16,
         lastError: null,
         parserVersion: 3,
+        modelId: null,
+        modelCode: null,
+        modelName: null,
+        inputTokens: null,
+        outputTokens: null,
       })),
       content: '第一页：Zentrola 是模型网关。\f第二页：支持知识库检索。',
       contentHash: 'd'.repeat(64),
@@ -253,6 +261,9 @@ export function handleKnowledge(ctx: MockContext): MockResult {
         return reply(null, 409, 'KNOWLEDGE_BASE_NAME_EXISTS')
       const model = ctx.state.models.find((item: any) => item.id === body.embeddingModelId)
       const rerankModel = ctx.state.models.find((item: any) => item.id === body.rerankModelId)
+      const parsingError = parsingFailure({ visionModelId: body.visionModelId })
+      if (parsingError) return reply(null, 409, parsingError)
+      const visionModel = ctx.state.models.find((item: any) => item.id === body.visionModelId)
       const base = {
         id: state.next(),
         status: 'READY',
@@ -264,6 +275,9 @@ export function handleKnowledge(ctx: MockContext): MockResult {
         rerankModelId: body.rerankModelId ?? null,
         rerankModelCode: rerankModel?.code ?? null,
         rerankModelName: rerankModel?.name ?? null,
+        visionModelId: body.visionModelId ?? null,
+        visionModelCode: visionModel?.code ?? null,
+        visionModelName: visionModel?.name ?? null,
         maxVectorDistance: body.maxVectorDistance ?? 0.5,
         embeddingDimensions: body.embeddingDimensions,
         embeddingVersion: 1,
@@ -278,6 +292,25 @@ export function handleKnowledge(ctx: MockContext): MockResult {
       state.bases.push(base)
       return reply(baseView(state, base), 201)
     }
+  }
+
+  // 与后端一致：视觉模型必须是支持图片输入的已启用对话模型。
+  function parsingFailure(parsing: any) {
+    if (!parsing.visionModelId) return ''
+    const model = ctx.state.models.find((item: any) => item.id === parsing.visionModelId)
+    return model?.status === 'ACTIVE' &&
+      model.modelType === 'CHAT' &&
+      model.inputModalities.includes('IMAGE')
+      ? ''
+      : 'KNOWLEDGE_VISION_MODEL_UNAVAILABLE'
+  }
+  function applyParsing(base: any, parsing: any) {
+    const model = ctx.state.models.find((item: any) => item.id === parsing.visionModelId)
+    Object.assign(base, {
+      visionModelId: parsing.visionModelId ?? null,
+      visionModelCode: model?.code ?? null,
+      visionModelName: model?.name ?? null,
+    })
   }
 
   // 与后端一致：重排序模型必须是 RERANK 模型，名称与检索设置一起保存，失败时都不修改。
@@ -303,10 +336,13 @@ export function handleKnowledge(ctx: MockContext): MockResult {
     if (!action) {
       if (method === 'GET') return reply(baseView(state, base))
       if (method === 'PATCH') {
-        const failure = body.retrieval && retrievalFailure(body.retrieval)
+        const failure =
+          (body.retrieval && retrievalFailure(body.retrieval)) ||
+          (body.parsing && parsingFailure(body.parsing))
         if (failure) return reply(null, 409, failure)
         Object.assign(base, { name: body.name, description: body.description })
         if (body.retrieval) applyRetrieval(base, body.retrieval)
+        if (body.parsing) applyParsing(base, body.parsing)
         return reply(baseView(state, base))
       }
       if (method === 'DELETE') {
@@ -340,9 +376,12 @@ export function handleKnowledge(ctx: MockContext): MockResult {
     if (action === 'reconfigure' && method === 'POST') {
       if (body.info && state.bases.some((item) => item !== base && item.name === body.info.name))
         return reply(null, 409, 'KNOWLEDGE_BASE_NAME_EXISTS')
-      const failure = body.retrieval && retrievalFailure(body.retrieval)
+      const failure =
+        (body.retrieval && retrievalFailure(body.retrieval)) ||
+        (body.parsing && parsingFailure(body.parsing))
       if (failure) return reply(null, 409, failure)
       if (body.retrieval) applyRetrieval(base, body.retrieval)
+      if (body.parsing) applyParsing(base, body.parsing)
       Object.assign(base, {
         ...body.info,
         status: 'REINDEXING',
@@ -627,6 +666,20 @@ export function handleKnowledge(ctx: MockContext): MockResult {
     if (action === 'retry' && method === 'POST') {
       if (item.status !== 'FAILED') return reply(null, 409, 'KNOWLEDGE_NOT_RETRYABLE')
       Object.assign(item, { status: 'PENDING', attemptCount: 0, lastError: null })
+      return reply(file(item))
+    }
+    if (action === 'reparse' && method === 'POST') {
+      if (item.fileType !== 'PDF' || !['READY', 'FAILED'].includes(item.status))
+        return reply(null, 409, 'KNOWLEDGE_FILE_NOT_REPARSABLE')
+      Object.assign(item, {
+        status: 'PENDING',
+        content: null,
+        contentHash: null,
+        failedPageCount: 0,
+        attemptCount: 0,
+        lastError: null,
+      })
+      if (!body.onlyFailedPages) item.pages = []
       return reply(file(item))
     }
     if (action === 'pages' && method === 'GET') return reply(item.pages ?? [])

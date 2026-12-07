@@ -43,7 +43,7 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 	}, func(value kb.KnowledgeBase) int64 { return value.ID }, "status", "keyword"))
 	// @Summary 创建知识库
 	// @Tags 知识库
-	// @Description 向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容端点、以 API Key 接入的服务商映射。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50，向量相关度阈值不传时为 0.5。
+	// @Description 向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容端点、以 API Key 接入的服务商映射；可选的视觉模型须是已启用、支持图片输入、有可用服务商映射的对话模型，用于转写 PDF 的扫描页和乱码页。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50，向量相关度阈值不传时为 0.5。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
@@ -76,14 +76,14 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 		data, err := k.KnowledgeBase(req.Context(), adminFrom(req), id)
 		adminResult(w, req, http.StatusOK, data, err)
 	})
-	// @Summary 修改知识库名称、说明与检索设置
+	// @Summary 修改知识库名称、说明、检索与解析设置
 	// @Tags 知识库
-	// @Description 在同一事务中修改名称、说明和可选的检索设置，不触发重新处理；修改向量模型或切块参数请使用 reconfigure。retrieval 不传时不修改检索设置；传入时重排序模型须已启用且有 OpenAI 兼容端点、以 API Key 接入的服务商映射，rerankModelId 为 null 表示不使用；向量相关度阈值是向量候选允许的最大余弦距离（大于 0、不超过 2），修改后下次检索立即生效。
+	// @Description 在同一事务中修改名称、说明和可选的检索、解析设置，不触发重新处理；修改向量模型或切块参数请使用 reconfigure。retrieval 不传时不修改检索设置；传入时重排序模型须已启用且有 OpenAI 兼容端点、以 API Key 接入的服务商映射，rerankModelId 为 null 表示不使用；向量相关度阈值是向量候选允许的最大余弦距离（大于 0、不超过 2），修改后下次检索立即生效。parsing 不传时不修改解析设置；visionModelId 为 null 表示不转写扫描页，修改后只影响之后解析的 PDF，已有文件需要手动重新解析。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
 	// @Param id path string true "知识库 ID"
-	// @Param body body KnowledgeBaseUpdateRequest true "名称、说明与可选的检索设置"
+	// @Param body body KnowledgeBaseUpdateRequest true "名称、说明与可选的检索、解析设置"
 	// @Success 200 {object} response{data=kb.KnowledgeBase}
 	// @Failure 400,401,404,409,503 {object} response
 	// @Router /api/v1/knowledge-bases/{id} [patch]
@@ -97,7 +97,7 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 			securityError(w, req, err)
 			return
 		}
-		data, err := k.UpdateKnowledgeBase(req.Context(), adminFrom(req), id, input.info(), input.retrieval(), requestMeta(req))
+		data, err := k.UpdateKnowledgeBase(req.Context(), adminFrom(req), id, input.info(), input.retrieval(), input.Parsing.config(), requestMeta(req))
 		adminResult(w, req, http.StatusOK, data, err)
 	})
 	// @Summary 预估重新处理的影响
@@ -126,7 +126,7 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 	})
 	// @Summary 修改向量配置并重新处理
 	// @Tags 知识库
-	// @Description 修改向量模型、维度或切块参数时，删除该库全部切块并重新排队。知识库进入 REINDEXING，处理期间可检索，但结果不完整。可用 info、retrieval 在同一事务中更新名称、说明与检索设置。停用的知识库不能修改向量配置。
+	// @Description 修改向量模型、维度或切块参数时，删除该库全部切块并重新排队。知识库进入 REINDEXING，处理期间可检索，但结果不完整。可用 info、retrieval、parsing 在同一事务中更新名称、说明、检索与解析设置。停用的知识库不能修改向量配置。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
@@ -154,7 +154,7 @@ func (s *SecurityHandlers) mountKnowledgeRoutes(r chi.Router) {
 			config := input.Retrieval.config()
 			retrieval = &config
 		}
-		data, err := k.ReconfigureWithInfo(req.Context(), adminFrom(req), id, input.config(), info, retrieval, requestMeta(req))
+		data, err := k.ReconfigureWithInfo(req.Context(), adminFrom(req), id, input.config(), info, retrieval, input.Parsing.config(), requestMeta(req))
 		adminResult(w, req, http.StatusOK, data, err)
 	})
 	// @Summary 启用或停用知识库
@@ -202,6 +202,8 @@ type KnowledgeBaseRequest struct {
 	Description      string `json:"description"`
 	EmbeddingModelID int64  `json:"embeddingModelId,string" binding:"required"`
 	RerankModelID    *int64 `json:"rerankModelId,string"`
+	// VisionModelID 是可选的视觉对话模型，用于转写 PDF 的扫描页和乱码页。
+	VisionModelID *int64 `json:"visionModelId,string"`
 	// MaxVectorDistance 是向量候选允许的最大余弦距离，不传时为 0.5。
 	MaxVectorDistance   *float64 `json:"maxVectorDistance" minimum:"0" maximum:"2" example:"0.5"`
 	EmbeddingDimensions int      `json:"embeddingDimensions" binding:"required" minimum:"1" maximum:"2000"`
@@ -216,6 +218,7 @@ func (r *KnowledgeBaseRequest) Normalize() {
 
 func (r KnowledgeBaseRequest) Valid() bool {
 	return r.EmbeddingModelID > 0 && r.EmbeddingDimensions > 0 && (r.RerankModelID == nil || *r.RerankModelID > 0) &&
+		(r.VisionModelID == nil || *r.VisionModelID > 0) &&
 		(r.MaxVectorDistance == nil || validMaxVectorDistance(*r.MaxVectorDistance))
 }
 
@@ -233,6 +236,7 @@ func (r KnowledgeBaseRequest) input() kb.KnowledgeBaseInput {
 	return kb.KnowledgeBaseInput{
 		Name: r.Name, Description: r.Description,
 		RetrievalConfig: kb.RetrievalConfig{RerankModelID: r.RerankModelID, MaxVectorDistance: distance},
+		ParsingConfig:   kb.ParsingConfig{VisionModelID: r.VisionModelID},
 		VectorConfig: kb.VectorConfig{
 			EmbeddingModelID: r.EmbeddingModelID, EmbeddingDimensions: r.EmbeddingDimensions,
 			ChunkTargetTokens:  value(r.ChunkTargetTokens, kb.DefaultTargetTokens),
@@ -256,6 +260,24 @@ func (r KnowledgeRetrievalRequest) Valid() bool {
 
 func (r KnowledgeRetrievalRequest) config() kb.RetrievalConfig {
 	return kb.RetrievalConfig{RerankModelID: r.RerankModelID, MaxVectorDistance: *r.MaxVectorDistance}
+}
+
+// KnowledgeParsingRequest 是解析 PDF 的设置，随修改名称或重新处理一起提交；visionModelId 为 null 表示不转写扫描页和乱码页。
+type KnowledgeParsingRequest struct {
+	VisionModelID *int64 `json:"visionModelId,string"`
+}
+
+func (*KnowledgeParsingRequest) Normalize() {}
+func (r *KnowledgeParsingRequest) Valid() bool {
+	return r == nil || r.VisionModelID == nil || *r.VisionModelID > 0
+}
+
+// config 在请求未带 parsing 时返回 nil，表示不修改。
+func (r *KnowledgeParsingRequest) config() *kb.ParsingConfig {
+	if r == nil {
+		return nil
+	}
+	return &kb.ParsingConfig{VisionModelID: r.VisionModelID}
 }
 
 // validMaxVectorDistance 只做形状检查，取值规则由 application 统一校验；取反比较让 NaN 也被拒绝。
@@ -302,6 +324,7 @@ type KnowledgeReconfigureRequest struct {
 	KnowledgeVectorConfigRequest
 	Info      *KnowledgeBaseInfoRequest  `json:"info,omitempty"`
 	Retrieval *KnowledgeRetrievalRequest `json:"retrieval,omitempty"`
+	Parsing   *KnowledgeParsingRequest   `json:"parsing,omitempty"`
 }
 
 func (r *KnowledgeReconfigureRequest) Normalize() {
@@ -312,18 +335,19 @@ func (r *KnowledgeReconfigureRequest) Normalize() {
 
 func (r KnowledgeReconfigureRequest) Valid() bool {
 	return r.KnowledgeVectorConfigRequest.Valid() && (r.Info == nil || r.Info.Valid()) &&
-		(r.Retrieval == nil || r.Retrieval.Valid())
+		(r.Retrieval == nil || r.Retrieval.Valid()) && r.Parsing.Valid()
 }
 
 // KnowledgeBaseUpdateRequest 修改名称、说明，以及可选的检索设置。
 type KnowledgeBaseUpdateRequest struct {
 	KnowledgeBaseInfoRequest
 	Retrieval *KnowledgeRetrievalRequest `json:"retrieval,omitempty"`
+	Parsing   *KnowledgeParsingRequest   `json:"parsing,omitempty"`
 }
 
 func (r *KnowledgeBaseUpdateRequest) Normalize() { r.KnowledgeBaseInfoRequest.Normalize() }
 func (r KnowledgeBaseUpdateRequest) Valid() bool {
-	return r.KnowledgeBaseInfoRequest.Valid() && (r.Retrieval == nil || r.Retrieval.Valid())
+	return r.KnowledgeBaseInfoRequest.Valid() && (r.Retrieval == nil || r.Retrieval.Valid()) && r.Parsing.Valid()
 }
 
 func (r KnowledgeBaseUpdateRequest) info() kb.BaseInfo {
@@ -343,6 +367,7 @@ var knowledgeErrorMappings = []applicationErrorMapping{
 	{kb.ErrNameExists, http.StatusConflict, "KNOWLEDGE_BASE_NAME_EXISTS", "A knowledge base with this name already exists."},
 	{kb.ErrEmbeddingModelUnavailable, http.StatusConflict, "KNOWLEDGE_EMBEDDING_MODEL_UNAVAILABLE", "Choose an active embedding model that is served by exactly one provider."},
 	{kb.ErrRerankModelUnavailable, http.StatusConflict, "KNOWLEDGE_RERANK_MODEL_UNAVAILABLE", "Choose an active rerank model mapped to a provider with an OpenAI-compatible endpoint and an API key."},
+	{kb.ErrVisionModelUnavailable, http.StatusConflict, "KNOWLEDGE_VISION_MODEL_UNAVAILABLE", "Choose an active chat model that accepts image input and is mapped to an available provider."},
 	{kb.ErrStateConflict, http.StatusConflict, "KNOWLEDGE_BASE_STATE_CONFLICT", "The knowledge base status does not allow this operation."},
 }
 
