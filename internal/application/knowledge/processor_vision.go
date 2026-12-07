@@ -100,6 +100,7 @@ const (
 	visionRejectedMessage     = "模型拒绝了这一页的图片"
 	visionTruncatedMessage    = "模型输出被截断"
 	visionRefusalMessage      = "模型没有给出这一页的文字"
+	visionIncompleteMessage   = "模型输出不完整，表格没有写完"
 	visionRenderFailedMessage = "这一页渲染失败"
 )
 
@@ -208,6 +209,9 @@ func (p *Processor) transcribePages(ctx context.Context, item WorkItem, data []b
 			continue
 		case !empty && (content == "" || domain.LooksLikeRefusal(content)):
 			p.failPage(page, visionRefusalMessage)
+			continue
+		case domain.LooksIncomplete(content):
+			p.failPage(page, visionIncompleteMessage)
 			continue
 		}
 		page.Status, page.Content, page.LastError = PageStatusDone, content, nil

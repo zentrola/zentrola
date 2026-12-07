@@ -571,6 +571,29 @@ func TestProcessorTranscriptionPageFailures(t *testing.T) {
 	}
 }
 
+// 模型在表格中途停止输出（没有报告截断）时记为失败页，不写回逐页结果，留给“只重做失败的页面”补上。
+func TestProcessorTranscriptionIncompleteTable(t *testing.T) {
+	inputs := []domain.PDFPageInput{{Text: "04 案例", ImageCoverage: 1}, {ImageCoverage: 1}}
+	processor, store, _, transcriber := visionProcessor(t, inputs)
+	transcriber.results[1] = []transcribeResult{{result: Transcription{Text: "# 指标\n\n| 分类   | 名称     |\n|--------|---------"}}}
+	transcriber.results[2] = []transcribeResult{{result: Transcription{Text: "| a | b |\n|---|---|\n| 1 | 2 |"}}}
+	processor.RunOnce(context.Background())
+	if len(store.parsed) != 1 {
+		t.Fatalf("parsed = %d", len(store.parsed))
+	}
+	parsed := store.parsed[0]
+	if page := parsed.Pages[0]; parsed.FailedPageCount != 1 || page.Status != PageStatusFailed ||
+		failedMessage(page) != visionIncompleteMessage || page.Content != "04 案例" {
+		t.Fatalf("parsed = %+v", parsed)
+	}
+	if page := parsed.Pages[1]; page.Status != PageStatusDone || page.Content != "| a | b |\n|---|---|\n| 1 | 2 |" {
+		t.Fatalf("page 2 = %+v", page)
+	}
+	if len(store.savedPages) != 1 || store.savedPages[0].PageNo != 2 {
+		t.Fatalf("saved pages = %+v", store.savedPages)
+	}
+}
+
 func TestProcessorTranscriptionResumes(t *testing.T) {
 	inputs := []domain.PDFPageInput{{ImageCoverage: 1}, {ImageCoverage: 1}}
 	processor, store, _, transcriber := visionProcessor(t, inputs)
