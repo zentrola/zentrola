@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -298,7 +299,28 @@ func (s *knowledgeSession) FileDetail(ctx context.Context, id int64) (kb.FileDet
 		AttemptCount: r.AttemptCount, LastError: r.LastError, ParsedAt: r.ParsedAt, ProcessedAt: r.ProcessedAt,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	})
-	return kb.FileDetail{File: view, Content: r.Content, ContentHash: r.ContentHash}, nil
+	return kb.FileDetail{File: view, Content: r.Content, ContentHash: r.ContentHash, FailedPageCount: int(r.FailedPageCount)}, nil
+}
+
+func (s *knowledgeSession) FilePages(ctx context.Context, id int64) ([]kb.FilePageView, error) {
+	rows, err := s.q.KnowledgeFilePages(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]kb.FilePageView, 0, len(rows))
+	for _, r := range rows {
+		result = append(result, kb.FilePageView{
+			PageNo: int(r.PageNo), Source: r.Source, Status: r.Status, TextChars: int(r.TextChars),
+			GarbledRatio: roundRatio(r.GarbledRatio), ImageCoverage: roundRatio(r.ImageCoverage), InvisibleText: r.InvisibleText,
+			ContentChars: int(r.ContentChars), LastError: r.LastError, ParserVersion: int(r.ParserVersion),
+		})
+	}
+	return result, nil
+}
+
+// roundRatio 把 REAL 读出的比例保留 4 位小数，避免 float32 转 float64 后出现 0.10000000149 这样的尾数。
+func roundRatio(value float32) float64 {
+	return math.Round(float64(value)*10000) / 10000
 }
 
 func (s *knowledgeSession) Files(ctx context.Context, query kb.FileQuery, page kb.Page) ([]kb.File, error) {

@@ -127,6 +127,23 @@ export interface KnowledgeFile {
 export interface KnowledgeFileDetail extends KnowledgeFile {
   content: string | null
   contentHash: string | null
+  failedPageCount: number
+}
+
+export type KnowledgePageSource = 'TEXT_LAYER' | 'VISION' | 'SKIPPED'
+export type KnowledgePageStatus = 'DONE' | 'FAILED'
+
+export interface KnowledgeFilePage {
+  pageNo: number
+  source: KnowledgePageSource
+  status: KnowledgePageStatus
+  textChars: number
+  garbledRatio: number
+  imageCoverage: number
+  invisibleText: boolean
+  contentChars: number
+  lastError: string | null
+  parserVersion: number
 }
 
 export interface KnowledgeChunk {
@@ -276,6 +293,7 @@ export const knowledgeApi = {
   retryFile: (id: string) => api<KnowledgeFile>(`${file(id)}/retry`, 'POST'),
   deleteFile: (id: string) => api<void>(file(id), 'DELETE'),
   fileChunks: (id: string) => api<KnowledgeChunk[]>(`${file(id)}/chunks`),
+  filePages: (id: string) => api<KnowledgeFilePage[]>(`${file(id)}/pages`),
   downloadFile: (id: string) => download(`${file(id)}/download`, { timeoutMs: downloadTimeoutMs }),
 
   search: (

@@ -313,12 +313,48 @@ func (s *KnowledgeWorkerStore) FinishReindexing(ctx context.Context) (int, error
 
 func (s *KnowledgeWorkerStore) SaveParsedPDF(ctx context.Context, owner string, item kb.WorkItem, parsed kb.ParsedPDF, now time.Time) (bool, error) {
 	size, pages, version := int32(len(parsed.Content)), int32(parsed.PageCount), int32(parsed.ParserVersion)
-	rows, err := dbgen.New(s.pool).SaveParsedKnowledgeFile(ctx, dbgen.SaveParsedKnowledgeFileParams{
-		ID: item.ID, Owner: &owner, Content: &parsed.Content, ContentHash: &parsed.ContentHash, ContentSize: &size,
-		PageCount: &pages, ParserVersion: &version, Now: pgTime(now),
+	saved := false
+	err := s.inTx(ctx, "save_parsed_pdf", func(tx pgx.Tx, q *dbgen.Queries) error {
+		rows, err := q.SaveParsedKnowledgeFile(ctx, dbgen.SaveParsedKnowledgeFileParams{
+			ID: item.ID, Owner: &owner, Content: &parsed.Content, ContentHash: &parsed.ContentHash, ContentSize: &size,
+			PageCount: &pages, ParserVersion: &version, FailedPageCount: int32(parsed.FailedPageCount), Now: pgTime(now),
+		})
+		if err != nil || rows != 1 {
+			return err
+		}
+		if err := q.DeleteKnowledgeFilePages(ctx, item.ID); err != nil {
+			return err
+		}
+		if err := insertFilePages(ctx, tx, item.ID, version, parsed.Pages, now); err != nil {
+			return err
+		}
+		saved = true
+		return nil
 	})
-	if err != nil {
-		return false, s.storeError(ctx, "save_parsed_pdf", err)
+	return saved, err
+}
+
+// insertKnowledgeFilePagesSQL 用 unnest 一次写入一个文件的全部页面；sqlc 不支持多参数 unnest，因此手写。
+const insertKnowledgeFilePagesSQL = `INSERT INTO knowledge_file_page (knowledge_file_id,page_no,source,status,text_chars,garbled_ratio,
+    image_coverage,invisible_text,content,last_error,parser_version,created_at,updated_at)
+SELECT $1,t.page_no,t.source,t.status,t.text_chars,t.garbled_ratio,t.image_coverage,t.invisible_text,t.content,t.last_error,$2,$3,$3
+FROM unnest($4::integer[],$5::text[],$6::text[],$7::integer[],$8::real[],$9::real[],$10::boolean[],$11::text[],$12::text[])
+     AS t(page_no,source,status,text_chars,garbled_ratio,image_coverage,invisible_text,content,last_error)`
+
+func insertFilePages(ctx context.Context, tx pgx.Tx, fileID int64, version int32, pages []kb.ParsedPage, now time.Time) error {
+	if len(pages) == 0 {
+		return nil
 	}
-	return rows == 1, nil
+	pageNos, textChars := make([]int32, len(pages)), make([]int32, len(pages))
+	sources, statuses, contents := make([]string, len(pages)), make([]string, len(pages)), make([]string, len(pages))
+	garbled, coverage := make([]float32, len(pages)), make([]float32, len(pages))
+	invisible, lastErrors := make([]bool, len(pages)), make([]*string, len(pages))
+	for index, page := range pages {
+		pageNos[index], sources[index], statuses[index] = int32(page.PageNo), string(page.Source), page.Status
+		textChars[index], garbled[index], coverage[index] = int32(page.Metrics.TextChars), float32(page.Metrics.GarbledRatio), float32(page.Metrics.ImageCoverage)
+		invisible[index], contents[index], lastErrors[index] = page.Metrics.InvisibleText, page.Content, page.LastError
+	}
+	_, err := tx.Exec(ctx, insertKnowledgeFilePagesSQL, fileID, version, pgTime(now),
+		pageNos, sources, statuses, textChars, garbled, coverage, invisible, contents, lastErrors)
+	return err
 }

@@ -81,6 +81,19 @@ export function createKnowledgeState() {
       fileSize: 204800,
       fileHash: 'c'.repeat(64),
       pageCount: 2,
+      failedPageCount: 0,
+      pages: [1, 2].map((pageNo) => ({
+        pageNo,
+        source: 'TEXT_LAYER',
+        status: 'DONE',
+        textChars: 16,
+        garbledRatio: 0,
+        imageCoverage: 0,
+        invisibleText: false,
+        contentChars: 16,
+        lastError: null,
+        parserVersion: 3,
+      })),
       content: '第一页：Zentrola 是模型网关。\f第二页：支持知识库检索。',
       contentHash: 'd'.repeat(64),
       sortOrder: 0,
@@ -135,7 +148,14 @@ export function createKnowledgeState() {
 type KnowledgeState = ReturnType<typeof createKnowledgeState>
 
 const article = ({ content: _, contentHash: __, ...rest }: any) => rest
-const file = ({ content: _, contentHash: __, original: ___, ...rest }: any) => rest
+const file = ({
+  content: _,
+  contentHash: __,
+  original: ___,
+  pages: ____,
+  failedPageCount: _____,
+  ...rest
+}: any) => rest
 
 function baseView(state: KnowledgeState, base: any) {
   const items = [...state.articles, ...state.files].filter(
@@ -581,8 +601,8 @@ export function handleKnowledge(ctx: MockContext): MockResult {
     const item = state.files.find((entry) => entry.id === id)
     if (!item) return notFound()
     if (!action && method === 'GET') {
-      const { original: _, ...detail } = item
-      return reply(detail)
+      const { original: _, pages: __, ...detail } = item
+      return reply({ failedPageCount: 0, ...detail })
     }
     if (!action && method === 'PATCH') {
       Object.assign(item, {
@@ -609,6 +629,7 @@ export function handleKnowledge(ctx: MockContext): MockResult {
       Object.assign(item, { status: 'PENDING', attemptCount: 0, lastError: null })
       return reply(file(item))
     }
+    if (action === 'pages' && method === 'GET') return reply(item.pages ?? [])
     if (action === 'chunks' && method === 'GET')
       return reply(
         state.chunks

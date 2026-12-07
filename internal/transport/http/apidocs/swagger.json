@@ -6089,7 +6089,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "含用于预览的正文：md/txt 为上传时解码后的原文，PDF 为解析出的文字（页间以换页符分隔），PDF 尚未解析时 content 为空。",
+                "description": "含用于预览的正文：md/txt 为上传时解码后的原文，PDF 为解析出的文字（页间以换页符分隔），PDF 尚未解析时 content 为空。failedPageCount 是 PDF 没能取得文字的页数，这些页面检索不到，逐页原因见 /pages。",
                 "produces": [
                     "application/json"
                 ],
@@ -6405,6 +6405,79 @@
                         "description": "按 Range 返回的部分内容",
                         "schema": {
                             "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/knowledge-files/{id}/pages": {
+            "get": {
+                "security": [
+                    {
+                        "AdminBearer": []
+                    }
+                ],
+                "description": "按页码返回 PDF 每页的文字来源（TEXT_LAYER=文字层、VISION=扫描页或乱码页，需要多模态模型转写、SKIPPED=空白页）、处理状态、判断指标和取得的字数，用于排查哪些页面检索不到。md/txt 文件和此前按旧规则解析的 PDF 返回空列表。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "知识库"
+                ],
+                "summary": "PDF 逐页解析结果",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "文件 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/knowledge.FilePageView"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
@@ -15456,6 +15529,9 @@
                 "createdAt": {
                     "type": "string"
                 },
+                "failedPageCount": {
+                    "type": "integer"
+                },
                 "fileHash": {
                     "type": "string"
                 },
@@ -15507,6 +15583,50 @@
                 },
                 "updatedAt": {
                     "type": "string"
+                }
+            }
+        },
+        "knowledge.FilePageView": {
+            "type": "object",
+            "properties": {
+                "contentChars": {
+                    "type": "integer"
+                },
+                "garbledRatio": {
+                    "type": "number"
+                },
+                "imageCoverage": {
+                    "type": "number"
+                },
+                "invisibleText": {
+                    "type": "boolean"
+                },
+                "lastError": {
+                    "type": "string"
+                },
+                "pageNo": {
+                    "type": "integer"
+                },
+                "parserVersion": {
+                    "type": "integer"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "TEXT_LAYER",
+                        "VISION",
+                        "SKIPPED"
+                    ]
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "DONE",
+                        "FAILED"
+                    ]
+                },
+                "textChars": {
+                    "type": "integer"
                 }
             }
         },

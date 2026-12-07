@@ -1115,7 +1115,7 @@ func (q *Queries) KnowledgeFileChunks(ctx context.Context, knowledgeFileID *int6
 const knowledgeFileDetail = `-- name: KnowledgeFileDetail :one
 SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.file_type,f.file_size,f.file_hash,
        f.page_count,f.content_size,f.sort_order,f.chunk_count,f.token_count,f.attempt_count,f.last_error,
-       f.parsed_at,f.processed_at,f.created_at,f.updated_at,f.content,f.content_hash
+       f.parsed_at,f.processed_at,f.created_at,f.updated_at,f.content,f.content_hash,f.failed_page_count
 FROM knowledge_file f WHERE f.id=$1
 `
 
@@ -1142,6 +1142,7 @@ type KnowledgeFileDetailRow struct {
 	UpdatedAt       pgtype.Timestamptz
 	Content         *string
 	ContentHash     *string
+	FailedPageCount int32
 }
 
 // 详情含正文（md/txt 为解码后的原文，PDF 为解析出的文字，未解析时为空），用于预览。
@@ -1171,8 +1172,60 @@ func (q *Queries) KnowledgeFileDetail(ctx context.Context, id int64) (KnowledgeF
 		&i.UpdatedAt,
 		&i.Content,
 		&i.ContentHash,
+		&i.FailedPageCount,
 	)
 	return i, err
+}
+
+const knowledgeFilePages = `-- name: KnowledgeFilePages :many
+SELECT page_no,source,status,text_chars,garbled_ratio,image_coverage,invisible_text,char_length(content)::integer AS content_chars,
+       last_error,parser_version
+FROM knowledge_file_page WHERE knowledge_file_id=$1 ORDER BY page_no
+`
+
+type KnowledgeFilePagesRow struct {
+	PageNo        int32
+	Source        string
+	Status        string
+	TextChars     int32
+	GarbledRatio  float32
+	ImageCoverage float32
+	InvisibleText bool
+	ContentChars  int32
+	LastError     *string
+	ParserVersion int32
+}
+
+// PDF 逐页解析结果，按页码排序；解析版本 3 之前的文件没有记录。
+func (q *Queries) KnowledgeFilePages(ctx context.Context, knowledgeFileID int64) ([]KnowledgeFilePagesRow, error) {
+	rows, err := q.db.Query(ctx, knowledgeFilePages, knowledgeFileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KnowledgeFilePagesRow{}
+	for rows.Next() {
+		var i KnowledgeFilePagesRow
+		if err := rows.Scan(
+			&i.PageNo,
+			&i.Source,
+			&i.Status,
+			&i.TextChars,
+			&i.GarbledRatio,
+			&i.ImageCoverage,
+			&i.InvisibleText,
+			&i.ContentChars,
+			&i.LastError,
+			&i.ParserVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const knowledgeFileSource = `-- name: KnowledgeFileSource :one

@@ -241,6 +241,7 @@ type Reader interface {
 	CountFiles(context.Context, FileQuery) (int64, error)
 	FileSource(context.Context, int64) (FileSource, error)
 	FileChunks(context.Context, int64) ([]ChunkView, error)
+	FilePages(context.Context, int64) ([]FilePageView, error)
 	// CategorySubtreeIDs 返回以 path 为前缀的分类（含自身）的 ID。
 	CategorySubtreeIDs(ctx context.Context, knowledgeBaseID int64, path string) ([]int64, error)
 }
