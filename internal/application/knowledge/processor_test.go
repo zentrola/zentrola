@@ -540,7 +540,7 @@ func TestProcessorTranscribesVisionPages(t *testing.T) {
 	}
 	call := transcriber.calls[0]
 	if len(transcriber.calls) != 2 || call.ModelID != 20 || call.KnowledgeBaseID != 1 || call.MaxOutputTokens != visionMaxOutputTokens ||
-		!strings.Contains(call.System, domain.EmptyPageMarker) || len(renderer.edges) != 2 || renderer.edges[0] != 2000 {
+		call.System != visionSystemPrompt || !strings.Contains(call.Prompt, domain.EmptyPageMarker) || len(renderer.edges) != 2 || renderer.edges[0] != 2000 {
 		t.Fatalf("calls = %+v edges=%v", transcriber.calls, renderer.edges)
 	}
 }
