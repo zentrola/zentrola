@@ -222,7 +222,7 @@ export default {
     action: 'Upload files',
     title: 'Upload files',
     drop: 'Drop files here or click to choose',
-    hint: 'Supports .md, .markdown, .txt, and .pdf; multiple files at once. Scanned PDFs are not supported yet',
+    hint: 'Supports .md, .markdown, .txt, and .pdf; multiple files at once. Scanned PDFs require a vision model on the knowledge base',
     choose: 'Choose files',
     remove: 'Remove {name}',
     submit: 'Upload {count} file(s)',
