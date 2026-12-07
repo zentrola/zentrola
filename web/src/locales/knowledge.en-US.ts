@@ -31,6 +31,8 @@ export default {
       'Only active embedding models within the knowledge base dimension limit and served by exactly one provider can be used',
     rerankModel: 'Rerank model',
     rerankNone: 'Do not use',
+    rerankSearch: 'Search by model name, code, or publisher',
+    rerankNoMatches: 'No matching rerank models',
     rerankHint:
       'Optional. Reranks retrieved text and can use a different provider from embeddings. Changing it does not reprocess documents.',
     visionModel: 'Vision model',

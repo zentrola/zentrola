@@ -25,6 +25,8 @@ export default {
     modelHint: '只能选择已启用、只由一个服务商提供且维度符合知识库上限的向量模型',
     rerankModel: '重排序模型',
     rerankNone: '不使用',
+    rerankSearch: '搜索模型名称、编码或厂商',
+    rerankNoMatches: '没有匹配的重排序模型',
     rerankHint: '可选；检索时重排候选片段，可与向量模型使用不同服务商。更改后无需重新处理文档。',
     visionModel: '视觉模型',
     visionNone: '不使用',

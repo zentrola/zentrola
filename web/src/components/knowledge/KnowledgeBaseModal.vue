@@ -74,26 +74,24 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
           <FieldHelp :text="t('knowledge.base.rerankHint')" symbol="!" />
         </div>
         <div class="form-row-control">
-          <select
-            id="kb-rerank-model-input"
+          <ModelSearchSelect
             v-model="retrieval.modelId"
+            input-id="kb-rerank-model-input"
+            :models="rerankModels"
+            :none-label="t('knowledge.base.rerankNone')"
+            :search-placeholder="t('knowledge.base.rerankSearch')"
+            :empty-text="t('knowledge.base.rerankNoMatches')"
+            :unavailable="
+              editTarget?.rerankModelId
+                ? {
+                    id: editTarget.rerankModelId,
+                    name: editTarget.rerankModelName ?? '-',
+                    code: editTarget.rerankModelCode ?? '-',
+                  }
+                : null
+            "
             :disabled="busy || modelsLoading || editTarget?.status === 'DISABLED'"
-          >
-            <option value="">{{ t('knowledge.base.rerankNone') }}</option>
-            <option v-for="model in rerankModels" :key="model.id" :value="model.id">
-              {{ model.name }} ({{ model.code }})
-            </option>
-            <option
-              v-if="
-                editTarget?.rerankModelId &&
-                !rerankModels.some((model) => model.id === editTarget?.rerankModelId)
-              "
-              :value="editTarget.rerankModelId"
-              disabled
-            >
-              {{ editTarget.rerankModelName }} ({{ editTarget.rerankModelCode }})
-            </option>
-          </select>
+          />
         </div>
       </div>
       <div class="form-row">
