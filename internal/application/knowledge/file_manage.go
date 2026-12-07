@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"context"
+	"strconv"
 
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/admin"
@@ -17,6 +18,7 @@ type FileState struct {
 	Title           string
 	FileName        string
 	SortOrder       int32
+	FileType        string
 }
 
 // FileInput 是修改文件的完整字段；文件内容只读，CategoryID 为空表示未分类。
@@ -125,6 +127,36 @@ func (s *Service) RetryFile(ctx context.Context, actor admin.Identity, id int64,
 		return w.Audit(ctx, Audit{
 			Event: operation.KnowledgeFileRetry, Target: TargetKnowledgeFile, ID: id, Name: current.Title,
 			Before: map[string]string{"status": current.Status}, After: map[string]string{"status": ItemPending},
+		}, meta)
+	})
+	return result, err
+}
+
+// ReparseFile 重新解析处理完成或失败的 PDF：清空正文后重新排队，由后台任务按知识库当前的视觉模型重新解析。
+// onlyFailedPages 为 true 时复用已转写成功的页面，只重做失败的页面；旧切块保留到新结果写回时整体替换。
+func (s *Service) ReparseFile(ctx context.Context, actor admin.Identity, id int64, onlyFailedPages bool, meta appsec.RequestMeta) (File, error) {
+	if id <= 0 {
+		return File{}, appsec.ErrInvalidArgument
+	}
+	var result File
+	err := s.store.Write(ctx, actor, func(w Writer) error {
+		current, err := w.LockFile(ctx, id)
+		if err != nil {
+			return err
+		}
+		if current.FileType != FileTypePDF || current.Status != ItemReady && current.Status != ItemFailed {
+			return ErrNotReparsable
+		}
+		if err := w.ReparseFile(ctx, id, onlyFailedPages, s.businessTime()); err != nil {
+			return err
+		}
+		if result, err = w.File(ctx, id); err != nil {
+			return err
+		}
+		return w.Audit(ctx, Audit{
+			Event: operation.KnowledgeFileReparse, Target: TargetKnowledgeFile, ID: id, Name: current.Title,
+			Before: map[string]string{"status": current.Status},
+			After:  map[string]string{"status": ItemPending, "onlyFailedPages": strconv.FormatBool(onlyFailedPages)},
 		}, meta)
 	})
 	return result, err

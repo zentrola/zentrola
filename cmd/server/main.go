@@ -421,6 +421,8 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 			LockTTL: cfg.Knowledge.WorkerLockTTL, EmbedTimeout: cfg.Knowledge.EmbedTimeout,
 		},
 		knowledgeapp.WithPDFParsing(knowledgeFiles, pdfExtractor, cfg.Knowledge.PDFMaxPages, cfg.Knowledge.PDFParseTimeout),
+		knowledgeapp.WithPDFVision(pdfExtractor, knowledgeTranscriber{gatewayService}, cfg.Knowledge.PDFVisionMaxPages,
+			cfg.Knowledge.PDFVisionPageTimeout, cfg.Knowledge.PDFVisionMaxEdge),
 	)
 	if err != nil {
 		return err

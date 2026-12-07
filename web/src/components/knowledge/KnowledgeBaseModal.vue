@@ -20,6 +20,8 @@ defineProps<{
   models: Model[]
   retrieval: { modelId: string; maxVectorDistance: string }
   rerankModels: Model[]
+  parsing: { visionModelId: string }
+  visionModels: Model[]
   modelsLoading: boolean
   busy: boolean
   estimate?: ReindexEstimate
@@ -112,6 +114,34 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
             :placeholder="String(defaultMaxVectorDistance)"
             :disabled="busy || editTarget?.status === 'DISABLED'"
           />
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-row-label form-label-with-help">
+          <label for="kb-vision-model-input">{{ t('knowledge.base.visionModel') }}</label>
+          <FieldHelp :text="t('knowledge.base.visionHint')" symbol="!" />
+        </div>
+        <div class="form-row-control">
+          <select
+            id="kb-vision-model-input"
+            v-model="parsing.visionModelId"
+            :disabled="busy || modelsLoading || editTarget?.status === 'DISABLED'"
+          >
+            <option value="">{{ t('knowledge.base.visionNone') }}</option>
+            <option v-for="model in visionModels" :key="model.id" :value="model.id">
+              {{ model.name }} ({{ model.code }})
+            </option>
+            <option
+              v-if="
+                editTarget?.visionModelId &&
+                !visionModels.some((model) => model.id === editTarget?.visionModelId)
+              "
+              :value="editTarget.visionModelId"
+              disabled
+            >
+              {{ editTarget.visionModelName }} ({{ editTarget.visionModelCode }})
+            </option>
+          </select>
         </div>
       </div>
       <div v-if="editTarget" class="form-row">

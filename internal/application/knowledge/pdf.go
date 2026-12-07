@@ -21,3 +21,17 @@ var (
 type PDFExtractor interface {
 	Extract(ctx context.Context, data []byte, maxPages int) ([]domain.PDFPageInput, error)
 }
+
+// PageImage 是渲染出的一页图片。
+type PageImage struct {
+	Data      []byte
+	MediaType string
+	Width     int
+	Height    int
+}
+
+// PDFRenderer 把 PDF 的一页（pageNo 从 1 开始）渲染成图片，长边不超过 maxEdge 像素。
+// 页码超出范围或文件无法解析时返回 ErrPDFInvalid；ctx 结束时中断渲染。
+type PDFRenderer interface {
+	RenderPage(ctx context.Context, data []byte, pageNo int, maxEdge int) (PageImage, error)
+}

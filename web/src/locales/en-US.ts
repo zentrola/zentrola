@@ -1318,6 +1318,9 @@ export default {
     KNOWLEDGE_CATEGORY_TOO_DEEP: 'Categories can be nested at most 3 levels deep.',
     KNOWLEDGE_CATEGORY_CYCLE: 'A category cannot be moved into itself or its subcategories.',
     KNOWLEDGE_NOT_RETRYABLE: 'Only failed items can be retried.',
+    KNOWLEDGE_VISION_MODEL_UNAVAILABLE:
+      'Choose an active chat model that accepts image input and is mapped to an available provider as the vision model.',
+    KNOWLEDGE_FILE_NOT_REPARSABLE: 'Only ready or failed PDF files can be reparsed.',
     KNOWLEDGE_FILE_NAME_INVALID:
       'The file name is empty, too long, or contains control characters.',
     KNOWLEDGE_FILE_TYPE_UNSUPPORTED: 'Only .md, .markdown, .txt, and .pdf files are supported.',
@@ -1361,6 +1364,8 @@ export default {
       'This embedding model is used by a knowledge base. It cannot be disabled or deleted, and its code, type, vector specifications, and provider mappings cannot be changed. Switch the knowledge base to another model in its vector settings first.',
     RERANK_MODEL_IN_USE:
       'This rerank model is used by a knowledge base. It cannot be disabled or deleted, and its code and type cannot be changed. Remove or replace the rerank model in the knowledge base first.',
+    VISION_MODEL_IN_USE:
+      'This chat model is the vision model of a knowledge base. It cannot be disabled or deleted, and its code, type, and image input cannot be changed. Remove or replace the vision model in the knowledge base first.',
     PROXY_CONFIGURATION_UNRECOVERABLE:
       'The proxy configuration cannot be decrypted. Save the provider proxy configuration again.',
     PROXY_AUTH_REJECTED:

@@ -166,6 +166,10 @@ ORDER BY m.model_code;
 SELECT id,model_code,display_name,status,model_type,embedding_dimensions,supports_custom_dimensions
 FROM model WHERE id=$1 AND NOT is_deleted;
 
+-- name: GatewayVisionModel :one
+SELECT id,model_code,display_name,status,model_type,(input_modalities @> '["IMAGE"]'::jsonb)::boolean AS supports_image
+FROM model WHERE id=$1 AND NOT is_deleted;
+
 -- name: GatewayRerankModel :one
 SELECT id,model_code,display_name,status,model_type
 FROM model WHERE id=$1 AND NOT is_deleted;

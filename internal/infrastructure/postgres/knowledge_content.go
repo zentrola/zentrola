@@ -313,6 +313,8 @@ func (s *knowledgeSession) FilePages(ctx context.Context, id int64) ([]kb.FilePa
 			PageNo: int(r.PageNo), Source: r.Source, Status: r.Status, TextChars: int(r.TextChars),
 			GarbledRatio: roundRatio(r.GarbledRatio), ImageCoverage: roundRatio(r.ImageCoverage), InvisibleText: r.InvisibleText,
 			ContentChars: int(r.ContentChars), LastError: r.LastError, ParserVersion: int(r.ParserVersion),
+			ModelID: r.ModelID, ModelCode: r.ModelCode, ModelName: r.ModelName,
+			InputTokens: widenTokens(r.InputTokens), OutputTokens: widenTokens(r.OutputTokens),
 		})
 	}
 	return result, nil
@@ -415,7 +417,7 @@ func (s *knowledgeSession) LockFile(ctx context.Context, id int64) (kb.FileState
 	}
 	return kb.FileState{
 		ID: r.ID, KnowledgeBaseID: r.KnowledgeBaseID, CategoryID: r.CategoryID, Status: r.Status, Title: r.Title,
-		FileName: r.FileName, SortOrder: r.SortOrder,
+		FileName: r.FileName, SortOrder: r.SortOrder, FileType: r.FileType,
 	}, nil
 }
 
@@ -437,6 +439,18 @@ func (s *knowledgeSession) UpdateFile(ctx context.Context, before, after kb.File
 
 func (s *knowledgeSession) RetryFile(ctx context.Context, id int64, at time.Time) error {
 	return s.q.RetryKnowledgeFile(ctx, dbgen.RetryKnowledgeFileParams{ID: id, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(at)})
+}
+
+// ReparseFile 清空 PDF 的正文并重新排队；onlyFailedPages 为 false 时删除逐页结果，全部页面重新转写，
+// 为 true 时保留已转写成功的页面，由后台任务复用。
+func (s *knowledgeSession) ReparseFile(ctx context.Context, id int64, onlyFailedPages bool, at time.Time) error {
+	rows, err := s.q.ReparseKnowledgeFile(ctx, dbgen.ReparseKnowledgeFileParams{
+		ID: id, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(at),
+	})
+	if err != nil || rows == 0 || onlyFailedPages {
+		return err
+	}
+	return s.q.DeleteKnowledgeFilePages(ctx, id)
 }
 
 func (s *knowledgeSession) DeleteFile(ctx context.Context, id int64) (*string, error) {

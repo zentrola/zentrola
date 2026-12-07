@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -380,7 +381,7 @@ func (f *fakeStore) LockFile(_ context.Context, id int64) (FileState, error) {
 	if !ok {
 		return FileState{}, appsec.ErrNotFound
 	}
-	return FileState{ID: r.ID, KnowledgeBaseID: r.KnowledgeBaseID, CategoryID: r.CategoryID, Status: f.statusOf(id), Title: r.Title, FileName: r.FileName}, nil
+	return FileState{ID: r.ID, KnowledgeBaseID: r.KnowledgeBaseID, CategoryID: r.CategoryID, Status: f.statusOf(id), Title: r.Title, FileName: r.FileName, FileType: r.FileType}, nil
 }
 
 func (f *fakeStore) UpdateFile(_ context.Context, before, after FileState, _ time.Time) error {
@@ -398,6 +399,15 @@ func (f *fakeStore) RetryFile(_ context.Context, id int64, _ time.Time) error {
 		f.fileStatus = map[int64]string{}
 	}
 	f.fileStatus[id] = ItemPending
+	return nil
+}
+
+func (f *fakeStore) ReparseFile(_ context.Context, id int64, onlyFailedPages bool, _ time.Time) error {
+	if f.fileStatus == nil {
+		f.fileStatus = map[int64]string{}
+	}
+	f.fileStatus[id] = ItemPending
+	f.reparsed = append(f.reparsed, onlyFailedPages)
 	return nil
 }
 
@@ -451,6 +461,32 @@ func TestRetryFileOnlyFromFailed(t *testing.T) {
 	result, err := service.RetryFile(context.Background(), actor, created.File.ID, appsec.RequestMeta{})
 	if err != nil || result.Status != ItemPending || store.audits[len(store.audits)-1].Event != operation.KnowledgeFileRetry {
 		t.Fatalf("retry = %+v err=%v", result, err)
+	}
+}
+
+func TestReparseFile(t *testing.T) {
+	service, store, _, kbID := uploadService(t)
+	pdf := upload(t, service, kbID, UploadOptions{}, "a.pdf", "%PDF-1 reparse")
+	text := upload(t, service, kbID, UploadOptions{}, "b.md", "# B\n正文")
+	// 处理中的 PDF 与非 PDF 都不能重新解析。
+	if _, err := service.ReparseFile(context.Background(), actor, pdf.File.ID, false, appsec.RequestMeta{}); !errors.Is(err, ErrNotReparsable) {
+		t.Fatalf("pending pdf error = %v", err)
+	}
+	store.fileStatus = map[int64]string{pdf.File.ID: ItemReady, text.File.ID: ItemReady}
+	if _, err := service.ReparseFile(context.Background(), actor, text.File.ID, false, appsec.RequestMeta{}); !errors.Is(err, ErrNotReparsable) {
+		t.Fatalf("markdown error = %v", err)
+	}
+	for _, only := range []bool{true, false} {
+		store.fileStatus[pdf.File.ID] = ItemFailed
+		result, err := service.ReparseFile(context.Background(), actor, pdf.File.ID, only, appsec.RequestMeta{})
+		audit := store.audits[len(store.audits)-1]
+		if err != nil || result.Status != ItemPending || audit.Event != operation.KnowledgeFileReparse ||
+			audit.After.(map[string]string)["onlyFailedPages"] != strconv.FormatBool(only) || store.reparsed[len(store.reparsed)-1] != only {
+			t.Fatalf("reparse(%v) = %+v err=%v audit=%+v", only, result, err, audit)
+		}
+	}
+	if _, err := service.ReparseFile(context.Background(), actor, 0, false, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrInvalidArgument) {
+		t.Fatalf("zero id error = %v", err)
 	}
 }
 

@@ -35,6 +35,26 @@ type fakeProcessingStore struct {
 	// lockLost 为 true 时续期报告该项已不由本实例持有；extended 记录续期次数。
 	lockLost bool
 	extended int
+	// transcribed 是已转写成功、可以复用的页面；savedPages 记录逐页写回的页面，pageSaveLost 为 true 时逐页写回报告文件已被接手。
+	transcribed  map[int]ParsedPage
+	savedPages   []ParsedPage
+	pageSaveLost bool
+}
+
+func (f *fakeProcessingStore) TranscribedPages(context.Context, int64, int) (map[int]ParsedPage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.transcribed, nil
+}
+
+func (f *fakeProcessingStore) SaveTranscribedPage(_ context.Context, _ string, _ WorkItem, page ParsedPage, _ int, _ time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pageSaveLost {
+		return false, nil
+	}
+	f.savedPages = append(f.savedPages, page)
+	return true, nil
 }
 
 func (f *fakeProcessingStore) ExtendLock(context.Context, string, WorkItem, time.Time) (bool, error) {
@@ -386,12 +406,12 @@ func TestProcessorPDFMixedPages(t *testing.T) {
 		t.Fatalf("parsed = %+v", parsed)
 	}
 	scan, blank := parsed.Pages[1], parsed.Pages[2]
-	if scan.Source != domain.PageVision || scan.Status != PageStatusFailed || scan.LastError == nil || *scan.LastError != visionPendingMessage ||
+	if scan.Source != domain.PageVision || scan.Status != PageStatusFailed || scan.LastError == nil || *scan.LastError != visionNoModelMessage ||
 		scan.Metrics.ImageCoverage != 1 || scan.Content != "" {
 		t.Fatalf("scan page = %+v", scan)
 	}
 	if slide := parsed.Pages[4]; slide.Source != domain.PageVision || slide.Status != PageStatusFailed || slide.Content != "04 案例" ||
-		slide.LastError == nil || *slide.LastError != visionPartialMessage {
+		slide.LastError == nil || *slide.LastError != visionNoModelPartial {
 		t.Fatalf("slide page = %+v", slide)
 	}
 	if blank.Source != domain.PageSkipped || blank.Status != PageStatusDone || blank.LastError != nil {
@@ -407,8 +427,8 @@ func TestProcessorPDFFailures(t *testing.T) {
 		status  string
 		message string
 	}{
-		{"scanned", []domain.PDFPageInput{{ImageCoverage: 1}, {Text: "1", ImageCoverage: 0.95}}, nil, ItemFailed, "未识别到文字，暂不支持扫描件"},
-		{"blank", []domain.PDFPageInput{{}, {Text: " "}}, nil, ItemFailed, "未识别到文字，暂不支持扫描件"},
+		{"scanned", []domain.PDFPageInput{{ImageCoverage: 1}, {Text: "1", ImageCoverage: 0.95}}, nil, ItemFailed, "未识别到文字"},
+		{"blank", []domain.PDFPageInput{{}, {Text: " "}}, nil, ItemFailed, "未识别到文字"},
 		{"encrypted", nil, ErrPDFEncrypted, ItemFailed, "PDF 已加密，暂不支持"},
 		{"damaged", nil, ErrPDFInvalid, ItemFailed, "PDF 文件损坏或格式不受支持"},
 		{"too many pages", make([]domain.PDFPageInput, 11), nil, ItemFailed, "PDF 页数超过上限"},
@@ -429,5 +449,177 @@ func TestProcessorPDFFailures(t *testing.T) {
 	processor.RunOnce(context.Background())
 	if len(store.retries) != 1 || store.retries[0].status != ItemPending || !strings.Contains(store.retries[0].message, "KNOWLEDGE_FILE_DIR") || extractor.calls != 0 {
 		t.Fatalf("missing original retries = %+v", store.retries)
+	}
+}
+
+type fakeRenderer struct {
+	mu    sync.Mutex
+	edges []int
+	err   error
+}
+
+func (f *fakeRenderer) RenderPage(_ context.Context, _ []byte, pageNo int, maxEdge int) (PageImage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.edges = append(f.edges, maxEdge)
+	if f.err != nil {
+		return PageImage{}, f.err
+	}
+	return PageImage{Data: []byte{byte(pageNo)}, MediaType: "image/png", Width: maxEdge, Height: maxEdge}, nil
+}
+
+// fakeTranscriber 按页码返回脚本化的结果：results 依次消费，没有脚本的页面返回“第 N 页正文”。
+type fakeTranscriber struct {
+	mu      sync.Mutex
+	results map[int][]transcribeResult
+	calls   []TranscribeInput
+}
+
+type transcribeResult struct {
+	result Transcription
+	err    error
+}
+
+func (f *fakeTranscriber) Transcribe(_ context.Context, input TranscribeInput) (Transcription, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, input)
+	pageNo := int(input.Image.Data[0])
+	if queue := f.results[pageNo]; len(queue) > 0 {
+		f.results[pageNo] = queue[1:]
+		return queue[0].result, queue[0].err
+	}
+	tokens := int64(100)
+	return Transcription{Text: fmt.Sprintf("第 %d 页正文：扫描件里的文字由模型逐字转写。", pageNo), InputTokens: &tokens, OutputTokens: &tokens}, nil
+}
+
+func visionProcessor(t *testing.T, inputs []domain.PDFPageInput) (*Processor, *fakeProcessingStore, *fakeRenderer, *fakeTranscriber) {
+	t.Helper()
+	processor, store, _ := pdfProcessor(t, &fakeExtractor{inputs: inputs})
+	renderer, transcriber := &fakeRenderer{}, &fakeTranscriber{results: map[int][]transcribeResult{}}
+	WithPDFVision(renderer, transcriber, 3, time.Second, 2000)(processor)
+	model := int64(20)
+	store.config.VisionModelID = &model
+	store.items = []WorkItem{pdfItem(1)}
+	return processor, store, renderer, transcriber
+}
+
+func failedMessage(page ParsedPage) string {
+	if page.LastError == nil {
+		return ""
+	}
+	return *page.LastError
+}
+
+func TestProcessorTranscribesVisionPages(t *testing.T) {
+	text := "这一页有正常的文字层，按文字层处理，不需要多模态模型转写。"
+	inputs := []domain.PDFPageInput{{Text: text}, {ImageCoverage: 1}, {ImageCoverage: 1}, {}}
+	processor, store, renderer, transcriber := visionProcessor(t, inputs)
+	transcriber.results[3] = []transcribeResult{{result: Transcription{Text: "```markdown\n" + domain.EmptyPageMarker + "\n```"}}}
+	processor.RunOnce(context.Background())
+	if len(store.parsed) != 1 || len(store.completed) != 1 || len(store.retries) != 0 {
+		t.Fatalf("parsed=%d completed=%d retries=%+v", len(store.parsed), len(store.completed), store.retries)
+	}
+	parsed := store.parsed[0]
+	want := strings.Join([]string{text, "第 2 页正文：扫描件里的文字由模型逐字转写。", "", ""}, "\f")
+	if parsed.Content != want || parsed.FailedPageCount != 0 || parsed.ContentHash != contentHash(want) {
+		t.Fatalf("parsed = %+v", parsed)
+	}
+	scan := parsed.Pages[1]
+	if scan.Status != PageStatusDone || scan.ModelID == nil || *scan.ModelID != 20 || scan.InputTokens == nil || *scan.InputTokens != 100 {
+		t.Fatalf("scan page = %+v", scan)
+	}
+	// 空页标记：成功、没有文字，同样记录模型。
+	if empty := parsed.Pages[2]; empty.Status != PageStatusDone || empty.Content != "" || empty.ModelID == nil {
+		t.Fatalf("empty page = %+v", empty)
+	}
+	if len(store.savedPages) != 2 || store.savedPages[0].PageNo != 2 || store.savedPages[1].PageNo != 3 {
+		t.Fatalf("saved pages = %+v", store.savedPages)
+	}
+	call := transcriber.calls[0]
+	if len(transcriber.calls) != 2 || call.ModelID != 20 || call.KnowledgeBaseID != 1 || call.MaxOutputTokens != visionMaxOutputTokens ||
+		!strings.Contains(call.System, domain.EmptyPageMarker) || len(renderer.edges) != 2 || renderer.edges[0] != 2000 {
+		t.Fatalf("calls = %+v edges=%v", transcriber.calls, renderer.edges)
+	}
+}
+
+func TestProcessorTranscriptionPageFailures(t *testing.T) {
+	inputs := []domain.PDFPageInput{{ImageCoverage: 1}, {Text: "04 案例", ImageCoverage: 1}, {ImageCoverage: 1}}
+	processor, store, renderer, transcriber := visionProcessor(t, inputs)
+	transcriber.results[1] = []transcribeResult{{err: ErrVisionInputRejected}, {err: ErrVisionInputRejected}}
+	transcriber.results[2] = []transcribeResult{{result: Transcription{Text: "部分文字", Truncated: true}}}
+	transcriber.results[3] = []transcribeResult{{result: Transcription{Text: "抱歉，我无法识别这张图片中的文字。"}}}
+	processor.RunOnce(context.Background())
+	if len(store.parsed) != 1 || len(store.retries) != 0 {
+		t.Fatalf("parsed=%d retries=%+v", len(store.parsed), store.retries)
+	}
+	parsed := store.parsed[0]
+	// 第 2 页截断，保留文字层里的兜底文字，正文因此不为空。
+	if parsed.FailedPageCount != 3 || parsed.Content != "\f04 案例\f" {
+		t.Fatalf("parsed = %+v", parsed)
+	}
+	for index, want := range []string{visionRejectedMessage, visionTruncatedMessage, visionRefusalMessage} {
+		if page := parsed.Pages[index]; page.Status != PageStatusFailed || failedMessage(page) != want {
+			t.Errorf("page %d = %+v", index+1, page)
+		}
+	}
+	// 被拒绝后缩小一级分辨率再试一次。
+	if renderer.edges[0] != 2000 || renderer.edges[1] != 1400 || len(transcriber.calls) != 4 || len(store.savedPages) != 0 {
+		t.Fatalf("edges=%v calls=%d saved=%d", renderer.edges, len(transcriber.calls), len(store.savedPages))
+	}
+}
+
+func TestProcessorTranscriptionResumes(t *testing.T) {
+	inputs := []domain.PDFPageInput{{ImageCoverage: 1}, {ImageCoverage: 1}}
+	processor, store, _, transcriber := visionProcessor(t, inputs)
+	model, tokens := int64(19), int64(50)
+	store.transcribed = map[int]ParsedPage{1: {PageNo: 1, Content: "上一轮已转写的文字", ModelID: &model, InputTokens: &tokens}}
+	processor.RunOnce(context.Background())
+	if len(transcriber.calls) != 1 || int(transcriber.calls[0].Image.Data[0]) != 2 {
+		t.Fatalf("calls = %+v", transcriber.calls)
+	}
+	first := store.parsed[0].Pages[0]
+	if first.Content != "上一轮已转写的文字" || first.ModelID == nil || *first.ModelID != 19 || *first.InputTokens != 50 {
+		t.Fatalf("reused page = %+v", first)
+	}
+}
+
+func TestProcessorTranscriptionFileFailures(t *testing.T) {
+	scans := []domain.PDFPageInput{{ImageCoverage: 1}, {ImageCoverage: 1}}
+	// 临时失败：整个文件退避重试，已转写的页面已经写回。
+	processor, store, _, transcriber := visionProcessor(t, scans)
+	transcriber.results[2] = []transcribeResult{{err: ErrVisionCallFailed}}
+	processor.RunOnce(context.Background())
+	if len(store.retries) != 1 || store.retries[0].status != ItemPending || store.retries[0].message != "调用视觉模型失败，稍后重试" ||
+		len(store.savedPages) != 1 || len(store.parsed) != 0 {
+		t.Fatalf("temporary failure: retries=%+v saved=%d parsed=%d", store.retries, len(store.savedPages), len(store.parsed))
+	}
+	// 页数超过上限：不调用模型，直接失败。
+	processor, store, _, transcriber = visionProcessor(t, []domain.PDFPageInput{{ImageCoverage: 1}, {ImageCoverage: 1}, {ImageCoverage: 1}, {ImageCoverage: 1}})
+	processor.RunOnce(context.Background())
+	if len(store.retries) != 1 || store.retries[0].status != ItemFailed || store.retries[0].message != "需要模型转写的页面有 4 页，超过上限 3" ||
+		len(transcriber.calls) != 0 {
+		t.Fatalf("page limit: retries=%+v calls=%d", store.retries, len(transcriber.calls))
+	}
+	// 视觉模型不可用：这一页及之后的页面都记为失败，不再调用；正文为空时文件失败。
+	processor, store, _, transcriber = visionProcessor(t, scans)
+	transcriber.results[1] = []transcribeResult{{err: ErrVisionModelUnavailable}}
+	processor.RunOnce(context.Background())
+	if len(transcriber.calls) != 1 || len(store.retries) != 1 || store.retries[0].status != ItemFailed || store.retries[0].message != "未识别到文字" {
+		t.Fatalf("model gone: calls=%d retries=%+v", len(transcriber.calls), store.retries)
+	}
+	// 逐页写回时发现文件已被接手：结果作废，不记失败。
+	processor, store, _, _ = visionProcessor(t, scans)
+	store.pageSaveLost = true
+	processor.RunOnce(context.Background())
+	if len(store.retries) != 0 || len(store.parsed) != 0 || len(store.completed) != 0 {
+		t.Fatalf("lost file: retries=%+v parsed=%d", store.retries, len(store.parsed))
+	}
+	// 没有绑定视觉模型的扫描件提示绑定后重新解析。
+	processor, store, _, transcriber = visionProcessor(t, scans)
+	store.config.VisionModelID = nil
+	processor.RunOnce(context.Background())
+	if len(store.retries) != 1 || store.retries[0].message != "未识别到文字；可在知识库设置里绑定视觉模型后重新解析" || len(transcriber.calls) != 0 {
+		t.Fatalf("no model: retries=%+v", store.retries)
 	}
 }

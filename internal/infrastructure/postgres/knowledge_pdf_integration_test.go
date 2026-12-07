@@ -103,7 +103,7 @@ VALUES ($1,1,'手册','手册.pdf','PDF',$2,$3,'LOCAL',$4,now(),'admin:1','admin
 		Scan(&status, &lastError, &attempts, &content); err != nil {
 		t.Fatal(err)
 	}
-	if status != "FAILED" || lastError == nil || *lastError != "未识别到文字，暂不支持扫描件" || attempts != 1 || content != nil {
+	if status != "FAILED" || lastError == nil || *lastError != "未识别到文字" || attempts != 1 || content != nil {
 		t.Fatalf("scanned pdf status=%s error=%v attempts=%d content=%v", status, lastError, attempts, content)
 	}
 	if scanPages, err := session.FilePages(ctx, 402); err != nil || len(scanPages) != 0 {

@@ -132,10 +132,13 @@ docker compose stop
 | `KNOWLEDGE_UPLOAD_READ_TIMEOUT` | `5m` | 大于 `0` 的 duration | 读取一次上传请求体的时限，替代普通接口的 `HTTP_BODY_READ_TIMEOUT`。 |
 | `KNOWLEDGE_WORKER_INTERVAL` | `5s` | 大于 `0` 的 duration | 后台处理任务的轮询间隔。 |
 | `KNOWLEDGE_WORKER_BATCH` | `4` | `1` 至 `64` 的整数 | 每轮领取的文章和文件数，也是每个实例的最大并发数。 |
-| `KNOWLEDGE_WORKER_LOCK_TTL` | `10m` | 大于 `KNOWLEDGE_EMBED_TIMEOUT` | 处理锁的有效期；处理中每隔三分之一有效期自动续期，实例退出未归还的项过期后由其他实例接手。 |
+| `KNOWLEDGE_WORKER_LOCK_TTL` | `10m` | 大于 `KNOWLEDGE_EMBED_TIMEOUT`、`KNOWLEDGE_PDF_PARSE_TIMEOUT` 和 `KNOWLEDGE_PDF_VISION_PAGE_TIMEOUT` | 处理锁的有效期；处理中每隔三分之一有效期自动续期，实例退出未归还的项过期后由其他实例接手。 |
 | `KNOWLEDGE_EMBED_TIMEOUT` | `60s` | 大于 `0` 的 duration | 单次向量化调用的超时。 |
 | `KNOWLEDGE_PDF_MAX_PAGES` | `500` | `1` 至 `5000` 的整数 | 单个 PDF 的页数上限，超出时直接标记失败。 |
 | `KNOWLEDGE_PDF_PARSE_TIMEOUT` | `2m` | 大于 `0` 的 duration，且小于 `KNOWLEDGE_WORKER_LOCK_TTL` | 单个 PDF 的解析超时。 |
+| `KNOWLEDGE_PDF_VISION_MAX_PAGES` | `50` | `1` 至 `1000` 的整数 | 单个 PDF 交给知识库视觉模型转写的扫描页、乱码页上限，超出时整份文件标记失败。 |
+| `KNOWLEDGE_PDF_VISION_PAGE_TIMEOUT` | `2m` | 大于 `0` 的 duration，且小于 `KNOWLEDGE_WORKER_LOCK_TTL` | 单页渲染加转写的超时。 |
+| `KNOWLEDGE_PDF_VISION_MAX_EDGE` | `2000` | `512` 至 `4096` 的整数 | 渲染页面图片的长边像素上限。 |
 
 - 镜像的工作目录是 `/app`，默认目录即 `/app/data/knowledge`，位于 `zentrola_data` 卷中，Compose 部署无需额外挂载。
 - Backend 启动时会创建该目录，并写入、读回、删除一个探测文件；目录不可写时直接退出，请检查挂载和权限。容器内以 `zentrola` 用户（uid 10001）运行，挂载宿主机目录时需允许该用户写入。

@@ -26,6 +26,10 @@ export default {
     rerankModel: '重排序模型',
     rerankNone: '不使用',
     rerankHint: '可选；检索时重排候选片段，可与向量模型使用不同服务商。更改后无需重新处理文档。',
+    visionModel: '视觉模型',
+    visionNone: '不使用',
+    visionHint:
+      '可选；只能选择支持图片输入的对话模型。PDF 的扫描页和乱码页交给它逐页转写，其余页面仍使用文字层。更改后只影响之后解析的文件，已有文件需要在文件列表中重新解析。',
     maxVectorDistance: '相关度阈值',
     maxVectorDistanceHint:
       '向量候选允许的最大余弦距离，0.01 至 2，默认 {value}。越小越严格，无关问题越容易返回空结果；关键词命中不受影响。不同向量模型的距离分布不同，可用检索测试调整。更改后无需重新处理文档。',
@@ -93,6 +97,7 @@ export default {
     name: '名称不能为空，且不超过 128 字节',
     description: '说明不超过 2000 字节',
     rerankModel: '请选择可用的重排序模型',
+    visionModel: '请选择可用的视觉模型',
     maxVectorDistance: '相关度阈值必须在 0.01 至 2 之间，最多两位小数',
     categoryName: '分类名称不能为空，且不超过 128 字节',
     sortOrder: '排序必须是整数',
@@ -169,13 +174,25 @@ export default {
     notParsed: '文件还在等待处理，解析出文字后可以预览。',
     notParsedFailed: '文件处理失败，没有可预览的文字。',
     failedPages:
-      '有 {count} 页是扫描页或文字层乱码，需要多模态模型转写，当前版本暂不支持；这些页的文字缺失或不完整。',
+      '有 {count} 页没能取得文字（扫描页或乱码页没有转写成功），这些页的文字缺失或不完整；可以检查知识库的视觉模型后重新解析。',
     pageSource: {
       TEXT_LAYER: '文字层',
-      VISION: '需要模型转写',
+      VISION: '模型转写',
       SKIPPED: '空白页',
     },
     pageFailed: '未转写',
+    pageModel: '{model} · 输入 {input} / 输出 {output} Token',
+    visionTokens: '模型转写共 {pages} 页，消耗输入 {input} / 输出 {output} Token。',
+    reparse: '重新解析',
+    reparseTitle: '重新解析“{name}”',
+    reparseHint:
+      '按知识库当前的视觉模型重新解析，完成后重新切块和向量化；旧切块保留到新结果写回时替换，期间仍可检索。',
+    reparseOnlyFailed: '只重做失败的页面',
+    reparseOnlyFailedHint: '复用已由模型转写成功的页面，只转写失败的页面，节省 Token。',
+    reparseAll: '全部重新解析',
+    reparseAllHint: '所有页面重新提取和转写，会再次消耗转写 Token。',
+    reparsed: '已重新排队解析',
+
     searchLabel: '搜索文件',
     searchPlaceholder: '按文件名或标题搜索',
     empty: '还没有文件',

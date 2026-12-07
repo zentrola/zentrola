@@ -35,6 +35,8 @@ var (
 	// ErrEmbeddingModelUnavailable 表示所选模型不是已启用、且只由一个服务商提供的向量模型。
 	ErrEmbeddingModelUnavailable = errors.New("embedding model unavailable for knowledge base")
 	ErrRerankModelUnavailable    = errors.New("rerank model unavailable for knowledge base")
+	// ErrVisionModelUnavailable 表示所选模型不是已启用、支持图片输入且有可用服务商的对话模型。
+	ErrVisionModelUnavailable = errors.New("vision model unavailable for knowledge base")
 	// ErrStateConflict 表示知识库当前状态不允许该操作，例如重新处理中停用、停用状态下修改配置。
 	ErrStateConflict = errors.New("knowledge base state conflict")
 	// ErrCategoryNotFound 表示引用的分类不存在或不属于该知识库（父分类、文章分类、筛选条件）。
@@ -48,11 +50,13 @@ var (
 	ErrCategoryCycle = errors.New("knowledge category cannot move into its own subtree")
 	// ErrNotRetryable 表示只有处理失败的文章或文件可以重试。
 	ErrNotRetryable = errors.New("knowledge item is not failed")
+	// ErrNotReparsable 表示只有处理完成或失败的 PDF 文件可以重新解析。
+	ErrNotReparsable = errors.New("knowledge file cannot be reparsed")
 )
 
 var publicErrors = []error{
-	ErrConflict, ErrNameExists, ErrEmbeddingModelUnavailable, ErrRerankModelUnavailable, ErrStateConflict,
-	ErrCategoryNotFound, ErrCategoryNameExists, ErrCategoryNotEmpty, ErrCategoryTooDeep, ErrCategoryCycle, ErrNotRetryable, ErrStoredFileMissing,
+	ErrConflict, ErrNameExists, ErrEmbeddingModelUnavailable, ErrRerankModelUnavailable, ErrVisionModelUnavailable, ErrStateConflict,
+	ErrCategoryNotFound, ErrCategoryNameExists, ErrCategoryNotEmpty, ErrCategoryTooDeep, ErrCategoryCycle, ErrNotRetryable, ErrNotReparsable, ErrStoredFileMissing,
 	ErrFileNameInvalid, ErrFileTypeUnsupported, ErrFileTooLarge, ErrFileEmpty, ErrFileInvalidPDF, ErrFileEncodingUnsupported,
 	ErrTooManyFiles, ErrSearchUnavailable,
 }
@@ -93,6 +97,12 @@ type RetrievalConfig struct {
 	MaxVectorDistance float64
 }
 
+// ParsingConfig 是解析 PDF 的配置。VisionModelID 为空时扫描页和乱码页不转写；修改后只影响之后的解析，
+// 不自动重新解析已有文件。
+type ParsingConfig struct {
+	VisionModelID *int64
+}
+
 type KnowledgeBase struct {
 	ID                  int64      `json:"id,string"`
 	Status              string     `json:"status"`
@@ -105,6 +115,9 @@ type KnowledgeBase struct {
 	RerankModelCode     *string    `json:"rerankModelCode"`
 	RerankModelName     *string    `json:"rerankModelName"`
 	MaxVectorDistance   float64    `json:"maxVectorDistance"`
+	VisionModelID       *int64     `json:"visionModelId,string"`
+	VisionModelCode     *string    `json:"visionModelCode"`
+	VisionModelName     *string    `json:"visionModelName"`
 	EmbeddingDimensions int        `json:"embeddingDimensions"`
 	EmbeddingVersion    int        `json:"embeddingVersion"`
 	ChunkTargetTokens   int        `json:"chunkTargetTokens"`
@@ -154,6 +167,7 @@ type KnowledgeBaseInput struct {
 	Name        string
 	Description string
 	RetrievalConfig
+	ParsingConfig
 	VectorConfig
 }
 
@@ -186,6 +200,14 @@ type RerankModel struct {
 	MappingCount int64
 }
 
+type VisionModel struct {
+	ID            int64
+	Status        string
+	Type          string
+	SupportsImage bool
+	MappingCount  int64
+}
+
 // KnowledgeBaseRecord 是写入用例需要的知识库当前配置（加锁读取）。
 type KnowledgeBaseRecord struct {
 	ID                  int64
@@ -195,6 +217,7 @@ type KnowledgeBaseRecord struct {
 	EmbeddingModelID    int64
 	RerankModelID       *int64
 	MaxVectorDistance   float64
+	VisionModelID       *int64
 	EmbeddingDimensions int
 	EmbeddingVersion    int
 	ChunkTargetTokens   int
@@ -225,6 +248,7 @@ type Reader interface {
 	KnowledgeBase(context.Context, int64) (KnowledgeBase, error)
 	EmbeddingModel(context.Context, int64) (EmbeddingModel, error)
 	RerankModel(context.Context, int64) (RerankModel, error)
+	VisionModel(context.Context, int64) (VisionModel, error)
 	ReindexEstimate(context.Context, int64) (ReindexEstimate, error)
 	KnowledgeBaseExists(context.Context, int64) (bool, error)
 	Categories(context.Context, int64) ([]Category, error)
@@ -251,6 +275,7 @@ type Writer interface {
 	LockKnowledgeBase(context.Context, int64) (KnowledgeBaseRecord, error)
 	CreateKnowledgeBase(context.Context, KnowledgeBaseRecord, time.Time) error
 	UpdateKnowledgeBaseRetrieval(context.Context, int64, RetrievalConfig, time.Time) error
+	UpdateKnowledgeBaseVision(context.Context, int64, *int64, time.Time) error
 	UpdateKnowledgeBaseInfo(context.Context, int64, string, string, time.Time) error
 	SetKnowledgeBaseStatus(context.Context, int64, string, time.Time) error
 	// ReconfigureKnowledgeBase 更新配置并把知识库置为重新处理中：删除全部切块，文章与文件全部重新排队。
@@ -281,6 +306,8 @@ type Writer interface {
 	// UpdateFile 写入标题、分类与排序；分类变化时同步切块的分类。
 	UpdateFile(ctx context.Context, before, after FileState, at time.Time) error
 	RetryFile(context.Context, int64, time.Time) error
+	// ReparseFile 清空 PDF 的正文与解析结果并重新排队；onlyFailedPages 为 true 时保留已转写成功的页面供复用。
+	ReparseFile(ctx context.Context, id int64, onlyFailedPages bool, at time.Time) error
 	// DeleteFile 物理删除文件记录（切块级联删除），返回原件路径；md/txt 没有原件时为空。
 	DeleteFile(context.Context, int64) (*string, error)
 	Audit(context.Context, Audit, appsec.RequestMeta) error

@@ -17,6 +17,10 @@ export interface KnowledgeBase {
   rerankModelId: string | null
   rerankModelCode: string | null
   rerankModelName: string | null
+  // 转写 PDF 扫描页和乱码页的视觉模型，未绑定时为 null。
+  visionModelId: string | null
+  visionModelCode: string | null
+  visionModelName: string | null
   maxVectorDistance: number
   embeddingDimensions: number
   embeddingVersion: number
@@ -54,6 +58,11 @@ export interface VectorConfig {
 export interface RetrievalConfig {
   rerankModelId: string | null
   maxVectorDistance: number
+}
+
+// 解析 PDF 的设置，不触发重新处理；修改后只影响之后解析的文件。
+export interface ParsingConfig {
+  visionModelId: string | null
 }
 
 export interface ReindexEstimate {
@@ -144,6 +153,12 @@ export interface KnowledgeFilePage {
   contentChars: number
   lastError: string | null
   parserVersion: number
+  // 转写这一页的视觉模型与 Token，没有调用模型时为 null。
+  modelId: string | null
+  modelCode: string | null
+  modelName: string | null
+  inputTokens: number | null
+  outputTokens: number | null
 }
 
 export interface KnowledgeChunk {
@@ -228,12 +243,18 @@ const searchTimeoutMs = 60 * 1000
 export const knowledgeApi = {
   allBases: (signal?: AbortSignal) => all<KnowledgeBase>('/knowledge-bases', { signal }),
   getBase: (id: string) => api<KnowledgeBase>(base(id)),
-  createBase: (body: { name: string; description: string } & RetrievalConfig & VectorConfig) =>
-    api<KnowledgeBase>('/knowledge-bases', 'POST', body),
-  // 名称、说明与检索设置在同一事务中保存；retrieval 不传时不修改检索设置。
+  createBase: (
+    body: { name: string; description: string } & RetrievalConfig & ParsingConfig & VectorConfig,
+  ) => api<KnowledgeBase>('/knowledge-bases', 'POST', body),
+  // 名称、说明、检索与解析设置在同一事务中保存；retrieval、parsing 不传时不修改。
   updateBase: (
     id: string,
-    body: { name: string; description: string; retrieval?: RetrievalConfig },
+    body: {
+      name: string
+      description: string
+      retrieval?: RetrievalConfig
+      parsing?: ParsingConfig
+    },
   ) => api<KnowledgeBase>(base(id), 'PATCH', body),
   estimate: (id: string, body: VectorConfig) =>
     api<ReindexEstimate>(`${base(id)}/reindex-estimate`, 'POST', body),
@@ -242,7 +263,9 @@ export const knowledgeApi = {
     config: VectorConfig,
     info?: { name: string; description: string },
     retrieval?: RetrievalConfig,
-  ) => api<KnowledgeBase>(`${base(id)}/reconfigure`, 'POST', { ...config, info, retrieval }),
+    parsing?: ParsingConfig,
+  ) =>
+    api<KnowledgeBase>(`${base(id)}/reconfigure`, 'POST', { ...config, info, retrieval, parsing }),
   setBaseStatus: (id: string, enabled: boolean) =>
     api<KnowledgeBase>(`${base(id)}/status`, 'POST', { status: enabled ? 'ACTIVE' : 'DISABLED' }),
   deleteBase: (id: string) => api<void>(base(id), 'DELETE'),
@@ -291,6 +314,9 @@ export const knowledgeApi = {
   updateFile: (id: string, body: { title: string; categoryId: string | null; sortOrder: number }) =>
     api<KnowledgeFile>(file(id), 'PATCH', body),
   retryFile: (id: string) => api<KnowledgeFile>(`${file(id)}/retry`, 'POST'),
+  // 重新解析 PDF；onlyFailedPages 为 true 时复用已转写成功的页面，只重做失败的页面。
+  reparseFile: (id: string, onlyFailedPages: boolean) =>
+    api<KnowledgeFile>(`${file(id)}/reparse`, 'POST', { onlyFailedPages }),
   deleteFile: (id: string) => api<void>(file(id), 'DELETE'),
   fileChunks: (id: string) => api<KnowledgeChunk[]>(`${file(id)}/chunks`),
   filePages: (id: string) => api<KnowledgeFilePage[]>(`${file(id)}/pages`),
