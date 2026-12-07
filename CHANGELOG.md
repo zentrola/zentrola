@@ -4,6 +4,28 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [1.5.2] - 2026-12-07
+
+### Fixed / 修复
+
+- Chat Completions requests routed to Google's OpenAI-compatible endpoint (`generativelanguage.googleapis.com/v1beta/openai` or `/v1/openai`) no longer fail when the client sends `store: false` or `store: null`; the unsupported field is removed before forwarding. Requests with `store: true` are rejected as invalid instead of being sent upstream.
+- 转发到 Google OpenAI 兼容地址（`generativelanguage.googleapis.com/v1beta/openai` 或 `/v1/openai`）的 Chat Completions 请求在客户端携带 `store: false` 或 `store: null` 时不再失败：转发前会移除上游不支持的该字段；携带 `store: true` 的请求直接按参数错误拒绝，不会发往上游。
+
+### Release / 发布
+
+- The release workflow only moves the `latest` image tag when the version is the highest non-prerelease release tag, so patches to an older release line no longer move `latest` backwards.
+- 发布工作流只在当前版本是全部正式版 tag 中最高的版本时更新 `latest` 镜像标签，旧版本线的补丁不再让 `latest` 回退。
+
+### Documentation / 文档
+
+- The README now defaults to Chinese, with the English version in `README.en.md`, and each language shows its own console screenshot.
+- README 默认显示中文，英文版移至 `README.en.md`，并按语言展示对应的管理界面截图。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. There are no database migrations, API changes, or configuration changes.
+- 同时替换 Backend 与 Admin Web 即可，没有数据库迁移、接口变化或配置变化。
+
 ## [1.5.1] - 2026-11-30
 
 ### Fixed / 修复
