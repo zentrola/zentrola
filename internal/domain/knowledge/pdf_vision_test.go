@@ -30,6 +30,28 @@ func TestCleanTranscription(t *testing.T) {
 	}
 }
 
+func TestLooksIncomplete(t *testing.T) {
+	tests := []struct {
+		name, text string
+		want       bool
+	}{
+		{"plain text", "# 标题\n\n正文", false},
+		{"complete table", "| a | b |\n|---|---|\n| 1 | 2 |", false},
+		{"text after table", "| a | b |\n|---|---|\n| 1 | 2 |\n\n来源：某机构", false},
+		{"cut rule", "# 数据指标定义\n\n| 分类 | 指标名称 |\n|--------|-----------", true},
+		{"cut row", "| a | b |\n|---|---|\n| 1 | 2 和", true},
+		{"header and rule only", "说明\n\n| a | b |\n|---|---|", true},
+		{"bare pipe", "正文\n|", true},
+		{"rule alone", "|---|---|", false},
+		{"blockquote chart", "> [图表] 标题；柱状图\n> - A 1", false},
+	}
+	for _, tt := range tests {
+		if got := LooksIncomplete(tt.text); got != tt.want {
+			t.Errorf("%s: LooksIncomplete(%q) = %v, want %v", tt.name, tt.text, got, tt.want)
+		}
+	}
+}
+
 func TestLooksLikeRefusal(t *testing.T) {
 	long := ""
 	for range 30 {

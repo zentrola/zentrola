@@ -57,6 +57,25 @@ func compactTableRow(line string) string {
 	return tablePaddingAfter.ReplaceAllString(row, "| ")
 }
 
+// LooksIncomplete 判断转写结果是否在表格中途结束：最后一行是没写完的表格行（以 | 开头却不以 | 结尾），
+// 或者表格只写了表头和分隔行就结束了。模型偶尔在补对齐空格、横线时提前停止输出，这时并不报告截断，
+// 表格内容却全部丢失。content 应是 CleanTranscription 整理过的文字。
+func LooksIncomplete(content string) bool {
+	lines := strings.Split(strings.TrimSpace(content), "\n")
+	last := strings.TrimSpace(lines[len(lines)-1])
+	if !strings.HasPrefix(last, "|") {
+		return false
+	}
+	if len(last) < 2 || !strings.HasSuffix(last, "|") {
+		return true
+	}
+	if !tableRule.MatchString(last) || len(lines) < 2 {
+		return false
+	}
+	header := strings.TrimSpace(lines[len(lines)-2])
+	return strings.HasPrefix(header, "|") && !tableRule.MatchString(header)
+}
+
 // refusalPhrases 是模型拒绝转写或只给说明时的常见开头特征，只用于判断很短的输出。
 var refusalPhrases = []string{
 	"无法识别", "无法转写", "无法读取", "无法辨认", "抱歉", "对不起",
