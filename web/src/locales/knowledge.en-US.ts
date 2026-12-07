@@ -35,6 +35,8 @@ export default {
       'Optional. Reranks retrieved text and can use a different provider from embeddings. Changing it does not reprocess documents.',
     visionModel: 'Vision model',
     visionNone: 'Do not use',
+    visionSearch: 'Search by model name, code, or publisher',
+    visionNoMatches: 'No matching vision models',
     visionHint:
       'Optional. Only chat models that accept images can be used. Scanned or garbled PDF pages are transcribed by it page by page; other pages keep using the text layer. Changes only affect files parsed later; reparse existing files from the file list.',
     maxVectorDistance: 'Relevance threshold',
