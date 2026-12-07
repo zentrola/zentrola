@@ -40,6 +40,17 @@ var (
 	ErrVisionCallFailed = errors.New("vision call failed")
 )
 
+// VisionCallError 是调用视觉模型临时失败的原因，同时匹配 ErrVisionCallFailed。Code 是网关的稳定错误码，
+// RequestID 用于在网关与上游的诊断日志里找到这次调用；两者都不含凭据或上游原文。
+type VisionCallError struct {
+	Code, RequestID string
+	Err             error
+}
+
+func (e *VisionCallError) Error() string { return "vision call failed: " + e.Code }
+
+func (e *VisionCallError) Unwrap() []error { return []error{ErrVisionCallFailed, e.Err} }
+
 // VisionPageLimitError 表示需要模型转写的页数超过上限；重试也不会成功，管理员调大上限后重新解析。
 type VisionPageLimitError struct {
 	Pages, Limit int

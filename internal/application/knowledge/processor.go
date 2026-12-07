@@ -393,9 +393,10 @@ func (p *Processor) handle(ctx context.Context, item WorkItem) {
 		p.logger.WarnContext(ctx, "knowledge item failure could not be recorded", "source_type", item.Source, "source_id", item.ID,
 			"error_code", "KNOWLEDGE_PROCESS_RECORD_FAILED")
 	}
-	p.logger.WarnContext(ctx, "knowledge item processing failed", "source_type", item.Source, "source_id", item.ID,
+	fields := []any{"source_type", item.Source, "source_id", item.ID,
 		"knowledge_base_id", item.KnowledgeBaseID, "attempt", item.Attempt, "status", status, "reason", message,
-		"error_code", "KNOWLEDGE_PROCESS_FAILED")
+		"error_code", "KNOWLEDGE_PROCESS_FAILED"}
+	p.logger.WarnContext(ctx, "knowledge item processing failed", append(fields, failureCause(err)...)...)
 }
 
 // keepLock 在处理期间每隔锁有效期的三分之一续期一次处理锁，避免大文件处理超过锁有效期后被其他实例重复领取。
@@ -448,9 +449,12 @@ func permanentFailure(err error) bool {
 func failureMessage(err error) string {
 	var embedErr *EmbedError
 	var limitErr *VisionPageLimitError
+	var visionErr *VisionCallError
 	switch {
 	case errors.As(err, &limitErr):
 		return fmt.Sprintf("需要模型转写的页面有 %d 页，超过上限 %d", limitErr.Pages, limitErr.Limit)
+	case errors.As(err, &visionErr) && visionErr.Code != "":
+		return truncateRunes(fmt.Sprintf("调用视觉模型失败（%s），稍后重试", visionErr.Code), maxLastErrorRuneCount)
 	case errors.Is(err, ErrVisionCallFailed):
 		return "调用视觉模型失败，稍后重试"
 	case errors.Is(err, errTranscribedEmpty):
@@ -479,6 +483,27 @@ func failureMessage(err error) string {
 		return invalidConfigMessage
 	default:
 		return unavailableMessage
+	}
+}
+
+// failureCause 给处理失败日志补充底层原因：错误类型，以及视觉模型调用的网关错误码和请求号，
+// 用请求号可以在网关与上游的诊断日志里找到具体失败原因。不记录错误原文，避免带出上游返回的内容。
+func failureCause(err error) []any {
+	var visionErr *VisionCallError
+	if errors.As(err, &visionErr) {
+		return []any{"cause_type", rootErrorType(visionErr.Err), "cause_code", visionErr.Code, "upstream_request_id", visionErr.RequestID}
+	}
+	return []any{"cause_type", rootErrorType(err)}
+}
+
+// rootErrorType 沿单一包装链找到最底层的错误并返回其类型名。
+func rootErrorType(err error) string {
+	for {
+		next := errors.Unwrap(err)
+		if next == nil {
+			return fmt.Sprintf("%T", err)
+		}
+		err = next
 	}
 }
 

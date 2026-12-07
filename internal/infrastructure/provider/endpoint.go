@@ -70,6 +70,14 @@ func resolvePublicAddresses(ctx context.Context, resolver ipResolver, host strin
 	return resolveEndpointAddresses(ctx, resolver, host, catalog.NetworkScopePublic)
 }
 
+// DisallowedAddressError 表示上游地址（字面量或本机 DNS 解析结果）不在服务商网络范围允许的地址内，连接前即被拒绝。
+// Address 是被拒绝的 IP，可以写入诊断日志：本机代理的 fake-ip（198.18.0.0/15）就会以这种方式失败。
+type DisallowedAddressError struct{ Address string }
+
+func (e *DisallowedAddressError) Error() string {
+	return "endpoint resolved to a disallowed address " + e.Address
+}
+
 func resolveEndpointAddresses(ctx context.Context, resolver ipResolver, host, networkScope string) ([]net.IPAddr, error) {
 	networkScope = normalizedNetworkScope(networkScope)
 	if !catalog.ValidNetworkScope(networkScope) {
@@ -77,7 +85,7 @@ func resolveEndpointAddresses(ctx context.Context, resolver ipResolver, host, ne
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		if !endpointIPAllowed(ip, networkScope) {
-			return nil, errors.New("endpoint resolved to a disallowed address")
+			return nil, &DisallowedAddressError{Address: ip.String()}
 		}
 		return []net.IPAddr{{IP: ip}}, nil
 	}
@@ -90,7 +98,7 @@ func resolveEndpointAddresses(ctx context.Context, resolver ipResolver, host, ne
 	}
 	for _, address := range addresses {
 		if !endpointIPAllowed(address.IP, networkScope) {
-			return nil, errors.New("endpoint resolved to a disallowed address")
+			return nil, &DisallowedAddressError{Address: address.IP.String()}
 		}
 	}
 	return addresses, nil

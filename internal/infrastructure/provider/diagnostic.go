@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"reflect"
 	"strings"
@@ -45,11 +46,30 @@ func DiagnoseNetworkError(err error) NetworkDiagnostic {
 		diagnostic.ErrorType = reflect.TypeOf(root).String()
 	}
 	diagnostic.Detail = redactedFailureDetail(diagnostic.Kind)
+	var disallowed *DisallowedAddressError
+	if errors.As(err, &disallowed) {
+		diagnostic.Detail = disallowedAddressDetail(disallowed.Address)
+	}
 	return diagnostic
 }
 
+// fakeIPPrefix 是 RFC 2544 基准测试地址段，代理软件的 fake-ip 模式常把域名解析到这里。
+var fakeIPPrefix = netip.MustParsePrefix("198.18.0.0/15")
+
+// disallowedAddressDetail 说明被拒绝的地址；落在 fake-ip 地址段时提示检查本机代理，这是最常见的原因。
+func disallowedAddressDetail(address string) string {
+	detail := "upstream address " + address + " is not allowed for the provider network scope"
+	if ip, err := netip.ParseAddr(address); err == nil && fakeIPPrefix.Contains(ip.Unmap()) {
+		detail += "; 198.18.0.0/15 is usually a proxy fake-IP, resolve the provider host directly or configure an outbound proxy"
+	}
+	return detail
+}
+
 func networkFailureKind(err error) string {
+	var disallowed *DisallowedAddressError
 	switch {
+	case errors.As(err, &disallowed):
+		return "disallowed_address"
 	case errors.Is(err, ErrProxyAuthentication):
 		return "proxy_auth"
 	case errors.Is(err, context.Canceled):

@@ -1,9 +1,11 @@
 package knowledge
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -593,6 +595,20 @@ func TestProcessorTranscriptionFileFailures(t *testing.T) {
 	if len(store.retries) != 1 || store.retries[0].status != ItemPending || store.retries[0].message != "调用视觉模型失败，稍后重试" ||
 		len(store.savedPages) != 1 || len(store.parsed) != 0 {
 		t.Fatalf("temporary failure: retries=%+v saved=%d parsed=%d", store.retries, len(store.savedPages), len(store.parsed))
+	}
+	// 带网关错误码的临时失败：失败原因显示错误码，日志记下错误码和请求号，便于在网关日志里找到具体原因。
+	processor, store, _, transcriber = visionProcessor(t, scans)
+	var logs bytes.Buffer
+	processor.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	transcriber.results[1] = []transcribeResult{{err: &VisionCallError{Code: "UPSTREAM_UNAVAILABLE", RequestID: "kb_test", Err: errors.New("upstream detail")}}}
+	processor.RunOnce(context.Background())
+	if len(store.retries) != 1 || store.retries[0].status != ItemPending ||
+		store.retries[0].message != "调用视觉模型失败（UPSTREAM_UNAVAILABLE），稍后重试" {
+		t.Fatalf("coded failure: retries=%+v", store.retries)
+	}
+	if line := logs.String(); !strings.Contains(line, "cause_code=UPSTREAM_UNAVAILABLE") || !strings.Contains(line, "upstream_request_id=kb_test") ||
+		!strings.Contains(line, "cause_type=*errors.errorString") || strings.Contains(line, "upstream detail") {
+		t.Fatalf("failure log = %s", line)
 	}
 	// 页数超过上限：不调用模型，直接失败。
 	processor, store, _, transcriber = visionProcessor(t, []domain.PDFPageInput{{ImageCoverage: 1}, {ImageCoverage: 1}, {ImageCoverage: 1}, {ImageCoverage: 1}})
