@@ -13,6 +13,12 @@ func TestCleanTranscription(t *testing.T) {
 		{"fenced empty marker", "```\n" + EmptyPageMarker + "\n```", "", true},
 		{"form feed", "上一页\f下一页", "上一页\n下一页", false},
 		{"inner fence kept", "说明\n```go\nx\n```", "说明\n```go\nx\n```", false},
+		{"table padding", "| 分类   | 指标名称     |\n|--------|:------------:|\n|        | 总得分       |",
+			"| 分类 | 指标名称 |\n|---|:---:|\n| | 总得分 |", false},
+		{"compact table kept", "| a | b |\n|---|---|\n| $|x|$ | 1 |", "| a | b |\n|---|---|\n| $|x|$ | 1 |", false},
+		{"spaced rule", "| --- | :-----: |", "|---|:---:|", false},
+		{"indented table", "  |  a  |  b  |", "| a | b |", false},
+		{"not a table", "正文  |  不是表格", "正文  |  不是表格", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
