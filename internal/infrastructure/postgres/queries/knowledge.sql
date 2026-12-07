@@ -145,8 +145,14 @@ FROM knowledge_file f WHERE f.id=$1;
 -- 详情含正文（md/txt 为解码后的原文，PDF 为解析出的文字，未解析时为空），用于预览。
 SELECT f.id,f.knowledge_base_id,f.category_id,f.status,f.title,f.file_name,f.file_type,f.file_size,f.file_hash,
        f.page_count,f.content_size,f.sort_order,f.chunk_count,f.token_count,f.attempt_count,f.last_error,
-       f.parsed_at,f.processed_at,f.created_at,f.updated_at,f.content,f.content_hash
+       f.parsed_at,f.processed_at,f.created_at,f.updated_at,f.content,f.content_hash,f.failed_page_count
 FROM knowledge_file f WHERE f.id=$1;
+
+-- name: KnowledgeFilePages :many
+-- PDF 逐页解析结果，按页码排序；解析版本 3 之前的文件没有记录。
+SELECT page_no,source,status,text_chars,garbled_ratio,image_coverage,invisible_text,char_length(content)::integer AS content_chars,
+       last_error,parser_version
+FROM knowledge_file_page WHERE knowledge_file_id=$1 ORDER BY page_no;
 
 -- name: KnowledgeFileSource :one
 -- 下载所需的来源：PDF 读原件，md/txt 返回入库的正文。

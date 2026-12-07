@@ -228,6 +228,15 @@ func (q *Queries) DeleteKnowledgeFileChunks(ctx context.Context, knowledgeFileID
 	return err
 }
 
+const deleteKnowledgeFilePages = `-- name: DeleteKnowledgeFilePages :exec
+DELETE FROM knowledge_file_page WHERE knowledge_file_id=$1
+`
+
+func (q *Queries) DeleteKnowledgeFilePages(ctx context.Context, knowledgeFileID int64) error {
+	_, err := q.db.Exec(ctx, deleteKnowledgeFilePages, knowledgeFileID)
+	return err
+}
+
 const extendKnowledgeArticleLock = `-- name: ExtendKnowledgeArticleLock :execrows
 UPDATE knowledge_article SET locked_until=$1
 WHERE id=$2 AND status='PROCESSING' AND locked_by=$3
@@ -654,19 +663,21 @@ func (q *Queries) RetryLaterKnowledgeFile(ctx context.Context, arg RetryLaterKno
 
 const saveParsedKnowledgeFile = `-- name: SaveParsedKnowledgeFile :execrows
 UPDATE knowledge_file SET content=$1,content_hash=$2,content_size=$3,
-    page_count=$4,parser_version=$5,parsed_at=$6
-WHERE id=$7 AND status='PROCESSING' AND locked_by=$8 AND content IS NULL
+    page_count=$4,parser_version=$5,parsed_at=$6,
+    failed_page_count=$7
+WHERE id=$8 AND status='PROCESSING' AND locked_by=$9 AND content IS NULL
 `
 
 type SaveParsedKnowledgeFileParams struct {
-	Content       *string
-	ContentHash   *string
-	ContentSize   *int32
-	PageCount     *int32
-	ParserVersion *int32
-	Now           pgtype.Timestamptz
-	ID            int64
-	Owner         *string
+	Content         *string
+	ContentHash     *string
+	ContentSize     *int32
+	PageCount       *int32
+	ParserVersion   *int32
+	Now             pgtype.Timestamptz
+	FailedPageCount int32
+	ID              int64
+	Owner           *string
 }
 
 // 写回 PDF 解析出的文字；只有仍由本实例持有、尚无正文的文件才写入。重新处理不会重新解析。
@@ -678,6 +689,7 @@ func (q *Queries) SaveParsedKnowledgeFile(ctx context.Context, arg SaveParsedKno
 		arg.PageCount,
 		arg.ParserVersion,
 		arg.Now,
+		arg.FailedPageCount,
 		arg.ID,
 		arg.Owner,
 	)

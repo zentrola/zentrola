@@ -103,13 +103,38 @@ type ProcessingStore interface {
 	FinishReindexing(ctx context.Context) (int, error)
 }
 
-// ParsedPDF 是解析并规范化后的 PDF 正文。
+// ParsedPDF 是解析并规范化后的 PDF 正文与每页的判断结果。
 type ParsedPDF struct {
 	Content       string
 	ContentHash   string
 	PageCount     int
 	ParserVersion int
+	Pages         []ParsedPage
+	// FailedPageCount 是没能取得文字的页数（需要多模态转写但尚未转写的页面）。
+	FailedPageCount int
 }
+
+// 每页的处理状态。
+const (
+	PageStatusDone   = "DONE"
+	PageStatusFailed = "FAILED"
+)
+
+// ParsedPage 是一页的来源、处理状态、判断指标和规范化后的文字。
+type ParsedPage struct {
+	PageNo    int
+	Source    domain.PageSource
+	Status    string
+	Metrics   domain.PageMetrics
+	Content   string
+	LastError *string
+}
+
+// 需要多模态转写的页面在转写功能上线前的失败说明；保留了文字层兜底文字的页面用 visionPartialMessage。
+const (
+	visionPendingMessage = "这一页是扫描件或文字层是乱码，需要多模态模型转写，当前版本暂不支持"
+	visionPartialMessage = "这一页以图片为主，需要多模态模型转写；当前只保留了文字层里的少量文字"
+)
 
 // EmbedInput 是一次内部向量化请求，用量记在知识库名下。
 type EmbedInput struct {
@@ -619,7 +644,17 @@ func (p *Processor) indexCurrent(ctx context.Context, config ProcessingConfig) b
 	return false
 }
 
-// parsePDF 读取原件、提取文字并规范化后写回正文。返回 applied=false 表示文件已被其他实例接手或删除，本次作废。
+func countPages(pages []domain.ParsedPDFPage, source domain.PageSource) int {
+	count := 0
+	for _, page := range pages {
+		if page.Source == source {
+			count++
+		}
+	}
+	return count
+}
+
+// parsePDF 读取原件，逐页提取文字并判断来源，把文字层页面规范化后连同每页结果写回。返回 applied=false 表示文件已被其他实例接手或删除，本次作废。
 func (p *Processor) parsePDF(ctx context.Context, item WorkItem) (ParsedPDF, bool, error) {
 	if p.pdf == nil || item.FileType != FileTypePDF || item.StorageKey == nil {
 		return ParsedPDF{}, false, errUnparsedPDF
@@ -634,7 +669,7 @@ func (p *Processor) parsePDF(ctx context.Context, item WorkItem) (ParsedPDF, boo
 		return ParsedPDF{}, false, err
 	}
 	parseCtx, cancel := context.WithTimeout(ctx, p.pdf.timeout)
-	pages, err := p.pdf.extractor.Extract(parseCtx, data, p.pdf.maxPages)
+	inputs, err := p.pdf.extractor.Extract(parseCtx, data, p.pdf.maxPages)
 	cancel()
 	if err != nil {
 		// 进程退出导致的中断按归还处理，而不是解析超时。
@@ -643,11 +678,27 @@ func (p *Processor) parsePDF(ctx context.Context, item WorkItem) (ParsedPDF, boo
 		}
 		return ParsedPDF{}, false, err
 	}
-	content, err := domain.NormalizePDFPages(pages)
+	content, pages, err := domain.ParsePDFPages(inputs, domain.DefaultRouteThresholds)
 	if err != nil {
+		if errors.Is(err, domain.ErrNoTextLayer) {
+			p.logger.InfoContext(ctx, "knowledge pdf has no usable text", "source_id", item.ID, "knowledge_base_id", item.KnowledgeBaseID,
+				"pages", len(pages), "vision_pages", countPages(pages, domain.PageVision), "skipped_pages", countPages(pages, domain.PageSkipped))
+		}
 		return ParsedPDF{}, false, err
 	}
-	parsed := ParsedPDF{Content: content, ContentHash: contentHash(content), PageCount: len(pages), ParserVersion: domain.PDFParserVersion}
+	parsed := ParsedPDF{Content: content, ContentHash: contentHash(content), PageCount: len(pages), ParserVersion: domain.PDFParserVersion,
+		Pages: make([]ParsedPage, len(pages))}
+	for index, page := range pages {
+		parsed.Pages[index] = ParsedPage{PageNo: page.PageNo, Source: page.Source, Status: PageStatusDone, Metrics: page.Metrics, Content: page.Content}
+		if page.Source == domain.PageVision {
+			message := visionPendingMessage
+			if page.Content != "" {
+				message = visionPartialMessage
+			}
+			parsed.Pages[index].Status, parsed.Pages[index].LastError = PageStatusFailed, &message
+			parsed.FailedPageCount++
+		}
+	}
 	applied, err := p.store.SaveParsedPDF(ctx, p.options.Owner, item, parsed, p.businessTime())
 	if err == nil && !applied {
 		p.logger.InfoContext(ctx, "knowledge pdf parse result discarded", "source_id", item.ID, "knowledge_base_id", item.KnowledgeBaseID)

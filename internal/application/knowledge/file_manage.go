@@ -44,6 +44,24 @@ func (s *Service) FileChunks(ctx context.Context, actor admin.Identity, id int64
 	return result, err
 }
 
+// FilePages 返回 PDF 的逐页解析结果，用于排查哪些页面没能取得文字；md/txt 和解析版本 3 之前的 PDF 返回空列表。
+func (s *Service) FilePages(ctx context.Context, actor admin.Identity, id int64) ([]FilePageView, error) {
+	if id <= 0 {
+		return nil, appsec.ErrInvalidArgument
+	}
+	var result []FilePageView
+	err := s.store.Read(ctx, actor, func(r Reader) error {
+		var err error
+		if result, err = r.FilePages(ctx, id); err != nil || len(result) > 0 {
+			return err
+		}
+		// 没有逐页记录时确认文件存在，区分“没有记录”与“不存在”。
+		_, err = r.File(ctx, id)
+		return err
+	})
+	return result, err
+}
+
 // UpdateFile 修改文件的标题、分类与排序；内容只读，修改后不重新处理。移动分类时同步更新切块的分类。
 // 没有变化时不写入、不记操作日志。
 func (s *Service) UpdateFile(ctx context.Context, actor admin.Identity, id int64, input FileInput, meta appsec.RequestMeta) (File, error) {

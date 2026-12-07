@@ -371,6 +371,10 @@ func (f *fakeStore) FileChunks(context.Context, int64) ([]ChunkView, error) {
 	return []ChunkView{}, nil
 }
 
+func (f *fakeStore) FilePages(context.Context, int64) ([]FilePageView, error) {
+	return []FilePageView{}, nil
+}
+
 func (f *fakeStore) LockFile(_ context.Context, id int64) (FileState, error) {
 	r, ok := f.files[id]
 	if !ok {
@@ -478,5 +482,11 @@ func TestDeleteFileKeepsSharedOriginal(t *testing.T) {
 	}
 	if _, err := service.FileChunks(context.Background(), actor, text.File.ID); !errors.Is(err, appsec.ErrNotFound) {
 		t.Fatalf("chunks of deleted file error = %v", err)
+	}
+	if _, err := service.FilePages(context.Background(), actor, text.File.ID); !errors.Is(err, appsec.ErrNotFound) {
+		t.Fatalf("pages of deleted file error = %v", err)
+	}
+	if _, err := service.FilePages(context.Background(), actor, 0); !errors.Is(err, appsec.ErrInvalidArgument) {
+		t.Fatalf("pages of invalid id error = %v", err)
 	}
 }

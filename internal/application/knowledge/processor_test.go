@@ -297,21 +297,29 @@ func TestProcessorStartAndClose(t *testing.T) {
 	}
 }
 
+// fakeExtractor 返回 inputs；inputs 为空时把 pages 当作只有文字层的页面。
 type fakeExtractor struct {
-	pages []string
-	err   error
-	calls int
+	pages  []string
+	inputs []domain.PDFPageInput
+	err    error
+	calls  int
 }
 
-func (f *fakeExtractor) Extract(_ context.Context, data []byte, maxPages int) ([]string, error) {
+func (f *fakeExtractor) Extract(_ context.Context, data []byte, maxPages int) ([]domain.PDFPageInput, error) {
 	f.calls++
 	if f.err != nil {
 		return nil, f.err
 	}
-	if len(f.pages) > maxPages {
+	inputs := f.inputs
+	if inputs == nil {
+		for _, page := range f.pages {
+			inputs = append(inputs, domain.PDFPageInput{Text: page})
+		}
+	}
+	if len(inputs) > maxPages {
 		return nil, ErrPDFTooManyPages
 	}
-	return f.pages, nil
+	return inputs, nil
 }
 
 func pdfProcessor(t *testing.T, extractor *fakeExtractor) (*Processor, *fakeProcessingStore, *memoryFiles) {
@@ -340,6 +348,11 @@ func TestProcessorParsesPDF(t *testing.T) {
 		store.parsed[0].Content != page+"\f"+page || store.parsed[0].ContentHash != contentHash(page+"\f"+page) {
 		t.Fatalf("parsed = %+v", store.parsed)
 	}
+	if pages := store.parsed[0].Pages; len(pages) != 2 || store.parsed[0].FailedPageCount != 0 ||
+		pages[0].PageNo != 1 || pages[0].Source != domain.PageTextLayer || pages[0].Status != PageStatusDone || pages[0].Content != page ||
+		pages[1].PageNo != 2 || pages[1].Content != page {
+		t.Fatalf("parsed pages = %+v", store.parsed[0].Pages)
+	}
 	if len(store.completed) != 1 || len(store.retries) != 0 {
 		t.Fatalf("completed=%d retries=%+v", len(store.completed), store.retries)
 	}
@@ -357,21 +370,51 @@ func TestProcessorParsesPDF(t *testing.T) {
 	}
 }
 
+func TestProcessorPDFMixedPages(t *testing.T) {
+	page := "这一页有正常的文字层，按文字层处理，不需要多模态模型转写。"
+	extractor := &fakeExtractor{inputs: []domain.PDFPageInput{
+		{Text: page}, {ImageCoverage: 1}, {Text: ""}, {Text: page}, {Text: "04 案例", ImageCoverage: 1},
+	}}
+	processor, store, _ := pdfProcessor(t, extractor)
+	store.items = []WorkItem{pdfItem(1)}
+	processor.RunOnce(context.Background())
+	if len(store.parsed) != 1 || len(store.completed) != 1 || len(store.retries) != 0 {
+		t.Fatalf("parsed=%d completed=%d retries=%+v", len(store.parsed), len(store.completed), store.retries)
+	}
+	parsed := store.parsed[0]
+	if parsed.FailedPageCount != 2 || parsed.PageCount != 5 || parsed.Content != strings.Join([]string{page, "", "", page, "04 案例"}, "\f") {
+		t.Fatalf("parsed = %+v", parsed)
+	}
+	scan, blank := parsed.Pages[1], parsed.Pages[2]
+	if scan.Source != domain.PageVision || scan.Status != PageStatusFailed || scan.LastError == nil || *scan.LastError != visionPendingMessage ||
+		scan.Metrics.ImageCoverage != 1 || scan.Content != "" {
+		t.Fatalf("scan page = %+v", scan)
+	}
+	if slide := parsed.Pages[4]; slide.Source != domain.PageVision || slide.Status != PageStatusFailed || slide.Content != "04 案例" ||
+		slide.LastError == nil || *slide.LastError != visionPartialMessage {
+		t.Fatalf("slide page = %+v", slide)
+	}
+	if blank.Source != domain.PageSkipped || blank.Status != PageStatusDone || blank.LastError != nil {
+		t.Fatalf("blank page = %+v", blank)
+	}
+}
+
 func TestProcessorPDFFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		pages   []string
+		inputs  []domain.PDFPageInput
 		err     error
 		status  string
 		message string
 	}{
-		{"scanned", []string{"", "1"}, nil, ItemFailed, "未识别到文字，暂不支持扫描件"},
+		{"scanned", []domain.PDFPageInput{{ImageCoverage: 1}, {Text: "1", ImageCoverage: 0.95}}, nil, ItemFailed, "未识别到文字，暂不支持扫描件"},
+		{"blank", []domain.PDFPageInput{{}, {Text: " "}}, nil, ItemFailed, "未识别到文字，暂不支持扫描件"},
 		{"encrypted", nil, ErrPDFEncrypted, ItemFailed, "PDF 已加密，暂不支持"},
 		{"damaged", nil, ErrPDFInvalid, ItemFailed, "PDF 文件损坏或格式不受支持"},
-		{"too many pages", make([]string, 11), nil, ItemFailed, "PDF 页数超过上限"},
+		{"too many pages", make([]domain.PDFPageInput, 11), nil, ItemFailed, "PDF 页数超过上限"},
 		{"timeout", nil, ErrPDFParseTimeout, ItemPending, "PDF 解析超时"},
 	} {
-		processor, store, _ := pdfProcessor(t, &fakeExtractor{pages: tc.pages, err: tc.err})
+		processor, store, _ := pdfProcessor(t, &fakeExtractor{inputs: tc.inputs, err: tc.err})
 		store.items = []WorkItem{pdfItem(1)}
 		processor.RunOnce(context.Background())
 		if len(store.retries) != 1 || store.retries[0].status != tc.status || store.retries[0].message != tc.message || len(store.parsed) != 0 {

@@ -589,6 +589,70 @@ test.describe('知识库', () => {
     expect(state.knowledge.downloads).toEqual(['4301'])
   })
 
+  test('PDF 预览标出每页文字来源与未转写的页', async ({ page }) => {
+    const state = await fixture(page)
+    const pdf = state.knowledge.files[0]
+    const pageBreak = String.fromCharCode(12)
+    const info = (pageNo: number, source: string, status = 'DONE', lastError = null as any) => ({
+      ...pdf.pages[0],
+      pageNo,
+      source,
+      status,
+      lastError,
+    })
+    Object.assign(pdf, {
+      pageCount: 3,
+      content: ['第一页：Zentrola 是模型网关。', '', ''].join(pageBreak),
+      failedPageCount: 1,
+      pages: [
+        info(1, 'TEXT_LAYER'),
+        info(
+          2,
+          'VISION',
+          'FAILED',
+          '这一页是扫描件或文字层是乱码，需要多模态模型转写，当前版本暂不支持',
+        ),
+        info(3, 'SKIPPED'),
+      ],
+    })
+    await signIn(page, 'home')
+    await navigateTo(page, '文件管理')
+    await page
+      .getByRole('row')
+      .filter({ hasText: '产品介绍' })
+      .getByRole('button', { name: '预览' })
+      .click()
+    const dialog = modal(page)
+    await expect(dialog.getByRole('status')).toContainText('有 1 页是扫描页或文字层乱码')
+    const pages = dialog.locator('.kb-preview-page')
+    await expect(pages).toHaveCount(3)
+    await expect(pages.nth(0).locator('h3')).toHaveText(/第 1 页\s*文字层/)
+    await expect(pages.nth(1).locator('h3')).toContainText('需要模型转写')
+    await expect(pages.nth(1).locator('h3')).toContainText('未转写')
+    await expect(pages.nth(1)).toContainText('需要多模态模型转写，当前版本暂不支持')
+    await expect(pages.nth(1).locator('pre')).toHaveText('-')
+    await expect(pages.nth(2).locator('h3')).toContainText('空白页')
+    await expect(pages.nth(2).locator('.kb-item-status')).toHaveCount(0)
+  })
+
+  test('逐页记录取不到时 PDF 预览仍展示正文', async ({ page }) => {
+    await fixture(page)
+    await page.route('**/api/v1/knowledge-files/*/pages', (route) =>
+      route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
+    )
+    await signIn(page, 'home')
+    await navigateTo(page, '文件管理')
+    await page
+      .getByRole('row')
+      .filter({ hasText: '产品介绍' })
+      .getByRole('button', { name: '预览' })
+      .click()
+    const pages = modal(page).locator('.kb-preview-page')
+    await expect(pages).toHaveCount(2)
+    await expect(pages.nth(1)).toContainText('第二页：支持知识库检索。')
+    await expect(pages.nth(1).locator('.kb-page-source')).toHaveCount(0)
+  })
+
   test('确认上传重复文件时只重传重复的那个同名文件', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page, 'home')

@@ -131,7 +131,7 @@ func (s *SecurityHandlers) mountKnowledgeFileRoutes(r chi.Router) {
 	}, func(value kb.File) int64 { return value.ID }, "categoryId", "status", "fileType", "keyword"))
 	// @Summary 文件详情
 	// @Tags 知识库
-	// @Description 含用于预览的正文：md/txt 为上传时解码后的原文，PDF 为解析出的文字（页间以换页符分隔），PDF 尚未解析时 content 为空。
+	// @Description 含用于预览的正文：md/txt 为上传时解码后的原文，PDF 为解析出的文字（页间以换页符分隔），PDF 尚未解析时 content 为空。failedPageCount 是 PDF 没能取得文字的页数，这些页面检索不到，逐页原因见 /pages。
 	// @Produce json
 	// @Security AdminBearer
 	// @Param id path string true "文件 ID"
@@ -210,6 +210,19 @@ func (s *SecurityHandlers) mountKnowledgeFileRoutes(r chi.Router) {
 	// @Router /api/v1/knowledge-files/{id}/chunks [get]
 	r.Get("/knowledge-files/{id}/chunks", idHandler(func(w http.ResponseWriter, req *http.Request, id int64) {
 		data, err := k.FileChunks(req.Context(), adminFrom(req), id)
+		adminResult(w, req, http.StatusOK, data, err)
+	}))
+	// @Summary PDF 逐页解析结果
+	// @Tags 知识库
+	// @Description 按页码返回 PDF 每页的文字来源（TEXT_LAYER=文字层、VISION=扫描页或乱码页，需要多模态模型转写、SKIPPED=空白页）、处理状态、判断指标和取得的字数，用于排查哪些页面检索不到。md/txt 文件和此前按旧规则解析的 PDF 返回空列表。
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "文件 ID"
+	// @Success 200 {object} response{data=[]kb.FilePageView}
+	// @Failure 400,401,404,503 {object} response
+	// @Router /api/v1/knowledge-files/{id}/pages [get]
+	r.Get("/knowledge-files/{id}/pages", idHandler(func(w http.ResponseWriter, req *http.Request, id int64) {
+		data, err := k.FilePages(req.Context(), adminFrom(req), id)
 		adminResult(w, req, http.StatusOK, data, err)
 	}))
 }

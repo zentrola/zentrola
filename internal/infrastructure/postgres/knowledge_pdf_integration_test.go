@@ -11,12 +11,13 @@ import (
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"
 	knowledgedomain "github.com/zentrola/zentrola/internal/domain/knowledge"
 	localfiles "github.com/zentrola/zentrola/internal/infrastructure/filestore/local"
+	"github.com/zentrola/zentrola/internal/infrastructure/postgres/dbgen"
 )
 
-// pagesByContent 按原件内容返回预设的逐页文字，模拟 PDF 提取器。
-type pagesByContent map[string][]string
+// pagesByContent 按原件内容返回预设的逐页结果，模拟 PDF 提取器。
+type pagesByContent map[string][]knowledgedomain.PDFPageInput
 
-func (p pagesByContent) Extract(_ context.Context, data []byte, _ int) ([]string, error) {
+func (p pagesByContent) Extract(_ context.Context, data []byte, _ int) ([]knowledgedomain.PDFPageInput, error) {
 	pages, ok := p[string(data)]
 	if !ok {
 		return nil, kb.ErrPDFInvalid
@@ -51,7 +52,11 @@ VALUES ($1,1,'手册','手册.pdf','PDF',$2,$3,'LOCAL',$4,now(),'admin:1','admin
 	if _, err := pool.Exec(ctx, `UPDATE knowledge_article SET status='READY' WHERE id=101`); err != nil {
 		t.Fatal(err)
 	}
-	extractor := pagesByContent{"%PDF-text": {"1\n" + page, page + "\n2"}, "%PDF-scan": {"", "", "3"}}
+	// 文字版中间夹着一页扫描页，页码跨过扫描页仍能被去掉；扫描版每页都是整页图片。
+	extractor := pagesByContent{
+		"%PDF-text": {{Text: "1\n" + page}, {ImageCoverage: 1}, {Text: page + "\n3"}},
+		"%PDF-scan": {{ImageCoverage: 1}, {ImageCoverage: 0.98}, {Text: "3", ImageCoverage: 1}},
+	}
 	processor, err := kb.NewProcessor(NewKnowledgeWorkerStore(pool), &countingEmbedder{}, nil, nil, kb.ProcessorOptions{
 		Owner: "it:pdf", Interval: time.Second, Batch: 4, LockTTL: time.Minute, EmbedTimeout: 10 * time.Second,
 	}, kb.WithPDFParsing(files, extractor, 10, time.Minute))
@@ -64,18 +69,32 @@ VALUES ($1,1,'手册','手册.pdf','PDF',$2,$3,'LOCAL',$4,now(),'admin:1','admin
 	var status string
 	var content *string
 	var pageCount, parserVersion *int32
-	var chunks int32
-	if err := pool.QueryRow(ctx, `SELECT status,content,page_count,parser_version,chunk_count FROM knowledge_file WHERE id=401`).
-		Scan(&status, &content, &pageCount, &parserVersion, &chunks); err != nil {
+	var chunks, failedPages int32
+	if err := pool.QueryRow(ctx, `SELECT status,content,page_count,parser_version,chunk_count,failed_page_count FROM knowledge_file WHERE id=401`).
+		Scan(&status, &content, &pageCount, &parserVersion, &chunks, &failedPages); err != nil {
 		t.Fatal(err)
 	}
-	if status != "READY" || content == nil || *content != page+"\f"+page || pageCount == nil || *pageCount != 2 ||
-		parserVersion == nil || *parserVersion != knowledgedomain.PDFParserVersion || chunks < 1 {
-		t.Fatalf("parsed pdf status=%s content=%v pages=%v version=%v chunks=%d", status, content, pageCount, parserVersion, chunks)
+	if status != "READY" || content == nil || *content != page+"\f\f"+page || pageCount == nil || *pageCount != 3 ||
+		parserVersion == nil || *parserVersion != knowledgedomain.PDFParserVersion || chunks < 1 || failedPages != 1 {
+		t.Fatalf("parsed pdf status=%s content=%v pages=%v version=%v chunks=%d failed=%d", status, content, pageCount, parserVersion, chunks, failedPages)
+	}
+	session := &knowledgeSession{q: dbgen.New(pool)}
+	pages, err := session.FilePages(ctx, 401)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pages) != 3 || pages[0].Source != "TEXT_LAYER" || pages[0].Status != "DONE" || pages[0].ContentChars != len([]rune(page)) ||
+		pages[1].Source != "VISION" || pages[1].Status != "FAILED" || pages[1].LastError == nil || pages[1].ImageCoverage != 1 ||
+		pages[1].ContentChars != 0 || pages[2].PageNo != 3 || pages[2].ParserVersion != knowledgedomain.PDFParserVersion {
+		t.Fatalf("file pages = %+v", pages)
+	}
+	detail, err := session.FileDetail(ctx, 401)
+	if err != nil || detail.FailedPageCount != 1 {
+		t.Fatalf("detail failed pages = %d err=%v", detail.FailedPageCount, err)
 	}
 	var first, last int32
 	if err := pool.QueryRow(ctx, `SELECT min(page_start),max(page_end) FROM knowledge_chunk WHERE knowledge_file_id=401`).Scan(&first, &last); err != nil ||
-		first != 1 || last != 2 {
+		first != 1 || last != 3 {
 		t.Fatalf("chunk pages %d-%d err=%v", first, last, err)
 	}
 	var lastError *string
@@ -87,8 +106,11 @@ VALUES ($1,1,'手册','手册.pdf','PDF',$2,$3,'LOCAL',$4,now(),'admin:1','admin
 	if status != "FAILED" || lastError == nil || *lastError != "未识别到文字，暂不支持扫描件" || attempts != 1 || content != nil {
 		t.Fatalf("scanned pdf status=%s error=%v attempts=%d content=%v", status, lastError, attempts, content)
 	}
+	if scanPages, err := session.FilePages(ctx, 402); err != nil || len(scanPages) != 0 {
+		t.Fatalf("scanned pdf pages = %+v err=%v", scanPages, err)
+	}
 
-	// 重新处理只重新切块，不再读取原件：删掉原件后仍能处理完。
+	// 重新处理只重新切块，不再读取原件：删掉原件后仍能处理完，逐页记录保持不变。
 	if err := files.Delete(ctx, "kb/1/"+strings.Repeat("a", 64)+".pdf"); err != nil {
 		t.Fatal(err)
 	}
@@ -98,5 +120,17 @@ VALUES ($1,1,'手册','手册.pdf','PDF',$2,$3,'LOCAL',$4,now(),'admin:1','admin
 	processor.RunOnce(ctx)
 	if err := pool.QueryRow(ctx, `SELECT status FROM knowledge_file WHERE id=401`).Scan(&status); err != nil || status != "READY" {
 		t.Fatalf("reprocessed pdf status = %s err=%v", status, err)
+	}
+	if kept, err := session.FilePages(ctx, 401); err != nil || len(kept) != 3 {
+		t.Fatalf("pages after reprocessing = %d err=%v", len(kept), err)
+	}
+
+	// 删除文件时逐页记录随之删除。
+	if _, err := pool.Exec(ctx, `DELETE FROM knowledge_file WHERE id=401`); err != nil {
+		t.Fatal(err)
+	}
+	var remaining int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM knowledge_file_page WHERE knowledge_file_id=401`).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("page rows after delete = %d err=%v", remaining, err)
 	}
 }

@@ -181,6 +181,14 @@ export default {
       'File content is read-only; only the title, category, and sort order can change. Delete and upload again to replace the content ({name}).',
     notParsed: 'The file is waiting to be processed. Its text can be previewed after parsing.',
     notParsedFailed: 'Processing failed; there is no text to preview.',
+    failedPages:
+      '{count} pages are scans or have a garbled text layer and need a vision model, which is not supported yet; their text is missing or incomplete.',
+    pageSource: {
+      TEXT_LAYER: 'Text layer',
+      VISION: 'Needs vision model',
+      SKIPPED: 'Blank page',
+    },
+    pageFailed: 'Not transcribed',
     searchLabel: 'Search files',
     searchPlaceholder: 'Search by file name or title',
     empty: 'No files yet',

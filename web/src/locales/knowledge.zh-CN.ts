@@ -168,6 +168,14 @@ export default {
       '文件内容只读，只能修改标题、分类和排序；要更换内容，请删除后重新上传（{name}）。',
     notParsed: '文件还在等待处理，解析出文字后可以预览。',
     notParsedFailed: '文件处理失败，没有可预览的文字。',
+    failedPages:
+      '有 {count} 页是扫描页或文字层乱码，需要多模态模型转写，当前版本暂不支持；这些页的文字缺失或不完整。',
+    pageSource: {
+      TEXT_LAYER: '文字层',
+      VISION: '需要模型转写',
+      SKIPPED: '空白页',
+    },
+    pageFailed: '未转写',
     searchLabel: '搜索文件',
     searchPlaceholder: '按文件名或标题搜索',
     empty: '还没有文件',
