@@ -206,7 +206,7 @@ export default {
     action: '上传文件',
     title: '上传文件',
     drop: '拖入文件，或点击选择',
-    hint: '支持 .md、.markdown、.txt、.pdf，可一次选择多个；扫描版 PDF 暂不支持',
+    hint: '支持 .md、.markdown、.txt、.pdf，可一次选择多个；扫描版 PDF 需要知识库绑定视觉模型',
     choose: '选择文件',
     remove: '移除 {name}',
     submit: '上传 {count} 个文件',
