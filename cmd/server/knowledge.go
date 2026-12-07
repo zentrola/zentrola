@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"strconv"
 
@@ -65,8 +64,9 @@ func (e knowledgeEmbedder) Embed(ctx context.Context, input knowledgeapp.EmbedIn
 type knowledgeTranscriber struct{ gateway *gateway.Service }
 
 func (t knowledgeTranscriber) Transcribe(ctx context.Context, input knowledgeapp.TranscribeInput) (knowledgeapp.Transcription, error) {
+	requestID := gateway.NewInternalRequestID()
 	result, err := t.gateway.Vision(ctx, gateway.VisionRequest{
-		ModelID: input.ModelID, KnowledgeBaseID: input.KnowledgeBaseID, System: input.System, Text: input.Prompt,
+		RequestID: requestID, ModelID: input.ModelID, KnowledgeBaseID: input.KnowledgeBaseID, System: input.System, Text: input.Prompt,
 		Image: input.Image.Data, MediaType: input.Image.MediaType, MaxOutputTokens: input.MaxOutputTokens,
 	})
 	switch {
@@ -82,7 +82,12 @@ func (t knowledgeTranscriber) Transcribe(ctx context.Context, input knowledgeapp
 	case ctx.Err() != nil:
 		return knowledgeapp.Transcription{}, ctx.Err()
 	default:
-		return knowledgeapp.Transcription{}, fmt.Errorf("%w: %w", knowledgeapp.ErrVisionCallFailed, err)
+		code := "UNKNOWN"
+		var failure *gateway.Failure
+		if errors.As(err, &failure) {
+			code = failure.Code
+		}
+		return knowledgeapp.Transcription{}, &knowledgeapp.VisionCallError{Code: code, RequestID: requestID, Err: err}
 	}
 }
 

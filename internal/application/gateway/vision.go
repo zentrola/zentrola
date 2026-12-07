@@ -107,7 +107,7 @@ func (s *Service) Vision(ctx context.Context, request VisionRequest) (VisionResu
 		return VisionResult{}, err
 	}
 	if request.RequestID == "" {
-		request.RequestID = newInternalRequestID()
+		request.RequestID = NewInternalRequestID()
 	}
 	event := &usage.Event{
 		RequestID: request.RequestID, ClientProtocol: OpenAIProtocol,

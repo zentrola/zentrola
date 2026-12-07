@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 
@@ -84,8 +85,10 @@ func TestResolvePublicAddressesRejectsAnyPrivateDNSResult(t *testing.T) {
 		"mixed": {{IP: net.ParseIP("8.8.8.8")}, {IP: net.ParseIP("192.168.1.5")}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := resolvePublicAddresses(context.Background(), resolver, "api.example.com"); err == nil {
-				t.Fatal("non-public DNS result accepted")
+			var disallowed *DisallowedAddressError
+			if _, err := resolvePublicAddresses(context.Background(), resolver, "api.example.com"); !errors.As(err, &disallowed) ||
+				disallowed.Address == "8.8.8.8" {
+				t.Fatalf("non-public DNS result error = %v", err)
 			}
 		})
 	}
