@@ -28,6 +28,8 @@ export default {
     rerankHint: '可选；检索时重排候选片段，可与向量模型使用不同服务商。更改后无需重新处理文档。',
     visionModel: '视觉模型',
     visionNone: '不使用',
+    visionSearch: '搜索模型名称、编码或厂商',
+    visionNoMatches: '没有匹配的视觉模型',
     visionHint:
       '可选；只能选择支持图片输入的对话模型。PDF 的扫描页和乱码页交给它逐页转写，其余页面仍使用文字层。更改后只影响之后解析的文件，已有文件需要在文件列表中重新解析。',
     maxVectorDistance: '相关度阈值',

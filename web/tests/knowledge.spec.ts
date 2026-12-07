@@ -84,11 +84,23 @@ test.describe('知识库', () => {
     const dialog = modal(page)
     await dialog.getByLabel('知识库名称').fill('扫描件资料库')
     await dialog.getByLabel('向量模型', { exact: true }).selectOption('91')
-    const vision = dialog.getByLabel('视觉模型', { exact: true })
-    await expect(vision).toHaveValue('')
+    const vision = dialog.getByRole('combobox', { name: '视觉模型', exact: true })
+    const visionOptions = dialog.getByRole('listbox').getByRole('option')
+    await expect(vision).toHaveValue('不使用')
     // 只列出支持图片输入的对话模型。
-    await expect(vision.locator('option')).toHaveText(['不使用', 'Claude Sonnet (claude-sonnet)'])
-    await vision.selectOption('72')
+    await vision.click()
+    await expect(visionOptions).toHaveText(['不使用', 'Claude Sonnet (claude-sonnet)'])
+    // 按名称、编码搜索。
+    await vision.fill('不存在')
+    await expect(visionOptions).toHaveCount(0)
+    await expect(dialog.getByText('没有匹配的视觉模型')).toBeVisible()
+    await vision.fill('SONNET')
+    await expect(visionOptions).toHaveText(['Claude Sonnet (claude-sonnet)'])
+    // 回车选中高亮项，不提交表单。
+    await vision.press('Enter')
+    await expect(visionOptions).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+    await expect(vision).toHaveValue('Claude Sonnet (claude-sonnet)')
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog).toHaveCount(0)
     const created = state.knowledge.requests.find(
@@ -98,7 +110,7 @@ test.describe('知识库', () => {
 
     const row = page.getByRole('row').filter({ hasText: '扫描件资料库' })
     await row.getByRole('button', { name: '编辑', exact: true }).click()
-    await expect(vision).toHaveValue('72')
+    await expect(vision).toHaveValue('Claude Sonnet (claude-sonnet)')
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog).toHaveCount(0)
     // 没有修改时不提交解析设置。
@@ -106,7 +118,9 @@ test.describe('知识库', () => {
     expect(updates.at(-1)?.body.parsing).toBeUndefined()
 
     await row.getByRole('button', { name: '编辑', exact: true }).click()
-    await vision.selectOption('')
+    await vision.click()
+    await visionOptions.filter({ hasText: '不使用' }).click()
+    await expect(vision).toHaveValue('不使用')
     await dialog.getByRole('button', { name: '保存' }).click()
     await expect(dialog).toHaveCount(0)
     updates = state.knowledge.requests.filter((request) => request.method === 'PATCH')
@@ -131,12 +145,17 @@ test.describe('知识库', () => {
       .getByRole('button', { name: '编辑', exact: true })
       .click()
     const dialog = modal(page)
-    const vision = dialog.getByLabel('视觉模型', { exact: true })
-    await expect(vision).toHaveValue('71')
-    await expect(vision.locator('option:checked')).toHaveText(
-      'DeepSeek V4 Flash (deepseek-v4-flash)',
-    )
-    await vision.selectOption('72')
+    const vision = dialog.getByRole('combobox', { name: '视觉模型', exact: true })
+    await expect(vision).toHaveValue('DeepSeek V4 Flash (deepseek-v4-flash)')
+    await vision.click()
+    const visionList = dialog.getByRole('listbox')
+    const current = visionList.getByRole('option', {
+      name: 'DeepSeek V4 Flash (deepseek-v4-flash)',
+    })
+    await expect(current).toBeDisabled()
+    await expect(current).toHaveAttribute('aria-selected', 'true')
+    await visionList.getByRole('option', { name: 'Claude Sonnet (claude-sonnet)' }).click()
+    await expect(vision).toHaveValue('Claude Sonnet (claude-sonnet)')
     // 打开弹窗后模型被去掉了图片输入：后端拒绝，弹窗保持打开。
     const sonnet = state.models.find((model) => model.id === '72')
     if (sonnet) sonnet.inputModalities = ['TEXT']
