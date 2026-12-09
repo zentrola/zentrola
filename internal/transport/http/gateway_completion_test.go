@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +18,25 @@ import (
 	"github.com/zentrola/zentrola/internal/domain/catalog"
 	"github.com/zentrola/zentrola/internal/domain/usage"
 )
+
+// lockedLogBuffer 收集测试日志。客户端取消后的诊断日志由 context.AfterFunc 在另一个
+// goroutine 里写入，可能与测试读取日志同时发生，所以读写都要加锁。
+type lockedLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
 
 type completionStore struct{}
 
@@ -389,7 +409,7 @@ func TestOpenAIResponsesInfersStreamWhenUpstreamOmitsContentType(t *testing.T) {
 		}, nil
 	})
 	service := gw.New(completionStore{}, completionCipher{}, upstream)
-	var logs bytes.Buffer
+	var logs lockedLogBuffer
 	handler := NewOpenAIGatewayHandler(service, GatewayOptions{
 		MaxBodyBytes:    1 << 20,
 		RequestTimeout:  time.Second,
@@ -443,7 +463,7 @@ func TestOpenAIResponsesAutoDetectsJSONWhenUpstreamOmitsContentType(t *testing.T
 		}, nil
 	})
 	service := gw.New(completionStore{}, completionCipher{}, upstream)
-	var logs bytes.Buffer
+	var logs lockedLogBuffer
 	handler := NewOpenAIGatewayHandler(service, GatewayOptions{
 		MaxBodyBytes:    1 << 20,
 		RequestTimeout:  time.Second,
@@ -496,7 +516,7 @@ func TestOpenAIResponsesDrainsCompletionAfterClientCancellation(t *testing.T) {
 		}, nil
 	})
 	service := gw.New(completionStore{}, completionCipher{}, upstream)
-	var logs bytes.Buffer
+	var logs lockedLogBuffer
 	handler := NewOpenAIGatewayHandler(service, GatewayOptions{
 		MaxBodyBytes:    1 << 20,
 		RequestTimeout:  time.Second,
