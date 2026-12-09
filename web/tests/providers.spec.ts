@@ -690,9 +690,12 @@ test.describe('服务商', () => {
     }))
     expect(dimensions.clientHeight).toBeLessThanOrEqual(640)
     expect(dimensions.scrollHeight).toBeGreaterThan(dimensions.clientHeight)
-    await mappingList.hover()
-    await page.mouse.wheel(0, 600)
-    await expect.poll(() => mappingList.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+    // 弹窗打开动画期间滚轮事件可能落空，悬停、滚动、检查整体重试，直到列表本身滚动。
+    await expect(async () => {
+      await mappingList.hover()
+      await page.mouse.wheel(0, 600)
+      expect(await mappingList.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+    }).toPass()
     await mappingList.evaluate((element) => {
       element.scrollTop = element.scrollHeight
     })
