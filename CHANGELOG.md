@@ -4,6 +4,18 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [1.6.2] - 2026-12-09
+
+### Release / 发布
+
+- Release bundles and container images now include the licenses of the PDFium WebAssembly module that the Backend embeds through `go-pdfium` for PDF text extraction: PDFium `chromium/8111` and the libraries compiled into it (such as FreeType, ICU, HarfBuzz, libjpeg-turbo, OpenJPEG, libpng, Little CMS, zlib, and Abseil), plus the Emscripten runtime libraries (musl, libc++, libc++abi, compiler-rt). `THIRD_PARTY_NOTICES.md` describes the module and carries the FreeType and Independent JPEG Group acknowledgements.
+- 发布包和容器镜像补充了 Backend 经 `go-pdfium` 内嵌、用于提取 PDF 文字的 PDFium WebAssembly 模块的许可证：PDFium `chromium/8111` 及编译进模块的依赖库（如 FreeType、ICU、HarfBuzz、libjpeg-turbo、OpenJPEG、libpng、Little CMS、zlib、Abseil），以及 Emscripten 运行库（musl、libc++、libc++abi、compiler-rt）。`THIRD_PARTY_NOTICES.md` 增加了该模块的说明及 FreeType 与 Independent JPEG Group 的致谢。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. There are no code, database migration, API, or configuration changes.
+- 同时替换 Backend 与 Admin Web 即可，没有代码改动、数据库迁移、接口变化或配置变化。
+
 ## [1.6.1] - 2026-12-09
 
 ### Security / 安全
