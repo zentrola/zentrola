@@ -246,6 +246,50 @@ func (s *GatewayStore) ResolveRerankRoutes(ctx context.Context, modelID int64) (
 	return gw.RerankTarget{SystemPrincipalID: systemID, ModelCode: m.ModelCode, Routes: routes}, nil
 }
 
+// ResolveVisionRoutes 解析知识库转写 PDF 页面用的看图路由：模型必须是支持图片输入的对话模型。
+// 按 OpenAI Chat 协议筛选候选，Anthropic 端点和 Codex 订阅由协议兼容层转换；允许不同服务商故障转移。
+func (s *GatewayStore) ResolveVisionRoutes(ctx context.Context, modelID int64) (gw.VisionTarget, error) {
+	if modelID <= 0 {
+		return gw.VisionTarget{}, gw.ErrInvalid
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return gw.VisionTarget{}, s.gatewayError(ctx, "begin_resolve_vision", err)
+	}
+	defer tx.Rollback(context.Background())
+	q := dbgen.New(tx)
+	systemID, err := q.GatewaySystemPrincipal(ctx)
+	if err != nil {
+		return gw.VisionTarget{}, s.gatewayError(ctx, "get_system_principal", err)
+	}
+	m, err := q.GatewayVisionModel(ctx, modelID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return gw.VisionTarget{}, gw.ErrModelUnknown
+	}
+	if err != nil {
+		return gw.VisionTarget{}, s.gatewayError(ctx, "get_vision_model", err)
+	}
+	if m.Status != "ACTIVE" {
+		return gw.VisionTarget{}, gw.ErrModelDisabled
+	}
+	if m.ModelType != catalog.ModelTypeChat || !m.SupportsImage {
+		return gw.VisionTarget{}, gw.ErrModelType
+	}
+	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PreferredProtocol: gw.OpenAIEndpoint})
+	if err != nil {
+		return gw.VisionTarget{}, s.gatewayError(ctx, "query_vision_candidates", err)
+	}
+	model := dbgen.GatewayModelRow{ID: m.ID, ModelCode: m.ModelCode, DisplayName: m.DisplayName, Status: m.Status, ModelType: m.ModelType}
+	routes := preferExistingChatRoutes(gatewayRoutes(rows, model, m.ModelCode, gw.OpenAIProtocol, nil, nil))
+	if err := tx.Commit(ctx); err != nil {
+		return gw.VisionTarget{}, s.gatewayError(ctx, "commit_resolve_vision", err)
+	}
+	if len(routes) == 0 {
+		return gw.VisionTarget{}, gw.ErrRoute
+	}
+	return gw.VisionTarget{SystemPrincipalID: systemID, ModelCode: m.ModelCode, Routes: routes}, nil
+}
+
 // gatewayRoutes 把候选行转换为路由：按协议过滤端点与订阅凭证，每个映射与凭证组合只保留排序靠前的首选协议。
 func gatewayRoutes(rows []dbgen.GatewayCandidatesRow, m dbgen.GatewayModelRow, model, protocol string, quotaScopes []domainquota.Scope, groupIDs []int64) []gw.Route {
 	// 一个服务商可以同时配置两类 Endpoint；每个映射只保留排序靠前的首选协议。

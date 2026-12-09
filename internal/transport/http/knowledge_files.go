@@ -131,7 +131,7 @@ func (s *SecurityHandlers) mountKnowledgeFileRoutes(r chi.Router) {
 	}, func(value kb.File) int64 { return value.ID }, "categoryId", "status", "fileType", "keyword"))
 	// @Summary 文件详情
 	// @Tags 知识库
-	// @Description 含用于预览的正文：md/txt 为上传时解码后的原文，PDF 为解析出的文字（页间以换页符分隔），PDF 尚未解析时 content 为空。
+	// @Description 含用于预览的正文：md/txt 为上传时解码后的原文，PDF 为解析出的文字（页间以换页符分隔），PDF 尚未解析时 content 为空。failedPageCount 是 PDF 没能取得文字的页数，这些页面检索不到，逐页原因见 /pages。
 	// @Produce json
 	// @Security AdminBearer
 	// @Param id path string true "文件 ID"
@@ -189,6 +189,21 @@ func (s *SecurityHandlers) mountKnowledgeFileRoutes(r chi.Router) {
 		data, err := k.RetryFile(req.Context(), adminFrom(req), id, requestMeta(req))
 		adminResult(w, req, http.StatusOK, data, err)
 	}))
+	// @Summary 重新解析 PDF
+	// @Tags 知识库
+	// @Description 只有 READY 或 FAILED 的 PDF 可以重新解析：清空正文后重新排队，由后台任务按知识库当前的视觉模型重新解析、切块和向量化。onlyFailedPages 为 true 时复用已由视觉模型转写成功的页面，只重做失败的页面；为 false 时全部页面重新解析和转写。旧切块保留到新结果写回时整体替换，期间仍可检索。
+	// @Accept json
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "文件 ID"
+	// @Param body body KnowledgeFileReparseRequest true "重新解析范围"
+	// @Success 200 {object} response{data=kb.File}
+	// @Failure 400,401,404,409,503 {object} response
+	// @Router /api/v1/knowledge-files/{id}/reparse [post]
+	r.Post("/knowledge-files/{id}/reparse", idBodyHandler(func(w http.ResponseWriter, req *http.Request, id int64, input KnowledgeFileReparseRequest) {
+		data, err := k.ReparseFile(req.Context(), adminFrom(req), id, input.OnlyFailedPages, requestMeta(req))
+		adminResult(w, req, http.StatusOK, data, err)
+	}))
 	// @Summary 删除文件
 	// @Tags 知识库
 	// @Description 物理删除文件记录及其切块，不可恢复；PDF 原件在没有其他文件记录共用时一并删除。
@@ -212,6 +227,19 @@ func (s *SecurityHandlers) mountKnowledgeFileRoutes(r chi.Router) {
 		data, err := k.FileChunks(req.Context(), adminFrom(req), id)
 		adminResult(w, req, http.StatusOK, data, err)
 	}))
+	// @Summary PDF 逐页解析结果
+	// @Tags 知识库
+	// @Description 按页码返回 PDF 每页的文字来源（TEXT_LAYER=文字层、VISION=扫描页或乱码页，需要多模态模型转写、SKIPPED=空白页）、处理状态、判断指标和取得的字数，用于排查哪些页面检索不到。md/txt 文件和此前按旧规则解析的 PDF 返回空列表。
+	// @Produce json
+	// @Security AdminBearer
+	// @Param id path string true "文件 ID"
+	// @Success 200 {object} response{data=[]kb.FilePageView}
+	// @Failure 400,401,404,503 {object} response
+	// @Router /api/v1/knowledge-files/{id}/pages [get]
+	r.Get("/knowledge-files/{id}/pages", idHandler(func(w http.ResponseWriter, req *http.Request, id int64) {
+		data, err := k.FilePages(req.Context(), adminFrom(req), id)
+		adminResult(w, req, http.StatusOK, data, err)
+	}))
 }
 
 // KnowledgeFileUpdateRequest 是修改文件信息的完整字段；categoryId 为空表示未分类。
@@ -230,6 +258,17 @@ func (r KnowledgeFileUpdateRequest) input() kb.FileInput {
 }
 
 var _ requestPayload = (*KnowledgeFileUpdateRequest)(nil)
+
+// KnowledgeFileReparseRequest 是重新解析 PDF 的范围：onlyFailedPages 为 true 时只重做失败的页面。
+type KnowledgeFileReparseRequest struct {
+	OnlyFailedPages bool `json:"onlyFailedPages"`
+}
+
+func (*KnowledgeFileReparseRequest) Normalize() {}
+
+func (KnowledgeFileReparseRequest) Valid() bool { return true }
+
+var _ requestPayload = (*KnowledgeFileReparseRequest)(nil)
 
 // serveDownload 以附件形式发送文件。内容可 Seek 时交给 http.ServeContent 处理 Range、If-None-Match 等条件请求，
 // 并在 Linux 上走 sendfile；否则直接复制。

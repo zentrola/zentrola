@@ -4,6 +4,40 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [1.6.0] - 2026-12-09
+
+### Added / 新增
+
+- PDF parsing now decides the text source page by page: pages with a usable text layer keep it, while scanned pages (mostly image with little text) and pages with garbled text are marked for transcription, and blank pages are skipped. Per-page results (source, status, failure reason, model, and token usage) are stored and can be viewed in **File Management**, and the file shows how many pages could not be read.
+- PDF 解析改为逐页判断文字来源：文字层可用的页面直接使用，扫描页（以图片为主、文字很少）和乱码页标记为需要转写，空白页跳过；逐页结果（来源、状态、失败原因、模型与 Token 用量）会保存下来，可在“文件管理”中查看，文件也会显示没能取得文字的页数。
+- A knowledge base can bind a vision model (a chat model that accepts image input). Pages that need transcription are rendered and sent to that model one at a time: body text and tables are transcribed verbatim, and charts become a `> [图表]` note listing only the labels and values printed on the chart. Calls go through the gateway's routing and failover and are recorded in usage under the system principal 知识库. Temporary model failures retry the whole file with backoff; rejected images, truncated or incomplete output (such as a table that stops midway), and refusals mark only that page as failed.
+- 知识库可以绑定视觉模型（支持图片输入的对话模型）。需要转写的页面逐页渲染后交给该模型：正文和表格逐字转写，图表改为以 `> [图表]` 开头的说明，只列出图上标注的文字和数值。调用沿用网关的路由与故障转移，用量记在系统主体“知识库”下。模型临时失败时整个文件按退避重试；图片被拒、输出被截断或不完整（如表格写到一半）、模型拒答时只把该页记为失败。
+- PDF files can be reparsed from the row's more-actions menu, either redoing every page or only the failed pages. Only-failed-pages reuses pages already transcribed by a model and sends no model calls when nothing has failed. Old chunks stay searchable until the new result replaces them.
+- PDF 文件可在列表的“更多操作”中重新解析，可选“全部重新解析”或“只重做失败的页面”：后者复用已由模型转写成功的页面，没有失败页时不会调用模型。旧切块在新结果写回前仍可检索。
+- The vision model and rerank model selectors in the knowledge base form support search.
+- 知识库表单中的视觉模型和重排序模型下拉框支持搜索。
+
+### Changed / 变更
+
+- A chat model used as a knowledge base's vision model cannot be deleted or disabled, and its code, type, or image input cannot be removed until no knowledge base uses it.
+- 被知识库用作视觉模型的对话模型，在仍被引用时不能删除、停用，也不能修改编码、类型或去掉图片输入。
+- When a provider's endpoint resolves to a non-public address, the diagnosis now shows the rejected IP, and addresses in `198.18.0.0/15` include a hint that a proxy's fake-IP mode is likely the cause.
+- 服务商地址解析到非公网地址时，诊断信息会给出被拒绝的 IP；属于 `198.18.0.0/15` 的地址还会提示可能是代理的 fake-IP 模式所致。
+
+### Release / 发布
+
+- GitHub Release notes are generated from the matching `CHANGELOG.md` section, and the release fails early when that section is missing. The notes list the published image tags.
+- GitHub Release 说明改为从 `CHANGELOG.md` 中对应版本的一节自动生成，缺少该节时发布会提前失败；说明中会列出发布的镜像标签。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. Two database migrations (`00077_knowledge_file_page`, `00078_knowledge_vision_model`) run automatically on startup unless `MIGRATIONS_AUTO_APPLY=false`, in which case run the Backend's `migrate` command first. They add a table, nullable columns, and a column with a default, and extend the allowed operation log types; existing data is kept.
+- 同时替换 Backend 与 Admin Web。本版有两个数据库迁移（`00077_knowledge_file_page`、`00078_knowledge_vision_model`），默认在启动时自动执行；设置了 `MIGRATIONS_AUTO_APPLY=false` 时请先执行 Backend 的 `migrate` 命令。迁移新增表、可空列和带默认值的列，并扩充操作日志的类型，不影响已有数据。
+- New optional settings: `KNOWLEDGE_PDF_VISION_MAX_PAGES` (default `50`), `KNOWLEDGE_PDF_VISION_PAGE_TIMEOUT` (default `2m`, must be shorter than the processing lock), and `KNOWLEDGE_PDF_VISION_MAX_EDGE` (default `2000`).
+- 新增可选配置：`KNOWLEDGE_PDF_VISION_MAX_PAGES`（默认 `50`）、`KNOWLEDGE_PDF_VISION_PAGE_TIMEOUT`（默认 `2m`，须小于处理锁有效期）、`KNOWLEDGE_PDF_VISION_MAX_EDGE`（默认 `2000`）。
+- Existing PDF files are not reparsed automatically. To transcribe their scanned pages, bind a vision model to the knowledge base and reparse those files.
+- 已有 PDF 文件不会自动重新解析；需要转写其中的扫描页时，先给知识库绑定视觉模型，再对这些文件执行重新解析。
+
 ## [1.5.2] - 2026-12-07
 
 ### Fixed / 修复

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -125,7 +126,8 @@ func (s *KnowledgeWorkerStore) ProcessingConfig(ctx context.Context, knowledgeBa
 	return kb.ProcessingConfig{
 		KnowledgeBaseID: r.ID, EmbeddingModelID: r.EmbeddingModelID, Dimensions: int(r.EmbeddingDimensions),
 		EmbeddingVersion: int(r.EmbeddingVersion), ChunkConfigVersion: int(r.ChunkConfigVersion),
-		Chunk: domain.ChunkConfig{TargetTokens: int(r.ChunkTargetTokens), MaxTokens: int(r.ChunkMaxTokens), OverlapTokens: int(r.ChunkOverlapTokens)},
+		Chunk:         domain.ChunkConfig{TargetTokens: int(r.ChunkTargetTokens), MaxTokens: int(r.ChunkMaxTokens), OverlapTokens: int(r.ChunkOverlapTokens)},
+		VisionModelID: r.VisionModelID,
 	}, nil
 }
 
@@ -313,12 +315,99 @@ func (s *KnowledgeWorkerStore) FinishReindexing(ctx context.Context) (int, error
 
 func (s *KnowledgeWorkerStore) SaveParsedPDF(ctx context.Context, owner string, item kb.WorkItem, parsed kb.ParsedPDF, now time.Time) (bool, error) {
 	size, pages, version := int32(len(parsed.Content)), int32(parsed.PageCount), int32(parsed.ParserVersion)
-	rows, err := dbgen.New(s.pool).SaveParsedKnowledgeFile(ctx, dbgen.SaveParsedKnowledgeFileParams{
-		ID: item.ID, Owner: &owner, Content: &parsed.Content, ContentHash: &parsed.ContentHash, ContentSize: &size,
-		PageCount: &pages, ParserVersion: &version, Now: pgTime(now),
+	saved := false
+	err := s.inTx(ctx, "save_parsed_pdf", func(tx pgx.Tx, q *dbgen.Queries) error {
+		rows, err := q.SaveParsedKnowledgeFile(ctx, dbgen.SaveParsedKnowledgeFileParams{
+			ID: item.ID, Owner: &owner, Content: &parsed.Content, ContentHash: &parsed.ContentHash, ContentSize: &size,
+			PageCount: &pages, ParserVersion: &version, FailedPageCount: int32(parsed.FailedPageCount), Now: pgTime(now),
+		})
+		if err != nil || rows != 1 {
+			return err
+		}
+		if err := q.DeleteKnowledgeFilePages(ctx, item.ID); err != nil {
+			return err
+		}
+		if err := insertFilePages(ctx, tx, item.ID, version, parsed.Pages, now); err != nil {
+			return err
+		}
+		saved = true
+		return nil
+	})
+	return saved, err
+}
+
+func (s *KnowledgeWorkerStore) TranscribedPages(ctx context.Context, fileID int64, parserVersion int) (map[int]kb.ParsedPage, error) {
+	rows, err := dbgen.New(s.pool).KnowledgeTranscribedPages(ctx, dbgen.KnowledgeTranscribedPagesParams{
+		KnowledgeFileID: fileID, ParserVersion: int32(parserVersion),
 	})
 	if err != nil {
-		return false, s.storeError(ctx, "save_parsed_pdf", err)
+		return nil, s.storeError(ctx, "load_transcribed_pages", err)
+	}
+	pages := make(map[int]kb.ParsedPage, len(rows))
+	for _, r := range rows {
+		pages[int(r.PageNo)] = kb.ParsedPage{
+			PageNo: int(r.PageNo), Source: domain.PageVision, Status: kb.PageStatusDone, Content: r.Content,
+			ModelID: r.ModelID, InputTokens: widenTokens(r.InputTokens), OutputTokens: widenTokens(r.OutputTokens),
+		}
+	}
+	return pages, nil
+}
+
+func (s *KnowledgeWorkerStore) SaveTranscribedPage(ctx context.Context, owner string, item kb.WorkItem, page kb.ParsedPage, parserVersion int, now time.Time) (bool, error) {
+	rows, err := dbgen.New(s.pool).UpsertTranscribedKnowledgeFilePage(ctx, dbgen.UpsertTranscribedKnowledgeFilePageParams{
+		PageNo: int32(page.PageNo), TextChars: int32(page.Metrics.TextChars), GarbledRatio: float32(page.Metrics.GarbledRatio),
+		ImageCoverage: float32(page.Metrics.ImageCoverage), InvisibleText: page.Metrics.InvisibleText, Content: page.Content,
+		ParserVersion: int32(parserVersion), ModelID: page.ModelID, InputTokens: narrowTokens(page.InputTokens),
+		OutputTokens: narrowTokens(page.OutputTokens), Now: pgTime(now), KnowledgeFileID: item.ID, Owner: &owner,
+	})
+	if err != nil {
+		return false, s.storeError(ctx, "save_transcribed_page", err)
 	}
 	return rows == 1, nil
+}
+
+func widenTokens(value *int32) *int64 {
+	if value == nil {
+		return nil
+	}
+	widened := int64(*value)
+	return &widened
+}
+
+// narrowTokens 把 Token 数收窄到 INTEGER；负数和超出范围的值按未知处理。
+func narrowTokens(value *int64) *int32 {
+	if value == nil || *value < 0 || *value > math.MaxInt32 {
+		return nil
+	}
+	narrowed := int32(*value)
+	return &narrowed
+}
+
+// insertKnowledgeFilePagesSQL 用 unnest 一次写入一个文件的全部页面；sqlc 不支持多参数 unnest，因此手写。
+const insertKnowledgeFilePagesSQL = `INSERT INTO knowledge_file_page (knowledge_file_id,page_no,source,status,text_chars,garbled_ratio,
+    image_coverage,invisible_text,content,last_error,model_id,input_tokens,output_tokens,parser_version,created_at,updated_at)
+SELECT $1,t.page_no,t.source,t.status,t.text_chars,t.garbled_ratio,t.image_coverage,t.invisible_text,t.content,t.last_error,
+       t.model_id,t.input_tokens,t.output_tokens,$2,$3,$3
+FROM unnest($4::integer[],$5::text[],$6::text[],$7::integer[],$8::real[],$9::real[],$10::boolean[],$11::text[],$12::text[],
+            $13::bigint[],$14::integer[],$15::integer[])
+     AS t(page_no,source,status,text_chars,garbled_ratio,image_coverage,invisible_text,content,last_error,model_id,input_tokens,output_tokens)`
+
+func insertFilePages(ctx context.Context, tx pgx.Tx, fileID int64, version int32, pages []kb.ParsedPage, now time.Time) error {
+	if len(pages) == 0 {
+		return nil
+	}
+	pageNos, textChars := make([]int32, len(pages)), make([]int32, len(pages))
+	sources, statuses, contents := make([]string, len(pages)), make([]string, len(pages)), make([]string, len(pages))
+	garbled, coverage := make([]float32, len(pages)), make([]float32, len(pages))
+	invisible, lastErrors := make([]bool, len(pages)), make([]*string, len(pages))
+	models, inputs, outputs := make([]*int64, len(pages)), make([]*int32, len(pages)), make([]*int32, len(pages))
+	for index, page := range pages {
+		pageNos[index], sources[index], statuses[index] = int32(page.PageNo), string(page.Source), page.Status
+		textChars[index], garbled[index], coverage[index] = int32(page.Metrics.TextChars), float32(page.Metrics.GarbledRatio), float32(page.Metrics.ImageCoverage)
+		invisible[index], contents[index], lastErrors[index] = page.Metrics.InvisibleText, page.Content, page.LastError
+		models[index], inputs[index], outputs[index] = page.ModelID, narrowTokens(page.InputTokens), narrowTokens(page.OutputTokens)
+	}
+	_, err := tx.Exec(ctx, insertKnowledgeFilePagesSQL, fileID, version, pgTime(now),
+		pageNos, sources, statuses, textChars, garbled, coverage, invisible, contents, lastErrors, models, inputs, outputs)
+	return err
 }

@@ -1290,6 +1290,9 @@ export const i18n = createI18n({
         KNOWLEDGE_CATEGORY_TOO_DEEP: '分类最多 3 级。',
         KNOWLEDGE_CATEGORY_CYCLE: '不能把分类移到自身或其子分类下。',
         KNOWLEDGE_NOT_RETRYABLE: '只有处理失败的内容可以重试。',
+        KNOWLEDGE_VISION_MODEL_UNAVAILABLE:
+          '请选择已启用、支持图片输入、且映射到可用服务商的对话模型作为视觉模型。',
+        KNOWLEDGE_FILE_NOT_REPARSABLE: '只有处理完成或处理失败的 PDF 文件可以重新解析。',
         KNOWLEDGE_FILE_NAME_INVALID: '文件名为空、过长或包含控制字符。',
         KNOWLEDGE_FILE_TYPE_UNSUPPORTED: '只支持 .md、.markdown、.txt 和 .pdf 文件。',
         KNOWLEDGE_FILE_TOO_LARGE: '文件超过上传大小上限。',
@@ -1325,6 +1328,8 @@ export const i18n = createI18n({
           '该向量模型正被知识库使用，不能停用、删除，也不能修改编码、类型、向量规格或服务商映射。请先编辑知识库，切换到其他向量模型。',
         RERANK_MODEL_IN_USE:
           '该重排序模型正被知识库使用，不能停用、删除，也不能修改编码或类型。请先编辑知识库，取消或更换重排序模型。',
+        VISION_MODEL_IN_USE:
+          '该对话模型正被知识库用作视觉模型，不能停用、删除，也不能修改编码、类型或去掉图片输入。请先编辑知识库，取消或更换视觉模型。',
         PROXY_CONFIGURATION_UNRECOVERABLE: '代理配置无法解密，请重新保存服务商代理配置。',
         PROXY_AUTH_REJECTED: '代理拒绝认证，请检查代理用户名、密码或访问规则。',
         PROXY_SERVER_UNAVAILABLE: '服务商代理服务器不可用，请检查代理服务器状态或配置后重试。',

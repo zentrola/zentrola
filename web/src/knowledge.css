@@ -334,9 +334,25 @@
   gap: 12px;
 }
 .kb-preview-page h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin: 0 0 6px;
   color: var(--color-text-secondary);
   font-size: 12px;
+}
+.kb-preview-page .kb-item-error {
+  margin: 0 0 6px;
+}
+.kb-page-source {
+  font-weight: normal;
+}
+.kb-preview > .alert.warning {
+  margin: 0;
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
 }
 .kb-dropzone {
   position: relative;

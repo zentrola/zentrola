@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
 
+env:
+  IMAGE: longjianghu/zentrola
+
 jobs:
   version:
     runs-on: ubuntu-latest
@@ -26,6 +29,8 @@ jobs:
           version="$(tr -d '\r\n' < VERSION)"
           tag="${GITHUB_REF_NAME#v}"
           test "$tag" = "$version"
+          # CHANGELOG 缺少本版本一节时在构建和推送镜像前失败，发布说明从这一节生成。
+          bash scripts/changelog-section.sh "$version" > /dev/null
           echo "value=$version" >> "$GITHUB_OUTPUT"
 
   bundles:
@@ -90,11 +95,11 @@ jobs:
   image:
     needs: [version, bundles]
     runs-on: ubuntu-latest
-    env:
-      IMAGE: longjianghu/zentrola
+    # 镜像名包含 DOCKERHUB_USERNAME 的值，带镜像名的任务输出会被 Actions 当作疑似密钥丢弃；
+    # 因此只输出 digest 与是否更新 latest，镜像 tag 由 publish 用 IMAGE 重新拼出。
     outputs:
       digest: ${{ steps.build.outputs.digest }}
-      tags: ${{ steps.meta.outputs.tags }}
+      latest: ${{ steps.meta.outputs.latest }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
@@ -117,6 +122,7 @@ jobs:
         run: |
           version="${{ needs.version.outputs.value }}"
           tags="$IMAGE:$version"
+          latest=false
           # 只有当前版本是全部正式版 tag 中最高的才更新 latest：
           # 预发布版本（如 1.6.0-rc.1）和旧版本线的补丁（如 1.5.x 之后发布的 1.4.2）都不更新。
           # 当前 tag 已推送到远程，正式版时列表至少包含它自己；查询失败则任务失败，不会误更新 latest。
@@ -129,12 +135,14 @@ jobs:
                 | sort -V | tail -n 1)"
               if [ "$highest" = "$version" ]; then
                 tags="$tags,$IMAGE:latest"
+                latest=true
               else
                 echo "::notice::$version is not the highest release ($highest); latest is left unchanged."
               fi
               ;;
           esac
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
           echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v3
         with:
@@ -215,6 +223,37 @@ jobs:
       - name: Create checksums
         working-directory: artifacts
         run: sha256sum zentrola-* > SHA256SUMS
+      # 发布说明 = CHANGELOG 中本版本一节 + 镜像 tag 与不可变 digest；
+      # --generate-notes 生成的内容（对比链接等）接在后面。一次创建，不再事后编辑。
+      - name: Compose release notes
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.value }}
+          IMAGE_LATEST: ${{ needs.image.outputs.latest }}
+          IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          test -n "$IMAGE_DIGEST"
+          case "$IMAGE_LATEST" in
+            true|false) ;;
+            *) echo "::error::unexpected latest output: '$IMAGE_LATEST'"; exit 1 ;;
+          esac
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            bash scripts/changelog-section.sh "$VERSION"
+            echo
+            echo "## Container image"
+            echo
+            echo "Platforms: \`linux/amd64\`, \`linux/arm64\`"
+            echo
+            echo '```text'
+            echo "$IMAGE:$VERSION"
+            if [ "$IMAGE_LATEST" = true ]; then
+              echo "$IMAGE:latest"
+            fi
+            echo "$IMAGE@$IMAGE_DIGEST"
+            echo '```'
+          } > "$notes"
+          cat "$notes"
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -222,28 +261,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME"
           artifacts/*
           --verify-tag
+          --notes-file "$RUNNER_TEMP/release-notes.md"
           --generate-notes
           --title "${{ needs.version.outputs.value }}"
-      # 在自动生成的说明末尾追加镜像 tag 与不可变 digest。
-      - name: Append image digest to release notes
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IMAGE_TAGS: ${{ needs.image.outputs.tags }}
-          IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
-        run: |
-          test -n "$IMAGE_DIGEST"
-          notes="$RUNNER_TEMP/release-notes.md"
-          gh release view "$GITHUB_REF_NAME" --json body --jq .body > "$notes"
-          {
-            echo
-            echo "## Container image"
-            echo
-            echo "Platforms: \`linux/amd64\`, \`linux/arm64\`"
-            echo
-            echo '```text'
-            tr ',' '\n' <<< "$IMAGE_TAGS"
-            echo "longjianghu/zentrola@$IMAGE_DIGEST"
-            echo '```'
-          } >> "$notes"
-          gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"

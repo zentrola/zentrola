@@ -194,6 +194,8 @@ type KnowledgeBase struct {
 	RerankModelID *int64
 	// 检索时向量候选允许的最大余弦距离，超过的向量候选被过滤，关键词命中不受影响；只影响检索，不触发重新向量化
 	MaxVectorDistance float64
+	// 可选的视觉对话模型，用于转写 PDF 的扫描页和乱码页；修改后不自动重新解析
+	VisionModelID *int64
 }
 
 // 知识库分类：组织文章和文件的目录树（两者共用），最多 3 级；不影响向量配置
@@ -332,6 +334,44 @@ type KnowledgeFile struct {
 	CreatedAt pgtype.Timestamptz
 	// 更新时间，UTC
 	UpdatedAt pgtype.Timestamptz
+	// PDF 没能取得文字的页数；文件仍可为 READY，缺失的页面检索不到
+	FailedPageCount int32
+}
+
+// PDF 逐页解析结果；随文件解析整体写入，删除文件时级联物理删除
+type KnowledgeFilePage struct {
+	// 处理状态：DONE=已取得文字或无需处理；FAILED=没能取得文字
+	Status string
+	// 所属文件 ID
+	KnowledgeFileID int64
+	// 页码，从 1 开始
+	PageNo int32
+	// 文字来源：TEXT_LAYER=文字层；VISION=扫描页或乱码页，需要多模态模型转写；SKIPPED=空白页
+	Source string
+	// 原始文字层的非空白字符数
+	TextChars int32
+	// 原始文字层中替换符、私有区字符和控制字符的占比，0～1
+	GarbledRatio float32
+	// 图片面积占页面面积的比例，0～1
+	ImageCoverage float32
+	// 文字对象是否大多不可见，通常是扫描件上叠加的 OCR 文字层
+	InvisibleText bool
+	// 这一页规范化后的文字；没有取得文字时为空字符串
+	Content string
+	// 没能取得文字的原因，面向管理员展示；仅 FAILED 有值
+	LastError *string
+	// 写入这一页时的 PDF 解析规则版本
+	ParserVersion int32
+	// 创建时间，UTC
+	CreatedAt pgtype.Timestamptz
+	// 更新时间，UTC
+	UpdatedAt pgtype.Timestamptz
+	// 转写这一页所用的视觉模型；没有调用模型时为空
+	ModelID *int64
+	// 转写这一页的输入 Token；没有调用模型或上游未返回用量时为空
+	InputTokens *int32
+	// 转写这一页的输出 Token；没有调用模型或上游未返回用量时为空
+	OutputTokens *int32
 }
 
 // 平台稳定逻辑模型；发布厂商仅用于归属展示，与调用供应方映射解耦

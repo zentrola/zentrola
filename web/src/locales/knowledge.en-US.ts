@@ -31,8 +31,16 @@ export default {
       'Only active embedding models within the knowledge base dimension limit and served by exactly one provider can be used',
     rerankModel: 'Rerank model',
     rerankNone: 'Do not use',
+    rerankSearch: 'Search by model name, code, or publisher',
+    rerankNoMatches: 'No matching rerank models',
     rerankHint:
       'Optional. Reranks retrieved text and can use a different provider from embeddings. Changing it does not reprocess documents.',
+    visionModel: 'Vision model',
+    visionNone: 'Do not use',
+    visionSearch: 'Search by model name, code, or publisher',
+    visionNoMatches: 'No matching vision models',
+    visionHint:
+      'Optional. Only chat models that accept images can be used. Scanned or garbled PDF pages are transcribed by it page by page; other pages keep using the text layer. Changes only affect files parsed later; reparse existing files from the file list.',
     maxVectorDistance: 'Relevance threshold',
     maxVectorDistanceHint:
       'The maximum cosine distance allowed for vector candidates, from 0.01 to 2 (default {value}). Lower values are stricter, so unrelated questions are more likely to return no results; keyword matches are not affected. Distance ranges differ between embedding models, so tune it with search tests. Changing it does not reprocess documents.',
@@ -105,6 +113,7 @@ export default {
     name: 'Enter a name of at most 128 bytes',
     description: 'The description can be at most 2000 bytes',
     rerankModel: 'Choose an available rerank model',
+    visionModel: 'Choose an available vision model',
     maxVectorDistance:
       'The relevance threshold must be between 0.01 and 2 with at most two decimals',
     categoryName: 'Enter a category name of at most 128 bytes',
@@ -181,6 +190,28 @@ export default {
       'File content is read-only; only the title, category, and sort order can change. Delete and upload again to replace the content ({name}).',
     notParsed: 'The file is waiting to be processed. Its text can be previewed after parsing.',
     notParsedFailed: 'Processing failed; there is no text to preview.',
+    failedPages:
+      'No text was obtained from {count} pages (scanned or garbled pages that were not transcribed), so their text is missing or incomplete. Check the knowledge base vision model and reparse.',
+    pageSource: {
+      TEXT_LAYER: 'Text layer',
+      VISION: 'Vision model',
+      SKIPPED: 'Blank page',
+    },
+    pageFailed: 'Not transcribed',
+    pageModel: '{model} · {input} input / {output} output tokens',
+    visionTokens:
+      '{pages} pages transcribed by a vision model, using {input} input / {output} output tokens.',
+    reparse: 'Reparse',
+    reparseTitle: 'Reparse “{name}”',
+    reparseHint:
+      'Parses the file again with the current vision model of the knowledge base, then chunks and embeds it again. Old chunks stay searchable until the new results replace them.',
+    reparseOnlyFailed: 'Only failed pages',
+    reparseOnlyFailedHint:
+      'Reuses pages already transcribed by a model and only transcribes failed pages, saving tokens.',
+    reparseAll: 'All pages',
+    reparseAllHint: 'Extracts and transcribes every page again, using transcription tokens again.',
+    reparsed: 'Queued for parsing again',
+
     searchLabel: 'Search files',
     searchPlaceholder: 'Search by file name or title',
     empty: 'No files yet',
@@ -195,7 +226,7 @@ export default {
     action: 'Upload files',
     title: 'Upload files',
     drop: 'Drop files here or click to choose',
-    hint: 'Supports .md, .markdown, .txt, and .pdf; multiple files at once. Scanned PDFs are not supported yet',
+    hint: 'Supports .md, .markdown, .txt, and .pdf; multiple files at once. Scanned PDFs require a vision model on the knowledge base',
     choose: 'Choose files',
     remove: 'Remove {name}',
     submit: 'Upload {count} file(s)',

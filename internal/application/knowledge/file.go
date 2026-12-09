@@ -340,11 +340,33 @@ func auditFileUpload(r FileRecord, duplicate bool) map[string]any {
 }
 
 // FileDetail 是文件详情，含用于预览的正文：md/txt 为解码后的原文，PDF 为解析出的文字（页间以 \f 分隔），
-// PDF 尚未解析时为空。
+// PDF 尚未解析时为空。FailedPageCount 是 PDF 没能取得文字的页数，这些页面检索不到。
 type FileDetail struct {
 	File
-	Content     *string `json:"content"`
-	ContentHash *string `json:"contentHash"`
+	Content         *string `json:"content"`
+	ContentHash     *string `json:"contentHash"`
+	FailedPageCount int     `json:"failedPageCount"`
+}
+
+// FilePageView 是 PDF 一页的解析结果，不含文字本身（文字见文件详情的正文）。
+type FilePageView struct {
+	PageNo        int     `json:"pageNo"`
+	Source        string  `json:"source" enums:"TEXT_LAYER,VISION,SKIPPED"`
+	Status        string  `json:"status" enums:"DONE,FAILED"`
+	TextChars     int     `json:"textChars"`
+	GarbledRatio  float64 `json:"garbledRatio"`
+	ImageCoverage float64 `json:"imageCoverage"`
+	InvisibleText bool    `json:"invisibleText"`
+	ContentChars  int     `json:"contentChars"`
+	LastError     *string `json:"lastError"`
+	ParserVersion int     `json:"parserVersion"`
+	// ModelID、ModelCode、ModelName 是转写这一页的视觉模型，没有调用模型时为空；模型已删除时只有 ID。
+	ModelID   *int64  `json:"modelId,string"`
+	ModelCode *string `json:"modelCode"`
+	ModelName *string `json:"modelName"`
+	// InputTokens、OutputTokens 是转写这一页消耗的 Token，没有调用模型或上游未返回用量时为空。
+	InputTokens  *int64 `json:"inputTokens"`
+	OutputTokens *int64 `json:"outputTokens"`
 }
 
 // FileFilter 是文件列表的筛选条件；CategoryID 非零时包含其全部子分类，Keyword 同时匹配文件名与标题。

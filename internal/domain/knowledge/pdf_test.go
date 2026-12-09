@@ -37,20 +37,23 @@ func TestNormalizePDFPages(t *testing.T) {
 	}
 }
 
-func TestNormalizePDFPagesDetectsScans(t *testing.T) {
+func TestNormalizePDFPagesRequiresSomeText(t *testing.T) {
 	for name, pages := range map[string][]string{
 		"no pages":     nil,
 		"empty pages":  {"", " \n "},
 		"page numbers": {"1", "2", "3"},
-		"too sparse":   {"扫描件第一页只有页眉", "", "", ""},
 	} {
 		if _, err := NormalizePDFPages(pages); !errors.Is(err, ErrNoTextLayer) {
 			t.Errorf("%s: error = %v", name, err)
 		}
 	}
-	// 平均每页刚好 20 个可见字符时视为有文字层。
-	if _, err := NormalizePDFPages([]string{strings.Repeat("字", 40), ""}); err != nil {
-		t.Fatalf("boundary error = %v", err)
+	// 只要有一页有可见文字就不报错；扫描页由 RoutePage 判断，不再按整份文档的平均字数判定。
+	got, err := NormalizePDFPages([]string{"扫描件第一页只有页眉", "", "", ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "扫描件第一页只有页眉" + strings.Repeat(pageSeparator, 3); got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 

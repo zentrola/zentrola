@@ -192,6 +192,14 @@ type GatewayStore struct {
 	modelLoads singleflight.Group
 }
 
+// 网关按类型断言使用这些可选能力，缓存层漏实现时会静默返回不可用，这里在编译期确认都已转发。
+var (
+	_ gw.EmbeddingStore      = (*GatewayStore)(nil)
+	_ gw.RerankStore         = (*GatewayStore)(nil)
+	_ gw.VisionStore         = (*GatewayStore)(nil)
+	_ gw.KnowledgeQuotaStore = (*GatewayStore)(nil)
+)
+
 func NewGatewayStore(next gw.Store, cache StoreCache, loggers ...*slog.Logger) *GatewayStore {
 	return &GatewayStore{next: next, cache: cache, logger: selectLogger(loggers)}
 }
@@ -345,6 +353,15 @@ func (s *GatewayStore) ResolveRerankRoutes(ctx context.Context, modelID int64) (
 		return gw.RerankTarget{}, gw.ErrUnavailable
 	}
 	return next.ResolveRerankRoutes(ctx, modelID)
+}
+
+// ResolveVisionRoutes 与向量化相同，直接读取数据库，不走网关缓存。
+func (s *GatewayStore) ResolveVisionRoutes(ctx context.Context, modelID int64) (gw.VisionTarget, error) {
+	next, ok := s.next.(gw.VisionStore)
+	if !ok {
+		return gw.VisionTarget{}, gw.ErrUnavailable
+	}
+	return next.ResolveVisionRoutes(ctx, modelID)
 }
 
 // ResolveKnowledgeQuota 直接读取数据库：知识库检索的额度范围随分组授权变化，需要最新状态。

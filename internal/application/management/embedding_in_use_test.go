@@ -105,12 +105,46 @@ func TestDeleteAndDisableProtectEmbeddingModelUsedByKnowledgeBase(t *testing.T) 
 	}
 }
 
-func TestChatModelSkipsKnowledgeBaseCheck(t *testing.T) {
-	// 对话模型不会被知识库引用，不查询知识库：引用数即使不为 0 也不拦截。
-	session := &modelSessionStub{model: Model{ID: 3, Code: "chat", Name: "对话", Status: "ACTIVE", Type: "CHAT", InputModalities: []string{"TEXT"}}, knowledgeBases: 1}
+func visionModel() Model {
+	return Model{ID: 3, Code: "vision-chat", Name: "视觉对话", Status: "ACTIVE", Type: "CHAT", InputModalities: []string{"TEXT", "IMAGE"}}
+}
+
+func TestVisionModelUsedByKnowledgeBaseIsProtected(t *testing.T) {
+	ctx, actor := context.Background(), admin.Identity{ID: 1}
+	tests := []struct {
+		name   string
+		change func(*ModelInput)
+		want   error
+	}{
+		{"rename", func(in *ModelInput) { in.Name = "新名称" }, nil},
+		{"add audio", func(in *ModelInput) { in.InputModalities = []string{"TEXT", "IMAGE", "AUDIO"} }, nil},
+		{"drop image", func(in *ModelInput) { in.InputModalities = []string{"TEXT"} }, ErrVisionModelInUse},
+		{"code", func(in *ModelInput) { in.Code = "vision-chat-v2" }, ErrVisionModelInUse},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model := visionModel()
+			session := &modelSessionStub{model: model, knowledgeBases: 1}
+			service := ModelService{store: modelStoreStub{session: session}, now: time.Now}
+			input := ModelInput{Code: model.Code, Name: model.Name, Type: model.Type, InputModalities: model.InputModalities}
+			tt.change(&input)
+			if _, err := service.UpdateModel(ctx, actor, 3, input, appsec.RequestMeta{}); !errors.Is(err, tt.want) {
+				t.Fatalf("error = %v, want %v", err, tt.want)
+			}
+		})
+	}
+	session := &modelSessionStub{model: visionModel(), knowledgeBases: 1}
 	service := ModelService{store: modelStoreStub{session: session}, now: time.Now}
-	if err := service.DeleteModel(context.Background(), admin.Identity{ID: 1}, 3, appsec.RequestMeta{}); err != nil {
-		t.Fatalf("delete chat model failed: %v", err)
+	if err := service.SetModelStatus(ctx, actor, 3, "DISABLED", appsec.RequestMeta{}); !errors.Is(err, ErrVisionModelInUse) {
+		t.Fatalf("disable error = %v", err)
+	}
+	if err := service.DeleteModel(ctx, actor, 3, appsec.RequestMeta{}); !errors.Is(err, ErrVisionModelInUse) {
+		t.Fatalf("delete error = %v", err)
+	}
+	// 没有知识库引用时可以删除。
+	session.knowledgeBases = 0
+	if err := service.DeleteModel(ctx, actor, 3, appsec.RequestMeta{}); err != nil {
+		t.Fatalf("delete unused chat model failed: %v", err)
 	}
 }
 

@@ -281,6 +281,7 @@ var knowledgeContentErrorMappings = []applicationErrorMapping{
 	{kb.ErrCategoryTooDeep, http.StatusUnprocessableEntity, "KNOWLEDGE_CATEGORY_TOO_DEEP", "Categories can be nested at most 3 levels deep."},
 	{kb.ErrCategoryCycle, http.StatusUnprocessableEntity, "KNOWLEDGE_CATEGORY_CYCLE", "A category cannot be moved into itself or its subcategories."},
 	{kb.ErrNotRetryable, http.StatusConflict, "KNOWLEDGE_NOT_RETRYABLE", "Only failed items can be retried."},
+	{kb.ErrNotReparsable, http.StatusConflict, "KNOWLEDGE_FILE_NOT_REPARSABLE", "Only ready or failed PDF files can be reparsed."},
 }
 
 var _ requestPayload = (*KnowledgeCategoryRequest)(nil)

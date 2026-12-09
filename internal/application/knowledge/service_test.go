@@ -25,6 +25,11 @@ type fakeStore struct {
 	bases        map[int64]*KnowledgeBaseRecord
 	models       map[int64]EmbeddingModel
 	rerankModels map[int64]RerankModel
+	visionModels map[int64]VisionModel
+	// visionUpdates 统计视觉模型的写入次数。
+	visionUpdates int
+	// reparsed 记录每次重新解析是否只重做失败的页面。
+	reparsed []bool
 	// retrievalUpdates 统计检索设置的写入次数。
 	retrievalUpdates int
 	estimate         ReindexEstimate
@@ -69,6 +74,7 @@ func newFakeStore() *fakeStore {
 			9: {ID: 9, Status: "ACTIVE", Type: "CHAT", MappingCount: 1},
 		},
 		rerankModels: map[int64]RerankModel{10: {ID: 10, Status: "ACTIVE", Type: "RERANK", MappingCount: 1}},
+		visionModels: map[int64]VisionModel{20: {ID: 20, Status: "ACTIVE", Type: "CHAT", SupportsImage: true, MappingCount: 2}},
 	}
 }
 
@@ -93,7 +99,7 @@ func (f *fakeStore) Write(_ context.Context, _ admin.Identity, fn func(Writer) e
 func (f *fakeStore) view(r KnowledgeBaseRecord) KnowledgeBase {
 	return KnowledgeBase{
 		ID: r.ID, Status: r.Status, Name: r.Name, Description: r.Description, EmbeddingModelID: r.EmbeddingModelID,
-		RerankModelID: r.RerankModelID, MaxVectorDistance: r.MaxVectorDistance,
+		RerankModelID: r.RerankModelID, MaxVectorDistance: r.MaxVectorDistance, VisionModelID: r.VisionModelID,
 		EmbeddingDimensions: r.EmbeddingDimensions, EmbeddingVersion: r.EmbeddingVersion, ChunkTargetTokens: r.ChunkTargetTokens,
 		ChunkMaxTokens: r.ChunkMaxTokens, ChunkOverlapTokens: r.ChunkOverlapTokens, ChunkConfigVersion: r.ChunkConfigVersion,
 	}
@@ -130,6 +136,13 @@ func (f *fakeStore) RerankModel(_ context.Context, id int64) (RerankModel, error
 	}
 	return m, nil
 }
+func (f *fakeStore) VisionModel(_ context.Context, id int64) (VisionModel, error) {
+	m, ok := f.visionModels[id]
+	if !ok {
+		return VisionModel{}, appsec.ErrNotFound
+	}
+	return m, nil
+}
 func (f *fakeStore) ReindexEstimate(context.Context, int64) (ReindexEstimate, error) {
 	return f.estimate, nil
 }
@@ -147,6 +160,11 @@ func (f *fakeStore) CreateKnowledgeBase(_ context.Context, r KnowledgeBaseRecord
 func (f *fakeStore) UpdateKnowledgeBaseRetrieval(_ context.Context, id int64, c RetrievalConfig, _ time.Time) error {
 	f.bases[id].RerankModelID, f.bases[id].MaxVectorDistance = c.RerankModelID, c.MaxVectorDistance
 	f.retrievalUpdates++
+	return nil
+}
+func (f *fakeStore) UpdateKnowledgeBaseVision(_ context.Context, id int64, modelID *int64, _ time.Time) error {
+	f.bases[id].VisionModelID = modelID
+	f.visionUpdates++
 	return nil
 }
 func (f *fakeStore) UpdateKnowledgeBaseInfo(_ context.Context, id int64, name, description string, _ time.Time) error {
@@ -228,7 +246,7 @@ func TestKnowledgeBaseRerankConfigDoesNotReindex(t *testing.T) {
 	info := BaseInfo{Name: base.Name}
 	retrieval := func(modelID *int64, distance float64) (KnowledgeBase, error) {
 		return service.UpdateKnowledgeBase(context.Background(), actor, base.ID, info,
-			&RetrievalConfig{RerankModelID: modelID, MaxVectorDistance: distance}, appsec.RequestMeta{})
+			&RetrievalConfig{RerankModelID: modelID, MaxVectorDistance: distance}, nil, appsec.RequestMeta{})
 	}
 	updated, err := retrieval(nil, 0.65)
 	if err != nil || updated.RerankModelID != nil || updated.MaxVectorDistance != 0.65 || updated.EmbeddingVersion != 1 || len(store.reconfigs) != 0 {
@@ -260,9 +278,58 @@ func TestKnowledgeBaseRerankConfigDoesNotReindex(t *testing.T) {
 	if err != nil || updated.Name != "检索调优库" || updated.MaxVectorDistance != 0.4 || len(store.audits) != audits+2 {
 		t.Fatalf("combined update = %+v, %v; audits=%d", updated, err, len(store.audits)-audits)
 	}
-	updated, err = service.UpdateKnowledgeBase(context.Background(), actor, base.ID, BaseInfo{Name: "检索调优库", Description: "说明"}, nil, appsec.RequestMeta{})
+	updated, err = service.UpdateKnowledgeBase(context.Background(), actor, base.ID, BaseInfo{Name: "检索调优库", Description: "说明"}, nil, nil, appsec.RequestMeta{})
 	if err != nil || updated.MaxVectorDistance != 0.4 || updated.Description != "说明" {
 		t.Fatalf("info-only update = %+v, %v", updated, err)
+	}
+}
+
+func TestVisionModelBinding(t *testing.T) {
+	store, indexes := newFakeStore(), &fakeIndexes{}
+	service := newTestService(store, indexes)
+	input := validInput()
+	input.VisionModelID = ptr(20)
+	created, err := service.CreateKnowledgeBase(context.Background(), actor, input, appsec.RequestMeta{})
+	if err != nil || created.VisionModelID == nil || *created.VisionModelID != 20 {
+		t.Fatalf("created = %+v, %v", created, err)
+	}
+	parsing := func(modelID *int64) (KnowledgeBase, error) {
+		return service.UpdateKnowledgeBase(context.Background(), actor, created.ID, BaseInfo{Name: created.Name}, nil,
+			&ParsingConfig{VisionModelID: modelID}, appsec.RequestMeta{})
+	}
+	// 没有变化时不写入、不记审计。
+	audits := len(store.audits)
+	if _, err := parsing(ptr(20)); err != nil || store.visionUpdates != 0 || len(store.audits) != audits {
+		t.Fatalf("unchanged vision model: %v, updates=%d audits=%d", err, store.visionUpdates, len(store.audits)-audits)
+	}
+	updated, err := parsing(nil)
+	if err != nil || updated.VisionModelID != nil || store.visionUpdates != 1 || len(store.audits) != audits+1 {
+		t.Fatalf("cleared = %+v, %v; audits=%d", updated, err, len(store.audits)-audits)
+	}
+	if _, err := parsing(ptr(0)); !errors.Is(err, appsec.ErrInvalidArgument) {
+		t.Fatalf("zero id error = %v", err)
+	}
+	if _, err := parsing(ptr(21)); !errors.Is(err, appsec.ErrNotFound) {
+		t.Fatalf("missing model error = %v", err)
+	}
+	for name, mutate := range map[string]func(*VisionModel){
+		"no image": func(m *VisionModel) { m.SupportsImage = false },
+		"disabled": func(m *VisionModel) { m.Status = "DISABLED" },
+		"rerank":   func(m *VisionModel) { m.Type = "RERANK" },
+		"unmapped": func(m *VisionModel) { m.MappingCount = 0 },
+	} {
+		model := VisionModel{ID: 22, Status: "ACTIVE", Type: "CHAT", SupportsImage: true, MappingCount: 1}
+		mutate(&model)
+		store.visionModels[22] = model
+		if _, err := parsing(ptr(22)); !errors.Is(err, ErrVisionModelUnavailable) {
+			t.Fatalf("%s error = %v", name, err)
+		}
+	}
+	// 重新处理时可一并修改解析设置。
+	result, err := service.ReconfigureWithInfo(context.Background(), actor, created.ID, input.VectorConfig, nil, nil,
+		&ParsingConfig{VisionModelID: ptr(20)}, appsec.RequestMeta{})
+	if err != nil || result.VisionModelID == nil || *result.VisionModelID != 20 {
+		t.Fatalf("reconfigure parsing = %+v, %v", result, err)
 	}
 }
 
@@ -272,17 +339,17 @@ func TestReconfigureSavesRetrievalInSameCall(t *testing.T) {
 	config := validInput().VectorConfig
 	retrieval := &RetrievalConfig{MaxVectorDistance: 0.7}
 	// 向量配置没有变化时仍保存检索设置，不进入重新处理。
-	result, err := service.ReconfigureWithInfo(context.Background(), actor, id, config, nil, retrieval, appsec.RequestMeta{})
+	result, err := service.ReconfigureWithInfo(context.Background(), actor, id, config, nil, retrieval, nil, appsec.RequestMeta{})
 	if err != nil || result.MaxVectorDistance != 0.7 || result.Status != StatusReady || len(store.reconfigs) != 0 {
 		t.Fatalf("unchanged config = %+v, %v; reconfigs=%d", result, err, len(store.reconfigs))
 	}
 	config.EmbeddingDimensions = 512
 	retrieval.MaxVectorDistance = 0.6
-	result, err = service.ReconfigureWithInfo(context.Background(), actor, id, config, &BaseInfo{Name: "新名称"}, retrieval, appsec.RequestMeta{})
+	result, err = service.ReconfigureWithInfo(context.Background(), actor, id, config, &BaseInfo{Name: "新名称"}, retrieval, nil, appsec.RequestMeta{})
 	if err != nil || result.MaxVectorDistance != 0.6 || result.Name != "新名称" || result.Status != StatusReindexing || len(store.reconfigs) != 1 {
 		t.Fatalf("reconfigured = %+v, %v; reconfigs=%d", result, err, len(store.reconfigs))
 	}
-	if _, err := service.ReconfigureWithInfo(context.Background(), actor, id, config, nil, &RetrievalConfig{MaxVectorDistance: 3}, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrInvalidArgument) {
+	if _, err := service.ReconfigureWithInfo(context.Background(), actor, id, config, nil, &RetrievalConfig{MaxVectorDistance: 3}, nil, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrInvalidArgument) {
 		t.Fatalf("invalid retrieval error = %v", err)
 	}
 }
@@ -491,10 +558,10 @@ func TestKnowledgeBaseStatusTransitions(t *testing.T) {
 func TestUpdateKnowledgeBaseIsIdempotent(t *testing.T) {
 	store, indexes := newFakeStore(), &fakeIndexes{}
 	service, id := createdBase(t, store, indexes)
-	if _, err := service.UpdateKnowledgeBase(context.Background(), actor, id, BaseInfo{Name: "制度库"}, nil, appsec.RequestMeta{}); err != nil || len(store.audits) != 0 {
+	if _, err := service.UpdateKnowledgeBase(context.Background(), actor, id, BaseInfo{Name: "制度库"}, nil, nil, appsec.RequestMeta{}); err != nil || len(store.audits) != 0 {
 		t.Fatalf("unchanged update audited: err=%v audits=%d", err, len(store.audits))
 	}
-	result, err := service.UpdateKnowledgeBase(context.Background(), actor, id, BaseInfo{Name: "人事制度库", Description: "公司制度"}, nil, appsec.RequestMeta{})
+	result, err := service.UpdateKnowledgeBase(context.Background(), actor, id, BaseInfo{Name: "人事制度库", Description: "公司制度"}, nil, nil, appsec.RequestMeta{})
 	if err != nil || result.Name != "人事制度库" || result.Description != "公司制度" || len(store.audits) != 1 {
 		t.Fatalf("update = %+v err=%v audits=%d", result, err, len(store.audits))
 	}

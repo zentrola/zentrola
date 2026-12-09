@@ -60,6 +60,37 @@ func (e knowledgeEmbedder) Embed(ctx context.Context, input knowledgeapp.EmbedIn
 	return result.Vectors, nil
 }
 
+// knowledgeTranscriber 把 PDF 逐页转写交给网关内部看图入口：允许故障转移，用量记在 SYSTEM 主体名下。
+type knowledgeTranscriber struct{ gateway *gateway.Service }
+
+func (t knowledgeTranscriber) Transcribe(ctx context.Context, input knowledgeapp.TranscribeInput) (knowledgeapp.Transcription, error) {
+	requestID := gateway.NewInternalRequestID()
+	result, err := t.gateway.Vision(ctx, gateway.VisionRequest{
+		RequestID: requestID, ModelID: input.ModelID, KnowledgeBaseID: input.KnowledgeBaseID, System: input.System, Text: input.Prompt,
+		Image: input.Image.Data, MediaType: input.Image.MediaType, MaxOutputTokens: input.MaxOutputTokens,
+	})
+	switch {
+	case err == nil:
+		return knowledgeapp.Transcription{
+			Text: result.Text, Truncated: result.Truncated, InputTokens: result.InputTokens, OutputTokens: result.OutputTokens,
+		}, nil
+	case errors.Is(err, gateway.ErrVisionRejected):
+		return knowledgeapp.Transcription{}, knowledgeapp.ErrVisionInputRejected
+	case errors.Is(err, gateway.ErrModelUnknown), errors.Is(err, gateway.ErrModelDisabled), errors.Is(err, gateway.ErrModelType),
+		errors.Is(err, gateway.ErrRoute):
+		return knowledgeapp.Transcription{}, knowledgeapp.ErrVisionModelUnavailable
+	case ctx.Err() != nil:
+		return knowledgeapp.Transcription{}, ctx.Err()
+	default:
+		code := "UNKNOWN"
+		var failure *gateway.Failure
+		if errors.As(err, &failure) {
+			code = failure.Code
+		}
+		return knowledgeapp.Transcription{}, &knowledgeapp.VisionCallError{Code: code, RequestID: requestID, Err: err}
+	}
+}
+
 // knowledgeWorkerOwner 生成写入 locked_by 的实例标识：主机名、进程号与随机后缀，多实例与重启后都不重复。
 func knowledgeWorkerOwner() string {
 	host, err := os.Hostname()

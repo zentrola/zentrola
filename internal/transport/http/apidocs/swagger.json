@@ -4725,7 +4725,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容端点、以 API Key 接入的服务商映射。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50，向量相关度阈值不传时为 0.5。",
+                "description": "向量模型必须是已启用、只由一个服务商提供的向量模型；可选的重排序模型须已启用且有 OpenAI 兼容端点、以 API Key 接入的服务商映射；可选的视觉模型须是已启用、支持图片输入、有可用服务商映射的对话模型，用于转写 PDF 的扫描页和乱码页。维度不超过 2000 和模型默认维度，模型不支持自定义维度时必须等于默认维度；切块上限不超过模型的最大输入长度。切块参数不传时使用默认值 400 / 800 / 50，向量相关度阈值不传时为 0.5。",
                 "consumes": [
                     "application/json"
                 ],
@@ -4929,7 +4929,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "在同一事务中修改名称、说明和可选的检索设置，不触发重新处理；修改向量模型或切块参数请使用 reconfigure。retrieval 不传时不修改检索设置；传入时重排序模型须已启用且有 OpenAI 兼容端点、以 API Key 接入的服务商映射，rerankModelId 为 null 表示不使用；向量相关度阈值是向量候选允许的最大余弦距离（大于 0、不超过 2），修改后下次检索立即生效。",
+                "description": "在同一事务中修改名称、说明和可选的检索、解析设置，不触发重新处理；修改向量模型或切块参数请使用 reconfigure。retrieval 不传时不修改检索设置；传入时重排序模型须已启用且有 OpenAI 兼容端点、以 API Key 接入的服务商映射，rerankModelId 为 null 表示不使用；向量相关度阈值是向量候选允许的最大余弦距离（大于 0、不超过 2），修改后下次检索立即生效。parsing 不传时不修改解析设置；visionModelId 为 null 表示不转写扫描页，修改后只影响之后解析的 PDF，已有文件需要手动重新解析。",
                 "consumes": [
                     "application/json"
                 ],
@@ -4939,7 +4939,7 @@
                 "tags": [
                     "知识库"
                 ],
-                "summary": "修改知识库名称、说明与检索设置",
+                "summary": "修改知识库名称、说明、检索与解析设置",
                 "parameters": [
                     {
                         "type": "string",
@@ -4949,7 +4949,7 @@
                         "required": true
                     },
                     {
-                        "description": "名称、说明与可选的检索设置",
+                        "description": "名称、说明与可选的检索、解析设置",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -5581,7 +5581,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "修改向量模型、维度或切块参数时，删除该库全部切块并重新排队。知识库进入 REINDEXING，处理期间可检索，但结果不完整。可用 info、retrieval 在同一事务中更新名称、说明与检索设置。停用的知识库不能修改向量配置。",
+                "description": "修改向量模型、维度或切块参数时，删除该库全部切块并重新排队。知识库进入 REINDEXING，处理期间可检索，但结果不完整。可用 info、retrieval、parsing 在同一事务中更新名称、说明、检索与解析设置。停用的知识库不能修改向量配置。",
                 "consumes": [
                     "application/json"
                 ],
@@ -6089,7 +6089,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "含用于预览的正文：md/txt 为上传时解码后的原文，PDF 为解析出的文字（页间以换页符分隔），PDF 尚未解析时 content 为空。",
+                "description": "含用于预览的正文：md/txt 为上传时解码后的原文，PDF 为解析出的文字（页间以换页符分隔），PDF 尚未解析时 content 为空。failedPageCount 是 PDF 没能取得文字的页数，这些页面检索不到，逐页原因见 /pages。",
                 "produces": [
                     "application/json"
                 ],
@@ -6421,6 +6421,167 @@
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/knowledge-files/{id}/pages": {
+            "get": {
+                "security": [
+                    {
+                        "AdminBearer": []
+                    }
+                ],
+                "description": "按页码返回 PDF 每页的文字来源（TEXT_LAYER=文字层、VISION=扫描页或乱码页，需要多模态模型转写、SKIPPED=空白页）、处理状态、判断指标和取得的字数，用于排查哪些页面检索不到。md/txt 文件和此前按旧规则解析的 PDF 返回空列表。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "知识库"
+                ],
+                "summary": "PDF 逐页解析结果",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "文件 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/knowledge.FilePageView"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/knowledge-files/{id}/reparse": {
+            "post": {
+                "security": [
+                    {
+                        "AdminBearer": []
+                    }
+                ],
+                "description": "只有 READY 或 FAILED 的 PDF 可以重新解析：清空正文后重新排队，由后台任务按知识库当前的视觉模型重新解析、切块和向量化。onlyFailedPages 为 true 时复用已由视觉模型转写成功的页面，只重做失败的页面；为 false 时全部页面重新解析和转写。旧切块保留到新结果写回时整体替换，期间仍可检索。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "知识库"
+                ],
+                "summary": "重新解析 PDF",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "文件 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "重新解析范围",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/http.KnowledgeFileReparseRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/knowledge.File"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
                         }
@@ -13941,6 +14102,11 @@
                 "rerankModelId": {
                     "type": "string",
                     "example": "0"
+                },
+                "visionModelId": {
+                    "description": "VisionModelID 是可选的视觉对话模型，用于转写 PDF 的扫描页和乱码页。",
+                    "type": "string",
+                    "example": "0"
                 }
             }
         },
@@ -13955,6 +14121,9 @@
                 },
                 "name": {
                     "type": "string"
+                },
+                "parsing": {
+                    "$ref": "#/definitions/http.KnowledgeParsingRequest"
                 },
                 "retrieval": {
                     "$ref": "#/definitions/http.KnowledgeRetrievalRequest"
@@ -13998,6 +14167,14 @@
                 }
             }
         },
+        "http.KnowledgeFileReparseRequest": {
+            "type": "object",
+            "properties": {
+                "onlyFailedPages": {
+                    "type": "boolean"
+                }
+            }
+        },
         "http.KnowledgeFileUpdateRequest": {
             "type": "object",
             "required": [
@@ -14014,6 +14191,15 @@
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "http.KnowledgeParsingRequest": {
+            "type": "object",
+            "properties": {
+                "visionModelId": {
+                    "type": "string",
+                    "example": "0"
                 }
             }
         },
@@ -14052,6 +14238,9 @@
                 },
                 "info": {
                     "$ref": "#/definitions/http.KnowledgeBaseInfoRequest"
+                },
+                "parsing": {
+                    "$ref": "#/definitions/http.KnowledgeParsingRequest"
                 },
                 "retrieval": {
                     "$ref": "#/definitions/http.KnowledgeRetrievalRequest"
@@ -15456,6 +15645,9 @@
                 "createdAt": {
                     "type": "string"
                 },
+                "failedPageCount": {
+                    "type": "integer"
+                },
                 "fileHash": {
                     "type": "string"
                 },
@@ -15507,6 +15699,68 @@
                 },
                 "updatedAt": {
                     "type": "string"
+                }
+            }
+        },
+        "knowledge.FilePageView": {
+            "type": "object",
+            "properties": {
+                "contentChars": {
+                    "type": "integer"
+                },
+                "garbledRatio": {
+                    "type": "number"
+                },
+                "imageCoverage": {
+                    "type": "number"
+                },
+                "inputTokens": {
+                    "description": "InputTokens、OutputTokens 是转写这一页消耗的 Token，没有调用模型或上游未返回用量时为空。",
+                    "type": "integer"
+                },
+                "invisibleText": {
+                    "type": "boolean"
+                },
+                "lastError": {
+                    "type": "string"
+                },
+                "modelCode": {
+                    "type": "string"
+                },
+                "modelId": {
+                    "description": "ModelID、ModelCode、ModelName 是转写这一页的视觉模型，没有调用模型时为空；模型已删除时只有 ID。",
+                    "type": "string",
+                    "example": "0"
+                },
+                "modelName": {
+                    "type": "string"
+                },
+                "outputTokens": {
+                    "type": "integer"
+                },
+                "pageNo": {
+                    "type": "integer"
+                },
+                "parserVersion": {
+                    "type": "integer"
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "TEXT_LAYER",
+                        "VISION",
+                        "SKIPPED"
+                    ]
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "DONE",
+                        "FAILED"
+                    ]
+                },
+                "textChars": {
+                    "type": "integer"
                 }
             }
         },
@@ -15597,6 +15851,16 @@
                     "type": "string"
                 },
                 "updatedAt": {
+                    "type": "string"
+                },
+                "visionModelCode": {
+                    "type": "string"
+                },
+                "visionModelId": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "visionModelName": {
                     "type": "string"
                 }
             }
