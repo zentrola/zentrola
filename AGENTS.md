@@ -33,6 +33,15 @@ Go 代码必须经过 `gofmt`；包名使用简短的小写单词，导出标识
 
 验证逻辑和服务行为应编写聚焦的 Go 表驱动测试。Playwright 文件命名为 `*.spec.ts`，默认浏览器测试必须使用模拟 API。提交前运行 `go test ./...`、`npm run build` 和 `npm test`；改动存储层、迁移或事务时还要运行 `ZENTROLA_INTEGRATION=1 go test ./internal/infrastructure/postgres/`，它读取根目录 `.env` 的 PostgreSQL 配置（进程环境变量优先）并在随机 schema 中执行；数据库必须提供 pgvector 与 pg_bigm，可用 `docker/postgres` 构建的镜像，测试会把扩展安装到 `public`。不得将真实服务凭据写入测试数据、截图或日志。
 
+### 在本机复现 CI
+
+本机通过而 CI 失败时，用 `git archive` 把要复现的提交导出到仓库外的临时目录，在 Docker 容器里按 CI 的环境运行，排查流程见 `ci-failure-guide`。Windows 的 Git Bash 里在命令前加 `MSYS_NO_PATHCONV=1`，挂载路径用 `cygpath -w` 转换。
+
+- 后端竞态检测：用 `golang` 官方镜像、设 `GOTOOLCHAIN` 为 `go.mod` 里的版本，并以普通用户运行（`useradd -m -u 1001 runner` 后 `su runner -c ...`）。root 或 Windows 下运行时，部分数据竞争不会出现。
+- 前端测试：用 `ubuntu:24.04` 镜像，从 nodejs.org 下载 Node 24，设 `CI=true`，依次执行 `npm ci`、`npm run format:check`、`npm run build`、`npx playwright install --with-deps chromium`、`npm test`。导出时要带上仓库根目录的 `VERSION`，Vite 配置会读取它。不要用 `node` 官方镜像代替：它基于 Debian，中文字体和 GitHub runner 不同，布局类测试的结果对不上。
+
+`layout.spec.ts` 中的“列表表格在 1440 宽窗口下不横向滚动”对系统字体敏感。CI 使用的文泉驿字体比本机字体宽，计费明细表曾因此超出 2px。给列表加列或调宽列时，要给 1440 宽下的可用宽度留出余量，并在上面的 Ubuntu 容器里跑一遍这条测试，不能只看本机结果。
+
 ## Commit 与 Pull Request 规范
 
 近期 commit 使用简洁、祈使语气的中文摘要，不添加类型前缀，例如 `完善命令行进程管理`。每个 commit 只包含一项完整变更。Pull Request 应说明行为及配置变化、列出验证命令、关联 issue，并为可见的 UI 变更附截图。明确标注数据库迁移、生成文件、兼容性风险和必要的环境配置更新。
