@@ -559,6 +559,11 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - 支持协议转换、流式响应、工具调用和服务商故障切换的 OpenAI/Anthropic 兼容网关。
 - 中英文管理界面、独立发布包和 Docker Compose 部署方式。
 
+[1.6.2]: https://github.com/zentrola/zentrola/releases/tag/v1.6.2
+[1.6.1]: https://github.com/zentrola/zentrola/releases/tag/v1.6.1
+[1.6.0]: https://github.com/zentrola/zentrola/releases/tag/v1.6.0
+[1.5.2]: https://github.com/zentrola/zentrola/releases/tag/v1.5.2
+[1.5.1]: https://github.com/zentrola/zentrola/releases/tag/v1.5.1
 [1.5.0]: https://github.com/zentrola/zentrola/releases/tag/v1.5.0
 [1.4.1]: https://github.com/zentrola/zentrola/releases/tag/v1.4.1
 [1.4.0]: https://github.com/zentrola/zentrola/releases/tag/v1.4.0
