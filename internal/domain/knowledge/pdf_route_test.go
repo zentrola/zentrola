@@ -81,13 +81,20 @@ func TestParsePDFPages(t *testing.T) {
 	body := "这一段正文足够长，用来保证这一页按文字层处理，不会被当作扫描页。"
 	pages := []PDFPageInput{
 		{Text: body + "\n1"},
-		{Text: "", ImageCoverage: 1},                             // 扫描页
-		{Text: body + "\n3"},                                     // 页码跨过扫描页仍能被佐证
-		{Text: strings.Repeat(string(rune(0xFFFD)), 30) + "abc"}, // 乱码页
-		{Text: ""},       // 空白页
-		{Text: "第四章 总结"}, // 短标题页
-		{Text: body, ImageCoverage: 1, InvisibleText: true}, // 带旧 OCR 层的扫描页
-		{Text: "04 品牌案例分析", ImageCoverage: 1},               // 整页背景图上的章节标题，保留文字层兜底
+		// 扫描页
+		{Text: "", ImageCoverage: 1},
+		// 页码跨过扫描页仍能被佐证
+		{Text: body + "\n3"},
+		// 乱码页
+		{Text: strings.Repeat(string(rune(0xFFFD)), 30) + "abc"},
+		// 空白页
+		{Text: ""},
+		// 短标题页
+		{Text: "第四章 总结"},
+		// 带旧 OCR 层的扫描页
+		{Text: body, ImageCoverage: 1, InvisibleText: true},
+		// 整页背景图上的章节标题，保留文字层兜底
+		{Text: "04 品牌案例分析", ImageCoverage: 1},
 	}
 	content, parsed, err := ParsePDFPages(pages, DefaultRouteThresholds)
 	if err != nil {
