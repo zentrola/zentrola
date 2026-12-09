@@ -6,6 +6,9 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $outputFull = Join-Path $projectRoot 'third_party_licenses'
 
+# Go modules whose own license does not cover code embedded in them (go-pdfium embeds pdfium.wasm).
+$embeddedCodeModules = @('github.com/klippa-app/go-pdfium')
+
 $staging = Join-Path $projectRoot '.cache\third-party-licenses-staging'
 if (Test-Path -LiteralPath $staging) {
     Remove-Item -LiteralPath $staging -Recurse -Force
@@ -48,6 +51,14 @@ try {
         $destination = Join-Path $staging ('go\{0}@{1}' -f (ConvertTo-SafeName $parts[0]), (ConvertTo-SafeName $parts[1]))
         if (!(Copy-LicenseFiles -Source $parts[2] -Destination $destination)) {
             throw ('No license file found for Go module {0}@{1}.' -f $parts[0], $parts[1])
+        }
+        # Licenses of compiled third-party code embedded in a module come from an override directory.
+        $moduleDirectory = 'go\{0}@{1}' -f (ConvertTo-SafeName $parts[0]), (ConvertTo-SafeName $parts[1])
+        $embedded = Join-Path $projectRoot (Join-Path 'scripts\third_party_license_overrides' $moduleDirectory)
+        if (Test-Path -LiteralPath $embedded) {
+            Copy-Item -Path (Join-Path $embedded '*') -Destination $destination -Recurse
+        } elseif ($embeddedCodeModules -contains $parts[0]) {
+            throw ('Go module {0}@{1} embeds compiled third-party code; add its licenses under scripts\third_party_license_overrides\{2}.' -f $parts[0], $parts[1], $moduleDirectory)
         }
     }
 
