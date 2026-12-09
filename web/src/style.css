@@ -1903,6 +1903,12 @@ tbody tr:hover {
 .usage-cost-table {
   min-width: 1120px;
 }
+/* 九列都不换行，按默认 16px 内边距在 1440 宽下只剩几像素余量，换用较宽的中文字体就会横向滚动。 */
+.usage-cost-table th,
+.usage-cost-table td {
+  padding-left: 12px;
+  padding-right: 12px;
+}
 .subscription-cost-note {
   margin: 0 0 22px;
   padding: 16px 18px;
