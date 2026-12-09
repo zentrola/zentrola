@@ -4,6 +4,28 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [1.6.1] - 2026-12-09
+
+### Security / 安全
+
+- Upgrade `vue-i18n` in Admin Web to 11.4.27 to fix GHSA-9qc3-h48f-7h96 (CVE-2026-144408), a `sanitizeTranslatedHtml` bypass through unterminated attribute values, and GHSA-786j-gfwp-vhm5 (CVE-2026-144406), where the `escapeParameter` sanitizer could leave elements open. Third-party license notices are updated accordingly.
+- 管理界面的 `vue-i18n` 升级至 11.4.27，修复 GHSA-9qc3-h48f-7h96（CVE-2026-144408）：属性值未闭合时可绕过 `sanitizeTranslatedHtml`；以及 GHSA-786j-gfwp-vhm5（CVE-2026-144406）：`escapeParameter` 处理后可能留下未闭合的元素。第三方许可证声明同步更新。
+
+### Fixed / 修复
+
+- The billing details table under **Cost Management** no longer scrolls horizontally in a 1440-pixel-wide window when the system uses a wider Chinese font.
+- “成本管理”中的计费明细表在 1440 宽的窗口里不再因系统中文字体较宽而出现横向滚动。
+
+### Release / 发布
+
+- CI checks pass again: Go formatting is consistent across Go versions, a data race in a gateway test is fixed, and browser tests no longer depend on the runner's locale or on scroll timing.
+- CI 检查恢复通过：Go 代码格式在各 Go 版本下保持一致，修复网关测试中的数据竞争，浏览器测试不再依赖运行环境的区域设置和滚动时机。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. There are no database migrations, API changes, or configuration changes.
+- 同时替换 Backend 与 Admin Web 即可，没有数据库迁移、接口变化或配置变化。
+
 ## [1.6.0] - 2026-12-09
 
 ### Added / 新增
