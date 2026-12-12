@@ -22,6 +22,11 @@ test.describe('用户分组', () => {
     const createDialog = modal(page)
     const createFormRows = createDialog.locator('.form-row')
     await expect(createFormRows).toHaveCount(5)
+    // 加载授权数据期间表单控件都是 disabled，初始焦点不能落到字段说明图标上：
+    // 它的气泡会立刻展开，盖住整个表单。
+    expect(
+      await page.evaluate(() => document.activeElement?.classList.contains('field-help') ?? false),
+    ).toBe(false)
     await expect(createFormRows.locator('.form-row-label')).toHaveText([
       '名称',
       '访问模型',
