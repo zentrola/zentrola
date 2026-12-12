@@ -105,7 +105,8 @@ func TestDiscovererReportsCredentialCapabilities(t *testing.T) {
 		{catalog.AnthropicOfficialCode, "UNKNOWN", "", false},
 		{"provider-custom", mgmt.AuthTypeAPIKey, "API_KEY", false},
 	} {
-		if got := discoverer.SupportsCredential(tt.providerCode, tt.authType, tt.authAdapter); got != tt.want {
+		source := mgmt.ModelDiscoverySource{ProviderCode: tt.providerCode, AuthType: tt.authType, AuthAdapter: tt.authAdapter}
+		if got := discoverer.SupportsCredential(source); got != tt.want {
 			t.Errorf("SupportsCredential(%s, %s, %s) = %v, want %v", tt.providerCode, tt.authType, tt.authAdapter, got, tt.want)
 		}
 	}
