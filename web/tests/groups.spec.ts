@@ -393,6 +393,66 @@ test.describe('用户分组', () => {
     expect([...state.relationships.get('groups/51/knowledge-bases')!]).toEqual(['4001'])
   })
 
+  test('创建弹窗的过期知识库响应不覆盖编辑弹窗的已授权知识库', async ({ page }) => {
+    const state = await fixture(page)
+    state.groups.push({
+      id: '51',
+      code: 'engineering',
+      name: '研发组',
+      status: 'ACTIVE',
+      createdAt: stamp,
+    })
+    state.relationships.set('groups/51/knowledge-bases', new Set(['4001']))
+    state.relationships.set('groups/51/providers', new Set(['81']))
+
+    // 扣住创建弹窗那次知识库目录请求，等编辑弹窗加载完再放行：过期响应必须被丢弃，
+    // 否则 selectedIDs 被清空而 ready 仍为 true，保存就把该分组的知识库授权全撤销。
+    let armed = false
+    let release = () => {}
+    const released = new Promise<void>((resolve) => {
+      release = () => resolve()
+    })
+    await page.route('**/api/v1/knowledge-bases?*', async (route) => {
+      if (armed) {
+        armed = false
+        await released
+      }
+      await route.fallback()
+    })
+
+    await signIn(page)
+    await navigateTo(page, '用户分组')
+
+    armed = true
+    await page.getByRole('button', { name: '创建分组' }).click()
+    await expect(modal(page)).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect(modal(page)).toHaveCount(0)
+
+    await page
+      .getByRole('row', { name: /研发组/ })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const editDialog = modal(page)
+    const product = editDialog.getByRole('checkbox', { name: '授权检索 产品手册', exact: true })
+    await expect(product).toBeChecked()
+
+    const stale = page.waitForResponse((response) =>
+      response.url().includes('/api/v1/knowledge-bases?'),
+    )
+    release()
+    await stale
+    await expect(product).toBeChecked()
+
+    const keep = page.waitForRequest(
+      (request) => request.method() === 'PUT' && request.url().endsWith('/api/v1/groups/51'),
+    )
+    await editDialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(editDialog).toHaveCount(0)
+    expect((await keep).postDataJSON().knowledgeBaseIds).toEqual(['4001'])
+    expect([...state.relationships.get('groups/51/knowledge-bases')!]).toEqual(['4001'])
+  })
+
   test('没有模型时提示先添加模型且不打开创建分组弹窗', async ({ page }) => {
     const state = await fixture(page)
     state.models.splice(0)
