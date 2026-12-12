@@ -344,6 +344,50 @@ test.describe('用户分组', () => {
     expect([...state.relationships.get(`groups/${created.id}/providers`)!]).toEqual(['81'])
   })
 
+  test('分组停用且已授权服务商都停用时仍能保存，服务商授权保持原样', async ({ page }) => {
+    const state = await fixture(page)
+    // DeepSeek 是这个分组唯一授权过的服务商，后来被停用；CC Vibe 启用着但从没授权过。
+    state.providers[0].status = 'DISABLED'
+    state.providers.push({
+      ...state.providers[0],
+      id: '82',
+      name: 'CC Vibe',
+      code: 'cc-vibe',
+      status: 'ACTIVE',
+    })
+    state.groups.push({
+      id: '51',
+      code: 'engineering',
+      name: '研发组',
+      status: 'DISABLED',
+      createdAt: stamp,
+    })
+    state.relationships.set('groups/51/providers', new Set(['81']))
+    state.relationships.set('groups/51/models', new Set(['71']))
+    await signIn(page)
+    await navigateTo(page, '用户分组')
+
+    await page
+      .getByRole('row', { name: /研发组/ })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const dialog = modal(page)
+    // 停用的 DeepSeek 不列出；CC Vibe 列出但勾不上——分组停用时不能新增授权。
+    await expect(dialog.getByRole('checkbox', { name: '授权路由到 DeepSeek' })).toHaveCount(0)
+    await expect(
+      dialog.getByRole('checkbox', { name: '授权路由到 CC Vibe', exact: true }),
+    ).toBeDisabled()
+    await expect(dialog.locator('[data-provider-locked]')).toContainText('保存后保持原样')
+    // 一个都勾不上时不该被必填校验拦住，也不提交 providerIds：服务端保留原有授权。
+    const update = page.waitForRequest(
+      (request) => request.method() === 'PUT' && request.url().endsWith('/api/v1/groups/51'),
+    )
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    expect((await update).postDataJSON().providerIds).toBeUndefined()
+    expect([...state.relationships.get('groups/51/providers')!]).toEqual(['81'])
+  })
+
   test('左栏按服务商筛选模型，未勾选的服务商会提示', async ({ page }) => {
     const state = await fixture(page)
     state.providers.push({

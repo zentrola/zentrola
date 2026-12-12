@@ -133,6 +133,13 @@ function modalityLabel(values: string[]) {
         <span class="group-routing-pane-count">{{ providerIds.length }}</span>
       </header>
       <div class="group-routing-provider-list">
+        <p
+          v-if="providers.length && !selectableProviderIds.length"
+          class="group-routing-notice group-routing-provider-notice"
+          data-provider-locked
+        >
+          {{ t('groups.providerLocked') }}
+        </p>
         <div
           class="group-routing-provider-row"
           :class="{ 'is-viewing': viewProviderId === null }"
@@ -500,6 +507,11 @@ function modalityLabel(values: string[]) {
   color: #9a3412;
   font-size: 11px;
   line-height: 1.5;
+}
+/* 左栏的提示在列表内置顶，和服务商行之间要留出和上边一样的间距；
+   这条必须写在 .group-routing-notice 之后，否则同特异性下 margin 简写会把它覆盖掉。 */
+.group-routing-provider-notice {
+  margin-top: 8px;
 }
 .group-routing-model-list {
   min-width: 0;

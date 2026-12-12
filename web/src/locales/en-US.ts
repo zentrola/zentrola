@@ -638,6 +638,8 @@ export default {
     scopeSelectedCount: '{selected} of {total} selected',
     onlySelectedModels: 'Selected only',
     noActiveProviders: 'No enabled providers yet. Add and enable one from the Providers page.',
+    providerLocked:
+      'This group is disabled and every provider it was granted is disabled too, so provider access cannot be changed here and stays as it is when you save.',
     providerNotGranted:
       '{name} is not selected, so models selected under it will not be routed through it.',
     providerHasNoModels: 'This provider has no model mappings yet.',
