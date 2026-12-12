@@ -648,6 +648,7 @@ export const i18n = createI18n({
         scopeSelectedCount: '已选 {selected} / {total}',
         onlySelectedModels: '只看已选',
         noActiveProviders: '暂无启用的服务商，请先在服务商页面添加并启用。',
+        providerLocked: '分组已停用，且它已授权的服务商都已停用，这里无法调整，保存后保持原样。',
         providerNotGranted: '尚未勾选 {name}，在它下面勾选的模型不会经它路由。',
         providerHasNoModels: '该服务商还没有配置模型映射。',
         providerModelsFailed: '服务商模型加载失败。',

@@ -219,7 +219,11 @@ function saveEdit() {
     showErrorToast(t('common.byteLimit'))
     return
   }
-  if (!providers.selectedIDs.value.length) {
+  // 一个服务商都勾不上时（分组已停用、且它已授权的服务商全被停用，或系统里没有启用的服务商），
+  // 这次保存不对服务商授权表态：省略 providerIds 让服务端保留原值，与知识库加载失败时的处理一致。
+  // 否则必填校验永远过不去，弹窗里连改个名字都保存不了，而界面上也没有任何能勾的复选框。
+  const adjustable = editSelectableProviderIDs.value.length > 0
+  if (adjustable && !providers.selectedIDs.value.length) {
     showErrorToast(t('groups.providerRequired'))
     return
   }
@@ -229,7 +233,7 @@ function saveEdit() {
       name: editName.value,
       remark: editRemark.value,
       modelIds: editModelIDs.value,
-      providerIds: providers.selectedIDs.value,
+      ...(adjustable ? { providerIds: providers.selectedIDs.value } : {}),
       ...knowledge.payload(),
     })
     selected.value = null
