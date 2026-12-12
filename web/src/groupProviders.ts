@@ -1,28 +1,28 @@
 import { computed, ref } from 'vue'
 import { all } from './api'
 
-// 分组授权时展示的服务商摘要，与服务端 mgmt.ProviderSummary 一致。
+// 分组授权时展示的服务商摘要，与服务端 mgmt.ProviderSummary 一致；
+// modelCount 只有服务商列表接口返回，分组已授权列表里没有，所以可缺省。
 export interface GroupProvider {
   id: string
   code: string
   name: string
   status: 'ACTIVE' | 'DISABLED'
+  modelCount?: number
 }
 
-// 停用的服务商不能新增授权；已授权的可以保留或撤销。分组停用时也不能新增授权。
+// 分组停用时不能新增授权，只能保留或撤销已有的。目录里已经没有停用的服务商，不必再按状态过滤。
 export function selectableProviderIDs(
   providers: GroupProvider[],
   granted: Set<string>,
   groupActive: boolean,
 ): string[] {
   return providers
-    .filter(
-      (provider) => granted.has(provider.id) || (groupActive && provider.status !== 'DISABLED'),
-    )
+    .filter((provider) => granted.has(provider.id) || groupActive)
     .map((provider) => provider.id)
 }
 
-// 新建与编辑分组时的服务商选择：catalog 为全部服务商，granted 为分组当前的授权。
+// 新建与编辑分组时的服务商选择：catalog 只放启用的服务商，granted 为分组当前的授权。
 // 服务商授权决定分组能走哪些上游，和模型授权一样是必填项：目录加载失败时 ready 为 false，页面禁止保存，
 // 不能像知识库那样省略字段让服务端保留原值——那样用户以为改了却没改。
 export function useGroupProviders() {
@@ -57,9 +57,15 @@ export function useGroupProviders() {
           : Promise.resolve([]),
       ])
       if (sequence !== generation) return
-      catalog.value = providers
+      // 停用的服务商路由不到，界面上一律不展示；它们已有的授权也不再带进 selectedIDs，
+      // 保存时服务端会把这些授权一并撤销，省得分组里长期挂着一串走不通的服务商。
+      const routable = providers.filter((provider) => provider.status !== 'DISABLED')
+      const routableIDs = new Set(routable.map((provider) => provider.id))
+      catalog.value = routable
       granted.value = current
-      selectedIDs.value = current.map((provider) => provider.id)
+      selectedIDs.value = current
+        .filter((provider) => routableIDs.has(provider.id))
+        .map((provider) => provider.id)
       ready.value = true
     } catch {
       if (sequence !== generation) return

@@ -204,9 +204,9 @@ test.describe('布局与综合流程', () => {
     })
     await expect(createGrant).toBeEnabled()
     await createGrant.check()
-    await expect(
-      modal(page).locator('.group-model-selected .group-model-pane-head > span'),
-    ).toHaveText('1')
+    await expect(modal(page).locator('.group-routing-models .group-routing-count-tag')).toHaveText(
+      '已选 1 / 2',
+    )
     await modal(page).getByRole('checkbox', { name: '授权路由到 DeepSeek', exact: true }).check()
     state.conflict(true)
     await modal(page).getByRole('button', { name: '创建', exact: true }).click()
@@ -226,7 +226,8 @@ test.describe('布局与综合流程', () => {
     await expect(
       modal(page).getByRole('checkbox', { name: '授权 DeepSeek V4 Flash', exact: true }),
     ).toBeChecked()
-    await expect(modal(page).getByText('DeepSeek V4 Flash', { exact: true })).toHaveCount(2)
+    // 合并成一栏后，模型名在弹窗里只出现一次（左栏列的是服务商，不再有“已选模型”面板）。
+    await expect(modal(page).getByText('DeepSeek V4 Flash', { exact: true })).toHaveCount(1)
     await modal(page).getByRole('button', { name: '关闭', exact: true }).click()
 
     await navigateTo(page, '模型管理')
@@ -707,17 +708,17 @@ test.describe('布局与综合流程', () => {
     await expect(page.getByRole('heading', { name: '用户分组', exact: true })).toBeVisible()
     await page.getByRole('button', { name: '创建分组', exact: true }).click()
 
-    const selectionWorkspace = modal(page).locator('.group-model-workspace')
-    const catalogPane = selectionWorkspace.locator('.group-model-catalog')
-    const selectedPane = selectionWorkspace.locator('.group-model-selected')
+    const selectionWorkspace = modal(page).locator('.group-routing-workspace')
+    const providerPane = selectionWorkspace.locator('.group-routing-providers')
+    const modelPane = selectionWorkspace.locator('.group-routing-models')
     await expect(selectionWorkspace).toHaveCSS('grid-template-columns', /\S+/)
-    const [catalogBox, selectedBox] = await Promise.all([
-      catalogPane.boundingBox(),
-      selectedPane.boundingBox(),
+    const [providerBox, modelBox] = await Promise.all([
+      providerPane.boundingBox(),
+      modelPane.boundingBox(),
     ])
-    expect(catalogBox).not.toBeNull()
-    expect(selectedBox).not.toBeNull()
-    expect(selectedBox!.y).toBeGreaterThan(catalogBox!.y + catalogBox!.height - 1)
+    expect(providerBox).not.toBeNull()
+    expect(modelBox).not.toBeNull()
+    expect(modelBox!.y).toBeGreaterThan(providerBox!.y + providerBox!.height - 1)
     expect(
       await selectionWorkspace.evaluate(
         (element) => element.scrollWidth <= element.clientWidth + 1,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { api, all } from '../api'
 import {
   useCollection,
@@ -19,12 +19,12 @@ import PageHeader from '../components/PageHeader.vue'
 import ListFooter from '../components/ListFooter.vue'
 import ListSearch from '../components/ListSearch.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
-import GroupModelSelector from '../components/GroupModelSelector.vue'
+import GroupRoutingSelector from '../components/GroupRoutingSelector.vue'
 import GroupKnowledgeBaseSelector from '../components/GroupKnowledgeBaseSelector.vue'
-import GroupProviderSelector from '../components/GroupProviderSelector.vue'
 import FieldHelp from '../components/FieldHelp.vue'
 import { selectableKnowledgeBaseIDs, useGroupKnowledgeBases } from '../groupKnowledgeBases'
 import { selectableProviderIDs, useGroupProviders } from '../groupProviders'
+import { useProviderModels } from '../providerModels'
 import TableScroll from '../components/TableScroll.vue'
 import TechnicalValue from '../components/TechnicalValue.vue'
 import TokenQuotaUsage from '../components/TokenQuotaUsage.vue'
@@ -90,6 +90,18 @@ const editSelectableProviderIDs = computed(() =>
     selected.value?.status === 'ACTIVE',
   ),
 )
+// 左栏当前查看的服务商，null 表示“全部模型”。创建与编辑弹窗各记一份，互不影响。
+const providerModels = useProviderModels()
+const createViewProviderID = ref<string | null>(null)
+const editViewProviderID = ref<string | null>(null)
+// 左栏每行都要显示“已选 / 总数”，所以服务商目录一到位就把各家的模型映射并发拉齐，
+// 不能等点到谁才拉谁：只有一家加载完的话，那一行的角标格式会和其他行不一样。
+watch(providers.catalog, (list) => {
+  for (const provider of list) void providerModels.load(provider.id)
+})
+function retryScope(providerID: string | null) {
+  if (providerID) void providerModels.load(providerID)
+}
 const grantedModelIDs = computed(() => new Set(grantedModels.value.map((model) => model.id)))
 const createSelectableModelIDs = computed(() =>
   creationModels.value.filter((model) => model.status === 'ACTIVE').map((model) => model.id),
@@ -128,6 +140,8 @@ function newGroup() {
   createModelsReady.value = false
   actionError.value = ''
   creating.value = false
+  createViewProviderID.value = null
+  providerModels.clear()
   void knowledge.load()
   void providers.load()
   void run(async () => {
@@ -193,6 +207,8 @@ function manage(group: Group) {
   grantedModels.value = []
   modelCandidates.value = []
   actionError.value = ''
+  editViewProviderID.value = null
+  providerModels.clear()
   void knowledge.load(group.id)
   void providers.load(group.id)
   void run(refreshModels)
@@ -402,58 +418,6 @@ function deleteGroup() {
           </div>
         </div>
         <div class="form-row">
-          <div id="create-models-title" class="form-row-label group-model-label required-label">
-            {{ t('groups.allowedModels') }}
-          </div>
-          <section
-            class="form-row-control group-model-field"
-            aria-labelledby="create-models-title"
-            aria-required="true"
-          >
-            <GroupModelSelector
-              v-if="createModelsReady && creationModels.length"
-              v-model:model-ids="createModelIDs"
-              :models="creationModels"
-              :selectable-model-ids="createSelectableModelIDs"
-              :disabled="busy"
-            />
-            <p v-else-if="busy && !createModelsReady" class="empty-compact">
-              {{ t('common.loading') }}
-            </p>
-            <p v-else-if="createModelsReady" class="empty-compact">
-              {{ t('groups.noModelCatalog') }}
-            </p>
-          </section>
-        </div>
-        <div class="form-row">
-          <div id="create-providers-title" class="form-row-label group-model-label required-label">
-            <span class="group-label-with-help">
-              {{ t('groups.providers') }}
-              <FieldHelp :text="t('groups.providerHint')" symbol="!" />
-            </span>
-          </div>
-          <section
-            class="form-row-control"
-            aria-labelledby="create-providers-title"
-            aria-required="true"
-          >
-            <GroupProviderSelector
-              v-if="providers.ready.value"
-              v-model:provider-ids="providers.selectedIDs.value"
-              :providers="providers.catalog.value"
-              :selectable-ids="createSelectableProviderIDs"
-              :disabled="busy"
-            />
-            <p v-else-if="providers.failed.value" class="empty-compact">
-              {{ t('groups.providersFailed') }}
-              <button type="button" class="text-button" :disabled="busy" @click="providers.load()">
-                {{ t('common.retry') }}
-              </button>
-            </p>
-            <p v-else class="empty-compact">{{ t('common.loading') }}</p>
-          </section>
-        </div>
-        <div class="form-row">
           <div id="create-knowledge-title" class="form-row-label group-model-label">
             <span class="group-label-with-help">
               {{ t('groups.knowledgeBases') }}
@@ -473,6 +437,44 @@ function deleteGroup() {
               <button type="button" class="text-button" :disabled="busy" @click="knowledge.load()">
                 {{ t('common.retry') }}
               </button>
+            </p>
+            <p v-else class="empty-compact">{{ t('common.loading') }}</p>
+          </section>
+        </div>
+        <div class="form-row">
+          <div id="create-routing-title" class="form-row-label group-model-label required-label">
+            <span class="group-label-with-help">
+              {{ t('groups.routing') }}
+              <FieldHelp :text="t('groups.routingHint')" symbol="!" />
+            </span>
+          </div>
+          <section
+            class="form-row-control group-model-field"
+            aria-labelledby="create-routing-title"
+            aria-required="true"
+          >
+            <GroupRoutingSelector
+              v-if="createModelsReady && creationModels.length && providers.ready.value"
+              v-model:model-ids="createModelIDs"
+              v-model:provider-ids="providers.selectedIDs.value"
+              v-model:view-provider-id="createViewProviderID"
+              :models="creationModels"
+              :selectable-model-ids="createSelectableModelIDs"
+              :providers="providers.catalog.value"
+              :selectable-provider-ids="createSelectableProviderIDs"
+              :provider-model-ids="providerModels.modelIDs.value"
+              :failed-provider-ids="providerModels.failed.value"
+              :disabled="busy"
+              @retry-scope="retryScope(createViewProviderID)"
+            />
+            <p v-else-if="providers.failed.value" class="empty-compact">
+              {{ t('groups.providersFailed') }}
+              <button type="button" class="text-button" :disabled="busy" @click="providers.load()">
+                {{ t('common.retry') }}
+              </button>
+            </p>
+            <p v-else-if="createModelsReady && !creationModels.length" class="empty-compact">
+              {{ t('groups.noModelCatalog') }}
             </p>
             <p v-else class="empty-compact">{{ t('common.loading') }}</p>
           </section>
@@ -535,59 +537,6 @@ function deleteGroup() {
           </div>
         </div>
         <div class="form-row">
-          <div id="edit-models-title" class="form-row-label group-model-label">
-            {{ t('groups.allowedModels') }}
-          </div>
-          <section class="form-row-control group-model-field" aria-labelledby="edit-models-title">
-            <GroupModelSelector
-              v-if="relationReady && modelCandidates.length"
-              v-model:model-ids="editModelIDs"
-              :models="modelCandidates"
-              :selectable-model-ids="editSelectableModelIDs"
-              :disabled="busy"
-            />
-            <p v-else-if="busy && !relationReady" class="empty-compact">
-              {{ t('common.loading') }}
-            </p>
-            <p v-else-if="relationReady" class="empty-compact">
-              {{ t('groups.noModelCatalog') }}
-            </p>
-          </section>
-        </div>
-        <div class="form-row">
-          <div id="edit-providers-title" class="form-row-label group-model-label required-label">
-            <span class="group-label-with-help">
-              {{ t('groups.providers') }}
-              <FieldHelp :text="t('groups.providerHint')" symbol="!" />
-            </span>
-          </div>
-          <section
-            class="form-row-control"
-            aria-labelledby="edit-providers-title"
-            aria-required="true"
-          >
-            <GroupProviderSelector
-              v-if="providers.ready.value"
-              v-model:provider-ids="providers.selectedIDs.value"
-              :providers="providers.catalog.value"
-              :selectable-ids="editSelectableProviderIDs"
-              :disabled="busy"
-            />
-            <p v-else-if="providers.failed.value" class="empty-compact">
-              {{ t('groups.providersFailed') }}
-              <button
-                type="button"
-                class="text-button"
-                :disabled="busy"
-                @click="providers.load(selected.id)"
-              >
-                {{ t('common.retry') }}
-              </button>
-            </p>
-            <p v-else class="empty-compact">{{ t('common.loading') }}</p>
-          </section>
-        </div>
-        <div class="form-row">
           <div id="edit-knowledge-title" class="form-row-label group-model-label">
             <span class="group-label-with-help">
               {{ t('groups.knowledgeBases') }}
@@ -612,6 +561,49 @@ function deleteGroup() {
               >
                 {{ t('common.retry') }}
               </button>
+            </p>
+            <p v-else class="empty-compact">{{ t('common.loading') }}</p>
+          </section>
+        </div>
+        <div class="form-row">
+          <div id="edit-routing-title" class="form-row-label group-model-label required-label">
+            <span class="group-label-with-help">
+              {{ t('groups.routing') }}
+              <FieldHelp :text="t('groups.routingHint')" symbol="!" />
+            </span>
+          </div>
+          <section
+            class="form-row-control group-model-field"
+            aria-labelledby="edit-routing-title"
+            aria-required="true"
+          >
+            <GroupRoutingSelector
+              v-if="relationReady && modelCandidates.length && providers.ready.value"
+              v-model:model-ids="editModelIDs"
+              v-model:provider-ids="providers.selectedIDs.value"
+              v-model:view-provider-id="editViewProviderID"
+              :models="modelCandidates"
+              :selectable-model-ids="editSelectableModelIDs"
+              :providers="providers.catalog.value"
+              :selectable-provider-ids="editSelectableProviderIDs"
+              :provider-model-ids="providerModels.modelIDs.value"
+              :failed-provider-ids="providerModels.failed.value"
+              :disabled="busy"
+              @retry-scope="retryScope(editViewProviderID)"
+            />
+            <p v-else-if="providers.failed.value" class="empty-compact">
+              {{ t('groups.providersFailed') }}
+              <button
+                type="button"
+                class="text-button"
+                :disabled="busy"
+                @click="providers.load(selected.id)"
+              >
+                {{ t('common.retry') }}
+              </button>
+            </p>
+            <p v-else-if="relationReady && !modelCandidates.length" class="empty-compact">
+              {{ t('groups.noModelCatalog') }}
             </p>
             <p v-else class="empty-compact">{{ t('common.loading') }}</p>
           </section>
