@@ -71,6 +71,9 @@ type GroupSession interface {
 	GroupKnowledgeBases(context.Context, int64, Page) ([]KnowledgeBaseSummary, error)
 	KnowledgeBaseSummary(context.Context, int64) (KnowledgeBaseSummary, error)
 	SetGroupKnowledgeBase(context.Context, int64, int64, bool) (bool, error)
+	GroupProviders(context.Context, int64, Page) ([]ProviderSummary, error)
+	ProviderSummary(context.Context, int64) (ProviderSummary, error)
+	SetGroupProvider(context.Context, int64, int64, bool) (bool, error)
 	Audit(context.Context, Audit, appsec.RequestMeta) error
 }
 
@@ -306,7 +309,7 @@ func (s *MemberService) RemoveMemberTokenQuota(ctx context.Context, actor admin.
 	return updated, err
 }
 func (s *GroupService) CreateGroup(ctx context.Context, actor admin.Identity, code, name, note string, meta appsec.RequestMeta) (Group, error) {
-	return s.createGroup(ctx, actor, code, name, note, nil, nil, meta)
+	return s.createGroup(ctx, actor, code, name, note, nil, nil, nil, meta)
 }
 
 func (s *GroupService) AddGroupTokenQuota(ctx context.Context, actor admin.Identity, id, amount int64, reason string, meta appsec.RequestMeta) (Group, error) {
@@ -360,12 +363,14 @@ func (s *GroupService) RemoveGroupTokenQuota(ctx context.Context, actor admin.Id
 	return updated, err
 }
 
-// CreateGroupWithModels 创建分组并授予模型和知识库；knowledgeBaseIDs 为 nil 时不授予任何知识库。
-func (s *GroupService) CreateGroupWithModels(ctx context.Context, actor admin.Identity, code, name, note string, modelIDs, knowledgeBaseIDs []int64, meta appsec.RequestMeta) (Group, error) {
-	return s.createGroup(ctx, actor, code, name, note, modelIDs, knowledgeBaseIDs, meta)
+// CreateGroupWithModels 创建分组并授予模型、知识库和服务商；knowledgeBaseIDs、providerIDs 为 nil 时不授予任何知识库、服务商。
+// 没有服务商授权的分组调用网关会得到无可用路由，与没有模型授权一样属于未配置完成的分组。
+func (s *GroupService) CreateGroupWithModels(ctx context.Context, actor admin.Identity, code, name, note string, modelIDs, knowledgeBaseIDs, providerIDs []int64, meta appsec.RequestMeta) (Group, error) {
+	return s.createGroup(ctx, actor, code, name, note, modelIDs, knowledgeBaseIDs, providerIDs, meta)
 }
-func (s *GroupService) createGroup(ctx context.Context, actor admin.Identity, code, name, note string, modelIDs, knowledgeBaseIDs []int64, meta appsec.RequestMeta) (Group, error) {
-	if (code != "" && !validText(code, 64)) || !validText(name, 128) || !validRemark(note) || !uniquePositiveIDs(modelIDs) || !uniquePositiveIDs(knowledgeBaseIDs) {
+func (s *GroupService) createGroup(ctx context.Context, actor admin.Identity, code, name, note string, modelIDs, knowledgeBaseIDs, providerIDs []int64, meta appsec.RequestMeta) (Group, error) {
+	if (code != "" && !validText(code, 64)) || !validText(name, 128) || !validRemark(note) ||
+		!uniquePositiveIDs(modelIDs) || !uniquePositiveIDs(knowledgeBaseIDs) || !uniquePositiveIDs(providerIDs) {
 		return Group{}, appsec.ErrInvalidArgument
 	}
 	id, err := s.next(ctx)
@@ -392,6 +397,15 @@ func (s *GroupService) createGroup(ctx context.Context, actor admin.Identity, co
 				return err
 			}
 			if !knowledgeBaseGrantable(base) {
+				return ErrConflict
+			}
+		}
+		for _, providerID := range providerIDs {
+			provider, err := w.ProviderSummary(ctx, providerID)
+			if err != nil {
+				return err
+			}
+			if !providerGrantable(provider) {
 				return ErrConflict
 			}
 		}
@@ -422,6 +436,18 @@ func (s *GroupService) createGroup(ctx context.Context, actor admin.Identity, co
 				return ErrConflict
 			}
 			if err := w.Audit(ctx, groupKnowledgeBaseAudit(id, name, knowledgeBaseID, true), meta); err != nil {
+				return err
+			}
+		}
+		for _, providerID := range providerIDs {
+			changed, err := w.SetGroupProvider(ctx, id, providerID, true)
+			if err != nil {
+				return err
+			}
+			if !changed {
+				return ErrConflict
+			}
+			if err := w.Audit(ctx, groupProviderAudit(id, name, providerID, true), meta); err != nil {
 				return err
 			}
 		}
@@ -493,6 +519,71 @@ func syncGroupKnowledgeBases(ctx context.Context, w GroupSession, group Group, s
 	}
 	return nil
 }
+
+// providerGrantable 判断能否新授予服务商：停用的服务商不能新增授权，已有授权保持不变。
+func providerGrantable(provider ProviderSummary) bool { return provider.Status != "DISABLED" }
+
+func groupProviderAudit(groupID int64, groupName string, providerID int64, grant bool) Audit {
+	event := operation.GroupProviderRevoke
+	if grant {
+		event = operation.GroupProviderGrant
+	}
+	return Audit{Event: event, Target: "GROUP", ID: groupID, Name: groupName,
+		Before: map[string]any{"providerId": idString(providerID), "allowed": !grant},
+		After:  map[string]any{"providerId": idString(providerID), "allowed": grant}}
+}
+
+// syncGroupProviders 把分组的服务商授权同步为 selected：新授予要求分组启用、服务商未停用。
+func syncGroupProviders(ctx context.Context, w GroupSession, group Group, selected []int64, meta appsec.RequestMeta) error {
+	current, err := w.GroupProviders(ctx, group.ID, Page{Limit: 1<<31 - 1})
+	if err != nil {
+		return err
+	}
+	currentIDs := make(map[int64]struct{}, len(current))
+	for _, provider := range current {
+		currentIDs[provider.ID] = struct{}{}
+	}
+	selectedIDs := make(map[int64]struct{}, len(selected))
+	for _, providerID := range selected {
+		selectedIDs[providerID] = struct{}{}
+		if _, granted := currentIDs[providerID]; granted {
+			continue
+		}
+		provider, err := w.ProviderSummary(ctx, providerID)
+		if err != nil {
+			return err
+		}
+		if group.Status != "ACTIVE" || !providerGrantable(provider) {
+			return ErrConflict
+		}
+	}
+	for _, provider := range current {
+		if _, keep := selectedIDs[provider.ID]; keep {
+			continue
+		}
+		if changed, err := w.SetGroupProvider(ctx, group.ID, provider.ID, false); err != nil {
+			return err
+		} else if changed {
+			if err := w.Audit(ctx, groupProviderAudit(group.ID, group.Name, provider.ID, false), meta); err != nil {
+				return err
+			}
+		}
+	}
+	for _, providerID := range selected {
+		if _, exists := currentIDs[providerID]; exists {
+			continue
+		}
+		if changed, err := w.SetGroupProvider(ctx, group.ID, providerID, true); err != nil {
+			return err
+		} else if changed {
+			if err := w.Audit(ctx, groupProviderAudit(group.ID, group.Name, providerID, true), meta); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func uniquePositiveIDs(ids []int64) bool {
 	seen := make(map[int64]struct{}, len(ids))
 	for _, id := range ids {
@@ -507,9 +598,11 @@ func uniquePositiveIDs(ids []int64) bool {
 	return true
 }
 
-// UpdateGroupWithModels 更新分组并同步模型授权；knowledgeBaseIDs 为 nil 时保留现有知识库授权，非 nil 时同步为给定集合。
-func (s *GroupService) UpdateGroupWithModels(ctx context.Context, actor admin.Identity, id int64, name, note string, modelIDs, knowledgeBaseIDs []int64, meta appsec.RequestMeta) (Group, error) {
-	if id <= 0 || !validText(name, 128) || !validRemark(note) || !uniquePositiveIDs(modelIDs) || !uniquePositiveIDs(knowledgeBaseIDs) {
+// UpdateGroupWithModels 更新分组并同步模型授权；knowledgeBaseIDs、providerIDs 为 nil 时保留现有授权，非 nil 时同步为给定集合。
+// providerIDs 保留现有授权而不是清空，是为了让升级前写好的调用方（不带该字段）不会把分组的服务商授权全部撤掉、导致整组断流。
+func (s *GroupService) UpdateGroupWithModels(ctx context.Context, actor admin.Identity, id int64, name, note string, modelIDs, knowledgeBaseIDs, providerIDs []int64, meta appsec.RequestMeta) (Group, error) {
+	if id <= 0 || !validText(name, 128) || !validRemark(note) ||
+		!uniquePositiveIDs(modelIDs) || !uniquePositiveIDs(knowledgeBaseIDs) || !uniquePositiveIDs(providerIDs) {
 		return Group{}, appsec.ErrInvalidArgument
 	}
 	var updated Group
@@ -572,10 +665,15 @@ func (s *GroupService) UpdateGroupWithModels(ctx context.Context, actor admin.Id
 				}
 			}
 		}
-		if knowledgeBaseIDs == nil {
+		if knowledgeBaseIDs != nil {
+			if err := syncGroupKnowledgeBases(ctx, w, updated, knowledgeBaseIDs, meta); err != nil {
+				return err
+			}
+		}
+		if providerIDs == nil {
 			return nil
 		}
-		return syncGroupKnowledgeBases(ctx, w, updated, knowledgeBaseIDs, meta)
+		return syncGroupProviders(ctx, w, updated, providerIDs, meta)
 	})
 	return updated, err
 }
@@ -686,5 +784,30 @@ func (s *GroupService) SetGroupKnowledgeBase(ctx context.Context, actor admin.Id
 			return err
 		}
 		return w.Audit(ctx, groupKnowledgeBaseAudit(groupID, g.Name, knowledgeBaseID, grant), meta)
+	})
+}
+
+// SetGroupProvider 单独授予或撤销一个服务商；管理端按整组提交 providerIds，这里供内部编排与测试逐条调整使用。
+func (s *GroupService) SetGroupProvider(ctx context.Context, actor admin.Identity, groupID, providerID int64, grant bool, meta appsec.RequestMeta) error {
+	if groupID <= 0 || providerID <= 0 {
+		return appsec.ErrInvalidArgument
+	}
+	return s.store.WriteGroup(ctx, actor, func(w GroupSession) error {
+		g, err := w.Group(ctx, groupID)
+		if err != nil {
+			return err
+		}
+		provider, err := w.ProviderSummary(ctx, providerID)
+		if err != nil {
+			return err
+		}
+		if grant && (g.Status != "ACTIVE" || !providerGrantable(provider)) {
+			return ErrConflict
+		}
+		changed, err := w.SetGroupProvider(ctx, groupID, providerID, grant)
+		if err != nil || !changed {
+			return err
+		}
+		return w.Audit(ctx, groupProviderAudit(groupID, g.Name, providerID, grant), meta)
 	})
 }

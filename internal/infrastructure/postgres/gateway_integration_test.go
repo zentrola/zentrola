@@ -255,6 +255,10 @@ func TestStage4Integration(t *testing.T) {
 		if err := management.SetGroupModel(ctx, actor, group.ID, modelID, true, appsec.RequestMeta{}); err != nil {
 			t.Fatal(err)
 		}
+		// 分组服务商授权同样 Default Deny：不授权就没有候选服务商，拿不到下面要验证的 RESOURCE_UNAVAILABLE。
+		if err := management.SetGroupProvider(ctx, actor, group.ID, provider.ID, true, appsec.RequestMeta{}); err != nil {
+			t.Fatal(err)
+		}
 		if err := management.DeleteResource(ctx, actor, resource.ID, appsec.RequestMeta{}); err != nil {
 			t.Fatal(err)
 		}

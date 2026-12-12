@@ -45,6 +45,8 @@ const (
 	GroupModelRevoke          Type = "GROUP_MODEL_REVOKE"
 	GroupKnowledgeBaseGrant   Type = "GROUP_KNOWLEDGE_BASE_GRANT"
 	GroupKnowledgeBaseRevoke  Type = "GROUP_KNOWLEDGE_BASE_REVOKE"
+	GroupProviderGrant        Type = "GROUP_PROVIDER_GRANT"
+	GroupProviderRevoke       Type = "GROUP_PROVIDER_REVOKE"
 	ModelStatusChange         Type = "MODEL_STATUS_CHANGE"
 	ModelCreate               Type = "MODEL_CREATE"
 	ModelUpdate               Type = "MODEL_UPDATE"

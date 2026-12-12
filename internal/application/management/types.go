@@ -119,6 +119,14 @@ type KnowledgeBaseSummary struct {
 	Status      string `json:"status" enums:"READY,REINDEXING,DISABLED"`
 }
 
+// ProviderSummary 是分组授权时展示的服务商摘要，不含端点、代理与凭据配置。
+type ProviderSummary struct {
+	ID     int64  `json:"id,string"`
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	Status string `json:"status" enums:"ACTIVE,DISABLED"`
+}
+
 type Model struct {
 	ID              int64    `json:"id,string"`
 	Code            string   `json:"code"`
@@ -423,6 +431,9 @@ type GroupReader interface {
 	GroupKnowledgeBases(context.Context, int64, Page) ([]KnowledgeBaseSummary, error)
 	CountGroupKnowledgeBases(context.Context, int64) (int64, error)
 	KnowledgeBaseSummary(context.Context, int64) (KnowledgeBaseSummary, error)
+	GroupProviders(context.Context, int64, Page) ([]ProviderSummary, error)
+	CountGroupProviders(context.Context, int64) (int64, error)
+	ProviderSummary(context.Context, int64) (ProviderSummary, error)
 }
 
 type ModelReader interface {
@@ -489,6 +500,7 @@ type GroupWriter interface {
 	SetGroupMember(context.Context, int64, int64, bool) (bool, error)
 	SetGroupModel(context.Context, int64, int64, bool) (bool, error)
 	SetGroupKnowledgeBase(context.Context, int64, int64, bool) (bool, error)
+	SetGroupProvider(context.Context, int64, int64, bool) (bool, error)
 }
 
 type ModelWriter interface {

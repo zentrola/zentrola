@@ -29,6 +29,7 @@ let token = '',
   memberID = '',
   groupID = '',
   modelID = '',
+  providerID = '',
   keyID = '',
   step = 'startup',
   failed = false
@@ -92,10 +93,19 @@ try {
   const models = await api('/models?limit=100')
   const model = models.items.find((item) => item.code === 'deepseek-v4-flash')
   modelID = model.id
+  const resources = await api('/resources?limit=100')
+  const resource = resources.items.find((item) => item.name === 'DeepSeek 开发资源')
+  const providers = await api('/providers?limit=100')
+  const provider = providers.items.find((item) => item.id === resource.providerId)
+  providerID = provider.id
   await page.getByRole('button', { name: '创建分组' }).click()
   await dialog().getByLabel('名称', { exact: true }).fill(groupName)
   await dialog()
     .getByRole('checkbox', { name: `授权 ${model.name}`, exact: true })
+    .check()
+  // 服务商是必填项：不勾选创建会被前端拦下。
+  await dialog()
+    .getByRole('checkbox', { name: `授权路由到 ${provider.name}`, exact: true })
     .check()
   const createdGroup = await clickResponse(
     dialog().getByRole('button', { name: '创建', exact: true }),
@@ -115,13 +125,19 @@ try {
       .isChecked(),
     true,
   )
+  assert.equal(
+    await dialog()
+      .getByRole('checkbox', { name: `授权路由到 ${provider.name}`, exact: true })
+      .isChecked(),
+    true,
+  )
   await dialog().getByRole('button', { name: '关闭', exact: true }).click()
   assert.ok((await api(`/groups/${groupID}/models`)).items.some((x) => x.id === modelID))
+  assert.deepEqual(
+    (await api(`/groups/${groupID}/providers`)).items.map((x) => x.id),
+    [providerID],
+  )
   step = 'resource_connection'
-  const resources = await api('/resources?limit=100')
-  const resource = resources.items.find((item) => item.name === 'DeepSeek 开发资源')
-  const providers = await api('/providers?limit=100')
-  const provider = providers.items.find((item) => item.id === resource.providerId)
   await navigateTo('服务商')
   await page
     .getByRole('row')

@@ -207,6 +207,7 @@ test.describe('布局与综合流程', () => {
     await expect(
       modal(page).locator('.group-model-selected .group-model-pane-head > span'),
     ).toHaveText('1')
+    await modal(page).getByRole('checkbox', { name: '授权路由到 DeepSeek', exact: true }).check()
     state.conflict(true)
     await modal(page).getByRole('button', { name: '创建', exact: true }).click()
     await expect(page.locator('.toast')).toContainText('操作冲突')
@@ -256,7 +257,7 @@ test.describe('布局与综合流程', () => {
     const createdGroupRow = page.getByRole('row').filter({ hasText: '平台研发组' })
     await createdGroupRow.locator('summary').click()
     await createdGroupRow.getByRole('button', { name: '删除', exact: true }).click()
-    await expect(modal(page)).toContainText('用户关联、模型授权和知识库授权将失效')
+    await expect(modal(page)).toContainText('用户关联、模型授权、服务商授权和知识库授权将失效')
     await modal(page).getByRole('button', { name: '删除', exact: true }).click()
     await expect(page.getByRole('row').filter({ hasText: '平台研发组' })).toHaveCount(0)
     expect(state.relationships.has(`groups/${createdGroup.id}/models`)).toBe(false)

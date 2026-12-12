@@ -3062,7 +3062,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "更新分组名称、备注、允许访问的模型和可检索的知识库，所有变更在同一事务内生效。knowledgeBaseIds 不传时保留现有知识库授权，传数组时同步为该集合；新授予要求分组启用且知识库未停用。",
+                "description": "更新分组名称、备注、允许访问的模型、可检索的知识库和可路由的服务商，所有变更在同一事务内生效。knowledgeBaseIds、providerIds 不传时保留现有授权，传数组时同步为该集合；新授予要求分组启用且知识库、服务商未停用。",
                 "consumes": [
                     "application/json"
                 ],
@@ -4006,6 +4006,97 @@
                     },
                     "422": {
                         "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/groups/{id}/providers": {
+            "get": {
+                "security": [
+                    {
+                        "AdminBearer": []
+                    }
+                ],
+                "description": "按服务商 ID 倒序分页；将 nextCursor 作为下一次请求的 after，继续查询更小的 ID。同一个模型映射到多个服务商时，网关只在分组已授权的服务商里选路和故障转移。包含已停用的服务商，status 为 DISABLED 的服务商不参与路由。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "分组与授权"
+                ],
+                "summary": "分组可路由的服务商列表",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "业务 ID（正整数字符串）",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "上一页 nextCursor，默认从头查询",
+                        "name": "after",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 50,
+                        "description": "每页数量",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/http.PageResponse-management_ProviderSummary"
+                                        }
+                                    }
+                                }
+                            ]
+                        },
+                        "headers": {
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "请求追踪 ID"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
                         }
@@ -13863,6 +13954,16 @@
                     "type": "string",
                     "example": "研发组"
                 },
+                "providerIds": {
+                    "description": "ProviderIDs 是分组可路由到的服务商；不传表示不授予任何服务商，该分组调用网关会得到无可用路由。",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "123456789"
+                    ]
+                },
                 "remark": {
                     "type": "string",
                     "example": "研发模型权限组"
@@ -14767,6 +14868,23 @@
                 }
             }
         },
+        "http.PageResponse-management_ProviderSummary": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/management.ProviderSummary"
+                    }
+                },
+                "nextCursor": {
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
         "http.PageResponse-management_Resource": {
             "type": "object",
             "properties": {
@@ -15097,6 +15215,16 @@
                 "name": {
                     "type": "string",
                     "example": "研发组"
+                },
+                "providerIds": {
+                    "description": "ProviderIDs 不传（或为 null）时保留现有服务商授权；传数组时同步为该集合，空数组撤销全部。",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "123456789"
+                    ]
                 },
                 "remark": {
                     "type": "string",
@@ -16640,6 +16768,28 @@
                 },
                 "key": {
                     "type": "string"
+                }
+            }
+        },
+        "management.ProviderSummary": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "0"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "ACTIVE",
+                        "DISABLED"
+                    ]
                 }
             }
         },

@@ -654,6 +654,14 @@ export default {
     noModelCatalog: 'No models exist yet. Add one from the Models page.',
     addModel: 'Grant model',
     noModels: 'No models are granted to this group.',
+    providers: 'Providers',
+    providerHint:
+      'Calls from members and applications in this group are routed and failed over only among the selected providers after you save. When one model maps to several providers, this is how different groups reach different upstreams. Disabled providers cannot be newly granted; access is the union of all groups.',
+    providerSelection: 'Allow routing to {name}',
+    providerDisabled: 'Disabled',
+    providerRequired: 'Select at least one provider.',
+    noProviders: 'No providers exist yet. Add one from the Providers page.',
+    providersFailed: 'Providers failed to load. Retry before saving.',
     knowledgeBases: 'Knowledge bases',
     knowledgeBaseHint:
       'Members and applications in this group can search the selected knowledge bases with their Access Key after you save. Disabled knowledge bases cannot be newly granted; access is the union of all groups.',
@@ -675,7 +683,7 @@ export default {
       'Delete “{name}”? Its user relationships and model grants will be removed permanently.',
     deleteQuestion: 'Delete “{name}”?',
     deleteConsequence:
-      'Its user relationships, model grants, and knowledge base grants will be removed permanently.',
+      'Its user relationships, model grants, provider grants, and knowledge base grants will be removed permanently.',
   },
   models: {
     editAction: 'Edit',
@@ -1268,6 +1276,8 @@ export default {
       GROUP_MODEL_REVOKE: 'Revoke model from group',
       GROUP_KNOWLEDGE_BASE_GRANT: 'Grant knowledge base to group',
       GROUP_KNOWLEDGE_BASE_REVOKE: 'Revoke knowledge base from group',
+      GROUP_PROVIDER_GRANT: 'Grant provider to group',
+      GROUP_PROVIDER_REVOKE: 'Revoke provider from group',
       MODEL_CREATE: 'Add model',
       MODEL_UPDATE: 'Edit model',
       MODEL_DELETE: 'Delete model',
