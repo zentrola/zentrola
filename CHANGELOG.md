@@ -4,6 +4,25 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [Unreleased]
+
+### Added / 新增
+
+- Providers without a built-in catalog adapter can now sync models with an API Key credential: Zentrola reads `GET {base}/models` from the configured OpenAI endpoint, or `GET {base}/v1/models` from the Anthropic endpoint when no OpenAI endpoint is configured. Relay services and self-hosted gateways therefore no longer need every model created by hand on the **Models** page before it can be mapped. Private-network endpoints and provider proxies apply as configured; responses missing `object`, `owned_by`, or `has_more` are accepted, and entries with an invalid model code are skipped instead of failing the sync. Subscription credentials still work only for providers that have a built-in adapter.
+- 没有内置目录适配器的服务商现在可以用 API Key 凭据同步模型：Zentrola 读取已配置 OpenAI 协议地址的 `GET {base}/models`，没有配置 OpenAI 协议地址时读取 Anthropic 协议地址的 `GET {base}/v1/models`。中转站和自建网关不必再先在“模型”页逐个新建模型才能建立映射。私有网络地址与服务商代理按配置生效；响应缺少 `object`、`owned_by`、`has_more` 时照常解析，模型编码无效的条目跳过而不是让整次同步失败。订阅凭据仍只支持有内置适配器的服务商。
+
+### Changed / 变更
+
+- Model sync records a model's publisher provider only when syncing from an official provider. A relay or self-hosted gateway that resells other vendors' models is no longer recorded as the publisher, and no longer backfills the publisher of existing models.
+- 模型同步只在官方服务商的目录上记录模型发布方。转售其他厂商模型的中转站或自建网关不再被记成发布方，也不再回填已有模型的发布方。
+- A model catalog request answered with HTTP 404 or 405 now reports `MODEL_CATALOG_NOT_FOUND` instead of the generic upstream failure, telling the administrator that the provider exposes no model catalog endpoint and that the models have to be selected by hand.
+- 模型目录请求收到 HTTP 404 或 405 时返回 `MODEL_CATALOG_NOT_FOUND`，不再报笼统的上游不可用，直接说明该服务商没有模型目录接口、只能手工勾选模型。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. There are no database migrations, API changes, or configuration changes. Providers that already have an OpenAI or Anthropic endpoint start showing the model sync action in the provider list.
+- 同时替换 Backend 与 Admin Web 即可，没有数据库迁移、接口变化或配置变化。已填写 OpenAI 或 Anthropic 协议地址的服务商会在列表中出现同步模型的操作。
+
 ## [1.6.2] - 2026-12-09
 
 ### Release / 发布

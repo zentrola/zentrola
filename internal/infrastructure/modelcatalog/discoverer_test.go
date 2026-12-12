@@ -38,7 +38,7 @@ func TestDiscoverDeepSeekModels(t *testing.T) {
 		t.Fatalf("unexpected discovery: %+v %+v", models, result)
 	}
 	output := logs.String()
-	for _, expected := range []string{"official model catalog response", `"provider_code":"deepseek-official"`, `"catalog_adapter":"deepseek"`, `"upstream_status":200`, `"response_bytes":`} {
+	for _, expected := range []string{"model catalog response", `"provider_code":"deepseek-official"`, `"catalog_adapter":"deepseek"`, `"upstream_status":200`, `"response_bytes":`} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("discovery response log missing %q: %s", expected, output)
 		}
@@ -64,7 +64,7 @@ func TestDiscoverZhipuModels(t *testing.T) {
 		t.Fatalf("unexpected discovery: %+v %+v", models, result)
 	}
 	output := logs.String()
-	for _, expected := range []string{"official model catalog response", `"provider_code":"zhipu-official"`, `"catalog_adapter":"zhipu"`, `"upstream_status":200`} {
+	for _, expected := range []string{"model catalog response", `"provider_code":"zhipu-official"`, `"catalog_adapter":"zhipu"`, `"upstream_status":200`} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("discovery response log missing %q: %s", expected, output)
 		}
@@ -93,7 +93,7 @@ func TestDiscoverOpenAIModels(t *testing.T) {
 		t.Fatalf("unexpected discovery: %+v %+v", models, result)
 	}
 	output := logs.String()
-	for _, expected := range []string{"official model catalog response", `"provider_code":"openai-official"`, `"catalog_adapter":"openai"`, `"upstream_status":200`} {
+	for _, expected := range []string{"model catalog response", `"provider_code":"openai-official"`, `"catalog_adapter":"openai"`, `"upstream_status":200`} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("discovery response log missing %q: %s", expected, output)
 		}
@@ -156,7 +156,7 @@ func TestDiscoverGoogleModels(t *testing.T) {
 		t.Fatalf("unexpected discovery: %+v %+v", models, result)
 	}
 	output := logs.String()
-	for _, expected := range []string{"official model catalog response", `"provider_code":"google-gemini-official"`, `"catalog_adapter":"google"`, `"upstream_status":200`} {
+	for _, expected := range []string{"model catalog response", `"provider_code":"google-gemini-official"`, `"catalog_adapter":"google"`, `"upstream_status":200`} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("discovery response log missing %q: %s", expected, output)
 		}
@@ -207,7 +207,7 @@ func TestDiscoverMoonshotModels(t *testing.T) {
 		t.Fatalf("unexpected discovery: %+v %+v", models, result)
 	}
 	output := logs.String()
-	for _, expected := range []string{"official model catalog response", `"provider_code":"kimi-official"`, `"catalog_adapter":"moonshot"`, `"upstream_status":200`} {
+	for _, expected := range []string{"model catalog response", `"provider_code":"kimi-official"`, `"catalog_adapter":"moonshot"`, `"upstream_status":200`} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("discovery response log missing %q: %s", expected, output)
 		}
@@ -255,7 +255,7 @@ func TestDiscoverQwenModelsAcrossWorkspaceCatalogPages(t *testing.T) {
 		t.Fatalf("unexpected discovery: %+v %+v", models, result)
 	}
 	output := logs.String()
-	for _, expected := range []string{"official model catalog response", `"provider_code":"qwen-official"`, `"catalog_adapter":"qwen"`, `"catalog_page":2`} {
+	for _, expected := range []string{"model catalog response", `"provider_code":"qwen-official"`, `"catalog_adapter":"qwen"`, `"catalog_page":2`} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("discovery response log missing %q: %s", expected, output)
 		}
@@ -291,35 +291,41 @@ func TestQwenCatalogRequestUsesConfiguredRegionalHost(t *testing.T) {
 	}
 }
 
+// officialSource 构造只有服务商编码的目录来源，用于判断是否存在专有适配器。
+func officialSource(providerCode string) mgmt.ModelDiscoverySource {
+	return mgmt.ModelDiscoverySource{ProviderCode: providerCode}
+}
+
 func TestDiscovererReportsRegisteredProviderCapabilities(t *testing.T) {
 	discoverer := NewDiscoverer(nil)
-	if !discoverer.Supports(catalog.AnthropicOfficialCode) {
+	if !discoverer.Supports(officialSource(catalog.AnthropicOfficialCode)) {
 		t.Fatal("Anthropic model catalog adapter should be reported as supported")
 	}
-	if !discoverer.Supports(catalog.OpenAIOfficialCode) {
+	if !discoverer.Supports(officialSource(catalog.OpenAIOfficialCode)) {
 		t.Fatal("OpenAI model catalog adapter should be reported as supported")
 	}
-	if !discoverer.Supports(catalog.GoogleOfficialCode) {
+	if !discoverer.Supports(officialSource(catalog.GoogleOfficialCode)) {
 		t.Fatal("Google model catalog adapter should be reported as supported")
 	}
-	if !discoverer.Supports(catalog.DeepSeekOfficialCode) {
+	if !discoverer.Supports(officialSource(catalog.DeepSeekOfficialCode)) {
 		t.Fatal("DeepSeek model catalog adapter should be reported as supported")
 	}
-	if !discoverer.Supports(catalog.ZhipuOfficialCode) {
+	if !discoverer.Supports(officialSource(catalog.ZhipuOfficialCode)) {
 		t.Fatal("Zhipu model catalog adapter should be reported as supported")
 	}
-	if !discoverer.Supports(catalog.KimiOfficialCode) {
+	if !discoverer.Supports(officialSource(catalog.KimiOfficialCode)) {
 		t.Fatal("Moonshot model catalog adapter should be reported as supported")
 	}
-	if !discoverer.Supports(catalog.QwenOfficialCode) {
+	if !discoverer.Supports(officialSource(catalog.QwenOfficialCode)) {
 		t.Fatal("Qwen model catalog adapter should be reported as supported")
 	}
-	if discoverer.Supports(catalog.XAIOfficialCode) || discoverer.Supports("minimax-official") ||
-		discoverer.Supports("doubao-official") {
+	// 移除专有适配器的服务商没有配置协议地址时同样不支持；配置后按标准协议读取，见通用适配器的测试。
+	if discoverer.Supports(officialSource(catalog.XAIOfficialCode)) || discoverer.Supports(officialSource("minimax-official")) ||
+		discoverer.Supports(officialSource("doubao-official")) {
 		t.Fatal("removed model catalog adapters should not be reported as supported")
 	}
-	if discoverer.Supports("provider-custom") {
-		t.Fatal("custom provider should not be reported as supported")
+	if discoverer.Supports(officialSource("provider-custom")) {
+		t.Fatal("custom provider without protocol endpoint should not be reported as supported")
 	}
 }
 

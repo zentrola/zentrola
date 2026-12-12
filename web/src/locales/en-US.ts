@@ -776,7 +776,7 @@ export default {
       sync: {
         title: 'Sync models',
         description:
-          'Sync the official model catalog and provider mappings after adding credentials.',
+          'Sync the provider model catalog and provider mappings after adding credentials.',
       },
       test: {
         title: 'Test the connection',
@@ -863,7 +863,7 @@ export default {
     testingAndEnabling: 'Testing the connection, then enabling the provider…',
     activationResult: 'Enable result',
     activationPassed: 'Connection verified and provider enabled.',
-    syncModelsFor: 'Sync official models for {name}',
+    syncModelsFor: 'Sync models for {name}',
     connectionTitle: 'Basic settings',
     configTabs: 'Provider configuration',
     modelConfig: 'Model configuration',
@@ -900,7 +900,7 @@ export default {
     removeProxyHeader: 'Remove proxy header {index}',
     mappingTitle: 'Model mappings',
     mappingHint:
-      'Model mappings are optional while editing, but at least one is required before enabling the provider. A blank provider model code uses the system model code at runtime. Configure provider priority on the model page.',
+      'Model mappings are optional while editing: save the provider, add a credential, then sync models from the list to create mappings from its endpoints automatically. At least one mapping is required before enabling the provider. A blank provider model code uses the system model code at runtime. Configure provider priority on the model page.',
     mappingSearch: 'Search model mappings',
     mappingSearchPlaceholder: 'Search by system model name, code, or provider model code',
     clearMappingSearch: 'Clear model mapping search',
@@ -1295,7 +1295,7 @@ export default {
       RESOURCE_RATE_LIMIT_RESET: 'Use rate-limit reset credit',
       RESOURCE_QUOTA_REFRESH: 'Refresh subscription quota',
       RESOURCE_PRICE_UPDATE: 'Update credential price',
-      MODEL_CATALOG_SYNC: 'Sync official model catalog',
+      MODEL_CATALOG_SYNC: 'Sync model catalog',
       LOGIN_SUCCESS: 'Sign-in succeeded',
       LOGIN_FAILED: 'Sign-in failed',
       LOGIN_LOCKED: 'Sign-in locked',
@@ -1415,7 +1415,9 @@ export default {
       'The personal subscription access token has expired. Wait for the automatic refresh, or test the credential connection before synchronizing.',
     UPSTREAM_INVALID_RESPONSE: 'The upstream service returned an invalid response.',
     MODEL_CATALOG_UNSUPPORTED:
-      'Official model catalog sync is not supported for this provider yet.',
+      'Model catalog sync is not supported for this provider yet. Check that an OpenAI or Anthropic endpoint is configured.',
+    MODEL_CATALOG_NOT_FOUND:
+      'This provider does not expose a model catalog endpoint, so models cannot be synced. Select the models manually in the provider dialog.',
     UPSTREAM_URL_REJECTED: 'The upstream URL is not allowed.',
     CREDENTIAL_INVALID: 'The credential format is invalid.',
     CREDENTIAL_REVOKED:

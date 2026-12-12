@@ -614,8 +614,10 @@ type ModelSyncResult struct {
 }
 
 type ModelDiscoverer interface {
-	Supports(providerCode string) bool
-	// SupportsCredential 判断该服务商的模型目录能否使用指定类型的凭据读取。
-	SupportsCredential(providerCode, authType, authAdapter string) bool
+	// Supports 判断该服务商的模型目录能否读取：除内置适配器外，
+	// 已配置标准协议地址的服务商也可按协议读取目录，因此判断依赖端点而不只是服务商编码。
+	Supports(ModelDiscoverySource) bool
+	// SupportsCredential 判断该服务商的模型目录能否使用来源中的凭据类型读取。
+	SupportsCredential(ModelDiscoverySource) bool
 	Discover(context.Context, ModelDiscoverySource, []byte, *catalog.OutboundProxy) ([]DiscoveredModel, ConnectionResult)
 }
