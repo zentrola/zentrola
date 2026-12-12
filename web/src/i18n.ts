@@ -770,7 +770,7 @@ export const i18n = createI18n({
           },
           sync: {
             title: '同步模型',
-            description: '凭证配置完成后，同步官方模型目录和对应的服务商映射。',
+            description: '凭证配置完成后，同步该服务商的模型目录和对应的服务商映射。',
           },
           test: {
             title: '测试连接',
@@ -853,7 +853,7 @@ export const i18n = createI18n({
         testingAndEnabling: '正在测试连接，通过后将启用服务商…',
         activationResult: '启用结果',
         activationPassed: '连接测试通过，服务商已启用。',
-        syncModelsFor: '同步 {name} 的官方模型',
+        syncModelsFor: '同步 {name} 的模型',
         connectionTitle: '基础配置',
         configTabs: '服务商配置',
         modelConfig: '模型配置',
@@ -885,7 +885,7 @@ export const i18n = createI18n({
         removeProxyHeader: '删除第 {index} 个代理 Header',
         mappingTitle: '模型映射',
         mappingHint:
-          '可暂不勾选模型；启用服务商前必须至少配置一个映射。服务商模型编码留空时，调用使用系统模型编码。服务商优先级在模型页面配置。',
+          '可暂不勾选模型：保存服务商并添加凭据后，在列表点同步模型可按协议地址自动建立映射。启用服务商前必须至少配置一个映射。服务商模型编码留空时，调用使用系统模型编码。服务商优先级在模型页面配置。',
         mappingSearch: '搜索模型映射',
         mappingSearchPlaceholder: '搜索系统模型名称、编码或服务商模型编码',
         clearMappingSearch: '清空模型映射搜索',
@@ -1261,7 +1261,7 @@ export const i18n = createI18n({
           RESOURCE_RATE_LIMIT_RESET: '使用额度重置卡',
           RESOURCE_QUOTA_REFRESH: '刷新订阅额度',
           RESOURCE_PRICE_UPDATE: '修改凭证价格',
-          MODEL_CATALOG_SYNC: '同步官方模型目录',
+          MODEL_CATALOG_SYNC: '同步模型目录',
           LOGIN_SUCCESS: '登录成功',
           LOGIN_FAILED: '登录失败',
           LOGIN_LOCKED: '登录锁定',
@@ -1357,7 +1357,10 @@ export const i18n = createI18n({
         SUBSCRIPTION_CREDENTIAL_EXPIRED:
           '个人订阅访问令牌已过期，请等待后台自动刷新，或先测试该凭证连接后再同步。',
         UPSTREAM_INVALID_RESPONSE: '上游返回了无效响应。',
-        MODEL_CATALOG_UNSUPPORTED: '该服务商暂不支持同步官方模型目录。',
+        MODEL_CATALOG_UNSUPPORTED:
+          '该服务商暂不支持同步模型目录，请确认已填写 OpenAI 或 Anthropic 协议地址。',
+        MODEL_CATALOG_NOT_FOUND:
+          '该服务商没有提供模型目录接口，无法同步，请在服务商弹窗中手工勾选模型。',
         UPSTREAM_URL_REJECTED: '上游地址不符合允许规则。',
         CREDENTIAL_INVALID: '凭证格式不正确。',
         CREDENTIAL_REVOKED: '凭证已撤销，请重新登录并导入新的凭证。',

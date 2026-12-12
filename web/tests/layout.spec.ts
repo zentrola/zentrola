@@ -315,7 +315,7 @@ test.describe('布局与综合流程', () => {
     await expect(modal(page).getByText('Anthropic', { exact: true })).toBeVisible()
     await modal(page).getByRole('button', { name: '关闭', exact: true }).last().click()
     expect(state.modelSyncRequests).toHaveLength(0)
-    await providerRow.getByRole('button', { name: '同步 DeepSeek 的官方模型', exact: true }).click()
+    await providerRow.getByRole('button', { name: '同步 DeepSeek 的模型', exact: true }).click()
     await expect(modal(page).getByRole('status')).toContainText('模型目录同步完成')
     await expect(modal(page).getByText('官方接口', { exact: true })).toBeVisible()
     expect(state.modelSyncRequests).toHaveLength(1)

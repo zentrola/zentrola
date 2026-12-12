@@ -47,7 +47,13 @@ export function handleCreate(ctx: MockContext): MockResult {
       lastErrorAt: null,
       lastHttpStatus: null,
       lastErrorCode: null,
-      modelSyncSupported: path === '/providers' ? false : undefined,
+      // 后端对没有专有目录适配器的服务商按协议地址判断能否同步，新建的服务商填了协议地址即支持。
+      modelSyncSupported:
+        path === '/providers'
+          ? (fields.endpoints ?? []).some((endpoint: { protocolType?: string }) =>
+              ['OPENAI', 'ANTHROPIC'].includes(endpoint.protocolType ?? ''),
+            )
+          : undefined,
       authAdapters: path === '/providers' ? ['API_KEY'] : undefined,
       publisherProviderName:
         path === '/models'
