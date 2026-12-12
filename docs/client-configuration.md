@@ -109,6 +109,7 @@ curl https://<gateway-host>/anthropic/v1/messages \
 - `403`: the member is disabled or has not been granted the requested logical model.
 - `400 INVALID_REQUEST`: the request path, headers, or body is not accepted. Common causes: calling `/v1/responses` through a Codex subscription without `"stream": true`; sending Chat fields the subscription upstream does not support; or passing non-ASCII text such as Chinese directly with `curl -d` on the Windows command line, where the body may be encoded with the local code page and is no longer valid UTF-8 JSON. Save the body as a UTF-8 file and send it with `--data-binary @body.json`.
 - Route unavailable: confirm that the model, provider, mapping, and credential are enabled and that the credential is not blocked.
+- `503 PROVIDER_QUOTA_EXHAUSTED`: all subscription accounts associated with this model have reached their upstream quota. Wait for the quota to reset or contact an administrator. Other account availability failures still return `RESOURCE_UNAVAILABLE`.
 - Empty model list: confirm Group membership and model allowlists.
 - Cross-origin Admin Web errors: update `CORS_ALLOWED_ORIGINS`; gateway API clients are not governed by browser CORS in the same way.
 

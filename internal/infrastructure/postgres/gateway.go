@@ -112,6 +112,13 @@ func (s *GatewayStore) ResolveCandidates(ctx context.Context, identity appsec.Pr
 			return nil, s.gatewayError(ctx, "check_gateway_route", availabilityErr)
 		}
 		if routeExists {
+			quotaExhausted, quotaErr := q.GatewayProviderQuotaExhausted(ctx, m.ID)
+			if quotaErr != nil {
+				return nil, s.gatewayError(ctx, "check_gateway_provider_quota", quotaErr)
+			}
+			if quotaExhausted != nil && *quotaExhausted {
+				return nil, gw.ErrProviderQuota
+			}
 			return nil, gw.ErrResource
 		}
 		return nil, gw.ErrRoute
