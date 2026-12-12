@@ -1387,6 +1387,8 @@ export default {
       'The upstream model is unavailable or not permitted for this account.',
     UPSTREAM_REQUEST_REJECTED:
       'The upstream rejected the request. Check the model and request parameters.',
+    MODEL_CATALOG_REQUEST_REJECTED:
+      'The upstream rejected the model catalog request (HTTP 400). Check the credential or proxy.',
     UPSTREAM_TIMEOUT: 'The upstream connection timed out.',
     UPSTREAM_UNAVAILABLE: 'The upstream service is unavailable.',
     CODEX_APP_SERVER_UNAVAILABLE:

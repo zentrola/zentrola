@@ -160,6 +160,41 @@ test.describe('服务商', () => {
     await expect(dialog.getByText('官方接口', { exact: true })).toBeVisible()
   })
 
+  test('模型目录请求被上游拒绝时显示 HTTP 400 提示', async ({ page }) => {
+    await fixture(page)
+    await signIn(page, 'home')
+    await navigateTo(page, '服务商')
+    await page.route('**/api/v1/providers/81/sync-models', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: 'OK',
+          data: {
+            ok: false,
+            code: 'MODEL_CATALOG_REQUEST_REJECTED',
+            httpStatus: 400,
+            latencyMs: 150,
+            discovered: 0,
+            created: 0,
+            updated: 0,
+            mapped: 0,
+            source: 'PROVIDER',
+          },
+        }),
+      })
+    })
+
+    await page
+      .getByRole('row')
+      .filter({ hasText: 'DeepSeek' })
+      .getByRole('button', { name: '同步 DeepSeek 的官方模型' })
+      .click()
+    const dialog = page.getByRole('dialog', { name: 'DeepSeek / 模型同步结果' })
+    await expect(dialog.getByRole('status')).toContainText('上游拒绝了模型目录请求（HTTP 400）')
+    await expect(dialog.getByRole('status')).not.toContainText('上游服务暂不可用')
+  })
+
   test('服务商协议地址可显式选择私有网络', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page, 'home')

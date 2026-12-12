@@ -253,6 +253,8 @@ func (d *Discoverer) Discover(ctx context.Context, source mgmt.ModelDiscoverySou
 
 func connectionStatusCode(status int) string {
 	switch status {
+	case http.StatusBadRequest:
+		return "MODEL_CATALOG_REQUEST_REJECTED"
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return "UPSTREAM_AUTH_FAILED"
 	case http.StatusTooManyRequests:

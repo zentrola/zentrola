@@ -166,6 +166,43 @@ func TestDiscoverGoogleModels(t *testing.T) {
 	}
 }
 
+func TestDiscoverGoogleUpstreamStatus(t *testing.T) {
+	for _, tt := range []struct {
+		status int
+		code   string
+	}{
+		{http.StatusBadRequest, "MODEL_CATALOG_REQUEST_REJECTED"},
+		{http.StatusUnauthorized, "UPSTREAM_AUTH_FAILED"},
+		{http.StatusForbidden, "UPSTREAM_AUTH_FAILED"},
+		{http.StatusTooManyRequests, "UPSTREAM_RATE_LIMITED"},
+		{http.StatusServiceUnavailable, "UPSTREAM_UNAVAILABLE"},
+	} {
+		t.Run(strconv.Itoa(tt.status), func(t *testing.T) {
+			var logs bytes.Buffer
+			discoverer := NewDiscoverer(slog.New(slog.NewJSONHandler(&logs, nil)))
+			discoverer.client.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
+				if request.Header.Get("X-Goog-Api-Key") != "test-secret" {
+					t.Fatal("Google catalog request did not include the API key")
+				}
+				return &http.Response{
+					StatusCode: tt.status,
+					Body:       io.NopCloser(strings.NewReader(`{"error":"private-upstream-detail"}`)),
+					Header:     make(http.Header),
+				}, nil
+			})
+			models, result := discoverer.Discover(context.Background(), mgmt.ModelDiscoverySource{
+				ProviderCode: catalog.GoogleOfficialCode,
+			}, []byte("test-secret"), nil)
+			if result.OK || result.Code != tt.code || result.HTTPStatus != tt.status || models != nil {
+				t.Fatalf("unexpected Google catalog failure: models=%+v result=%+v", models, result)
+			}
+			if strings.Contains(logs.String(), "private-upstream-detail") || strings.Contains(logs.String(), "test-secret") {
+				t.Fatalf("catalog failure log leaked upstream response or credential: %s", logs.String())
+			}
+		})
+	}
+}
+
 func TestGoogleStableGeneralModelFilter(t *testing.T) {
 	tests := []struct {
 		code string
