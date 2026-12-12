@@ -517,7 +517,10 @@ func (s *managementSession) DeleteGroup(ctx context.Context, id int64) error {
 	if err := s.q.ManageDeleteGroupModels(ctx, dbgen.ManageDeleteGroupModelsParams{GroupID: id, UpdatedBy: actor, UpdatedAt: now}); err != nil {
 		return err
 	}
-	return s.q.ManageDeleteGroupKnowledgeBases(ctx, dbgen.ManageDeleteGroupKnowledgeBasesParams{GroupID: id, UpdatedBy: actor, UpdatedAt: now})
+	if err := s.q.ManageDeleteGroupKnowledgeBases(ctx, dbgen.ManageDeleteGroupKnowledgeBasesParams{GroupID: id, UpdatedBy: actor, UpdatedAt: now}); err != nil {
+		return err
+	}
+	return s.q.ManageDeleteGroupProviders(ctx, dbgen.ManageDeleteGroupProvidersParams{GroupID: id, UpdatedBy: actor, UpdatedAt: now})
 }
 func (s *managementSession) SetGroupMember(ctx context.Context, groupID, memberID int64, add bool) (bool, error) {
 	exists, err := s.q.ManageMembershipExists(ctx, dbgen.ManageMembershipExistsParams{GroupID: groupID, PrincipalID: memberID})
@@ -549,6 +552,47 @@ func (s *managementSession) SetGroupModel(ctx context.Context, groupID, modelID 
 		return err == nil, err
 	}
 	err = s.q.ManageRevokeModel(ctx, dbgen.ManageRevokeModelParams{GroupID: groupID, ModelID: modelID, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(time.Now().UTC())})
+	return err == nil, err
+}
+func (s *managementSession) GroupProviders(ctx context.Context, id int64, p mgmt.Page) ([]mgmt.ProviderSummary, error) {
+	rows, err := s.q.ManageGroupProviders(ctx, dbgen.ManageGroupProvidersParams{GroupID: id, ID: p.After, Limit: managementPageLimit(p)})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]mgmt.ProviderSummary, len(rows))
+	for index, row := range rows {
+		result[index] = mgmt.ProviderSummary{ID: row.ID, Code: row.ProviderCode, Name: row.ProviderName, Status: row.Status}
+	}
+	return result, nil
+}
+func (s *managementSession) CountGroupProviders(ctx context.Context, id int64) (int64, error) {
+	return s.q.CountManageGroupProviders(ctx, id)
+}
+func (s *managementSession) ProviderSummary(ctx context.Context, id int64) (mgmt.ProviderSummary, error) {
+	row, err := s.q.ManageProviderSummary(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return mgmt.ProviderSummary{}, appsec.ErrNotFound
+	}
+	if err != nil {
+		return mgmt.ProviderSummary{}, err
+	}
+	return mgmt.ProviderSummary{ID: row.ID, Code: row.ProviderCode, Name: row.ProviderName, Status: row.Status}, nil
+}
+func (s *managementSession) SetGroupProvider(ctx context.Context, groupID, providerID int64, grant bool) (bool, error) {
+	exists, err := s.q.ManageProviderPermissionExists(ctx, dbgen.ManageProviderPermissionExistsParams{GroupID: groupID, ProviderID: providerID})
+	if err != nil || exists == grant {
+		return false, err
+	}
+	now := pgTime(time.Now().UTC())
+	if grant {
+		id, err := s.store.ids.NextID(ctx)
+		if err != nil {
+			return false, err
+		}
+		err = s.q.ManageGrantProvider(ctx, dbgen.ManageGrantProviderParams{ID: id, GroupID: groupID, ProviderID: providerID, CreatedBy: actorRef(s.actor.ID), CreatedAt: now})
+		return err == nil, err
+	}
+	err = s.q.ManageRevokeProvider(ctx, dbgen.ManageRevokeProviderParams{GroupID: groupID, ProviderID: providerID, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: now})
 	return err == nil, err
 }
 func (s *managementSession) SetModelStatus(ctx context.Context, id int64, status string) error {
@@ -620,6 +664,10 @@ func (s *managementSession) DeleteProvider(ctx context.Context, id int64, at tim
 		return err
 	}
 	if err := s.q.ManageDeleteProviderResources(ctx, dbgen.ManageDeleteProviderResourcesParams{ProviderID: id, UpdatedBy: actor, UpdatedAt: updatedAt}); err != nil {
+		return err
+	}
+	// 分组服务商授权跟着服务商一起软删，否则留下的授权会指向已删除的服务商。
+	if err := s.q.ManageDeleteProviderPermissions(ctx, dbgen.ManageDeleteProviderPermissionsParams{ProviderID: id, UpdatedBy: actor, UpdatedAt: updatedAt}); err != nil {
 		return err
 	}
 	return s.q.ManageDeleteProvider(ctx, dbgen.ManageDeleteProviderParams{ID: id, UpdatedBy: actor, UpdatedAt: updatedAt})

@@ -137,7 +137,9 @@ export function handleRelations(ctx: MockContext): MockResult {
           ? members
           : segments[2] === 'knowledge-bases'
             ? ctx.state.knowledge.bases
-            : models
+            : segments[2] === 'providers'
+              ? ctx.state.providers
+              : models
       return pageReply(candidates.filter((x: { id: string }) => ids.has(x.id)))
     }
     return reply({ updated: true })

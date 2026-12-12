@@ -19,7 +19,14 @@ export function handleCreate(ctx: MockContext): MockResult {
   } = ctx.state
   if (method === 'POST' && segments.length === 1) {
     const id = next()
-    const { modelIds = [], groupIds = [], mappings = [], knowledgeBaseIds, ...fields } = body
+    const {
+      modelIds = [],
+      groupIds = [],
+      mappings = [],
+      knowledgeBaseIds,
+      providerIds,
+      ...fields
+    } = body
     const subscriptionAccountRef =
       path === '/resources' &&
       body.authType === 'SUBSCRIPTION' &&
@@ -102,6 +109,7 @@ export function handleCreate(ctx: MockContext): MockResult {
     if (path === '/groups') {
       relationships.set(`groups/${id}/models`, new Set(modelIds))
       relationships.set(`groups/${id}/knowledge-bases`, new Set(knowledgeBaseIds ?? []))
+      relationships.set(`groups/${id}/providers`, new Set(providerIds ?? []))
     }
     if (path === '/providers') {
       providerInputs.push(structuredClone(body))

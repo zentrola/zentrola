@@ -21,8 +21,10 @@ import ListSearch from '../components/ListSearch.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import GroupModelSelector from '../components/GroupModelSelector.vue'
 import GroupKnowledgeBaseSelector from '../components/GroupKnowledgeBaseSelector.vue'
+import GroupProviderSelector from '../components/GroupProviderSelector.vue'
 import FieldHelp from '../components/FieldHelp.vue'
 import { selectableKnowledgeBaseIDs, useGroupKnowledgeBases } from '../groupKnowledgeBases'
+import { selectableProviderIDs, useGroupProviders } from '../groupProviders'
 import TableScroll from '../components/TableScroll.vue'
 import TechnicalValue from '../components/TechnicalValue.vue'
 import TokenQuotaUsage from '../components/TokenQuotaUsage.vue'
@@ -77,6 +79,17 @@ const editSelectableKnowledgeBaseIDs = computed(() =>
     selected.value?.status === 'ACTIVE',
   ),
 )
+const providers = useGroupProviders()
+const createSelectableProviderIDs = computed(() =>
+  selectableProviderIDs(providers.catalog.value, new Set(), true),
+)
+const editSelectableProviderIDs = computed(() =>
+  selectableProviderIDs(
+    providers.catalog.value,
+    providers.grantedIDs.value,
+    selected.value?.status === 'ACTIVE',
+  ),
+)
 const grantedModelIDs = computed(() => new Set(grantedModels.value.map((model) => model.id)))
 const createSelectableModelIDs = computed(() =>
   creationModels.value.filter((model) => model.status === 'ACTIVE').map((model) => model.id),
@@ -116,6 +129,7 @@ function newGroup() {
   actionError.value = ''
   creating.value = false
   void knowledge.load()
+  void providers.load()
   void run(async () => {
     await loadCreateModels()
     if (!creationModels.value.length) {
@@ -143,11 +157,16 @@ function create() {
     showErrorToast(t('groups.modelRequired'))
     return
   }
+  if (!providers.selectedIDs.value.length) {
+    showErrorToast(t('groups.providerRequired'))
+    return
+  }
   void run(async () => {
     await api('/groups', 'POST', {
       name: name.value,
       ...(remark.value ? { remark: remark.value } : {}),
       modelIds: createModelIDs.value,
+      providerIds: providers.selectedIDs.value,
       ...knowledge.payload(),
     })
     creating.value = false
@@ -175,6 +194,7 @@ function manage(group: Group) {
   modelCandidates.value = []
   actionError.value = ''
   void knowledge.load(group.id)
+  void providers.load(group.id)
   void run(refreshModels)
 }
 function saveEdit() {
@@ -183,12 +203,17 @@ function saveEdit() {
     showErrorToast(t('common.byteLimit'))
     return
   }
+  if (!providers.selectedIDs.value.length) {
+    showErrorToast(t('groups.providerRequired'))
+    return
+  }
   const groupID = selected.value.id
   void run(async () => {
     await api(`/groups/${groupID}`, 'PUT', {
       name: editName.value,
       remark: editRemark.value,
       modelIds: editModelIDs.value,
+      providerIds: providers.selectedIDs.value,
       ...knowledge.payload(),
     })
     selected.value = null
@@ -401,6 +426,34 @@ function deleteGroup() {
           </section>
         </div>
         <div class="form-row">
+          <div id="create-providers-title" class="form-row-label group-model-label required-label">
+            <span class="group-label-with-help">
+              {{ t('groups.providers') }}
+              <FieldHelp :text="t('groups.providerHint')" symbol="!" />
+            </span>
+          </div>
+          <section
+            class="form-row-control"
+            aria-labelledby="create-providers-title"
+            aria-required="true"
+          >
+            <GroupProviderSelector
+              v-if="providers.ready.value"
+              v-model:provider-ids="providers.selectedIDs.value"
+              :providers="providers.catalog.value"
+              :selectable-ids="createSelectableProviderIDs"
+              :disabled="busy"
+            />
+            <p v-else-if="providers.failed.value" class="empty-compact">
+              {{ t('groups.providersFailed') }}
+              <button type="button" class="text-button" :disabled="busy" @click="providers.load()">
+                {{ t('common.retry') }}
+              </button>
+            </p>
+            <p v-else class="empty-compact">{{ t('common.loading') }}</p>
+          </section>
+        </div>
+        <div class="form-row">
           <div id="create-knowledge-title" class="form-row-label group-model-label">
             <span class="group-label-with-help">
               {{ t('groups.knowledgeBases') }}
@@ -452,7 +505,7 @@ function deleteGroup() {
         type="submit"
         form="group-create-form"
         class="button primary"
-        :disabled="busy || !createModelsReady"
+        :disabled="busy || !createModelsReady || !providers.ready.value"
       >
         {{ t(busy ? 'common.working' : 'common.create') }}
       </button>
@@ -499,6 +552,39 @@ function deleteGroup() {
             <p v-else-if="relationReady" class="empty-compact">
               {{ t('groups.noModelCatalog') }}
             </p>
+          </section>
+        </div>
+        <div class="form-row">
+          <div id="edit-providers-title" class="form-row-label group-model-label required-label">
+            <span class="group-label-with-help">
+              {{ t('groups.providers') }}
+              <FieldHelp :text="t('groups.providerHint')" symbol="!" />
+            </span>
+          </div>
+          <section
+            class="form-row-control"
+            aria-labelledby="edit-providers-title"
+            aria-required="true"
+          >
+            <GroupProviderSelector
+              v-if="providers.ready.value"
+              v-model:provider-ids="providers.selectedIDs.value"
+              :providers="providers.catalog.value"
+              :selectable-ids="editSelectableProviderIDs"
+              :disabled="busy"
+            />
+            <p v-else-if="providers.failed.value" class="empty-compact">
+              {{ t('groups.providersFailed') }}
+              <button
+                type="button"
+                class="text-button"
+                :disabled="busy"
+                @click="providers.load(selected.id)"
+              >
+                {{ t('common.retry') }}
+              </button>
+            </p>
+            <p v-else class="empty-compact">{{ t('common.loading') }}</p>
           </section>
         </div>
         <div class="form-row">
@@ -558,7 +644,7 @@ function deleteGroup() {
         type="submit"
         form="group-edit-form"
         class="button primary"
-        :disabled="busy || !relationReady"
+        :disabled="busy || !relationReady || !providers.ready.value"
       >
         {{ t(busy ? 'common.working' : 'common.save') }}
       </button>

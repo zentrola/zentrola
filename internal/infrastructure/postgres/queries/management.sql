@@ -530,3 +530,31 @@ WHERE group_id=$1 AND knowledge_base_id=$2 AND NOT is_deleted;
 -- name: ManageDeleteGroupKnowledgeBases :exec
 UPDATE principal_group_knowledge_base_permission SET is_deleted=true,updated_by=$2,updated_at=$3
 WHERE group_id=$1 AND NOT is_deleted;
+
+-- name: ManageGroupProviders :many
+SELECT p.id,p.provider_code,p.provider_name,p.status
+FROM provider p
+JOIN principal_group_provider_permission g ON g.provider_id=p.id
+WHERE g.group_id=$1 AND NOT g.is_deleted AND NOT p.is_deleted AND (p.id<$2 OR $2=0)
+ORDER BY p.id DESC LIMIT $3;
+-- name: CountManageGroupProviders :one
+SELECT COUNT(*)::bigint
+FROM provider p
+JOIN principal_group_provider_permission g ON g.provider_id=p.id
+WHERE g.group_id=$1 AND NOT g.is_deleted AND NOT p.is_deleted;
+-- name: ManageProviderSummary :one
+SELECT id,provider_code,provider_name,status FROM provider WHERE id=$1 AND NOT is_deleted;
+-- name: ManageProviderPermissionExists :one
+SELECT EXISTS(SELECT 1 FROM principal_group_provider_permission WHERE group_id=$1 AND provider_id=$2 AND NOT is_deleted);
+-- name: ManageGrantProvider :exec
+INSERT INTO principal_group_provider_permission(id,group_id,provider_id,created_by,updated_by,created_at,updated_at)
+VALUES($1,$2,$3,$4,$4,$5,$5);
+-- name: ManageRevokeProvider :exec
+UPDATE principal_group_provider_permission SET is_deleted=true,updated_by=$3,updated_at=$4
+WHERE group_id=$1 AND provider_id=$2 AND NOT is_deleted;
+-- name: ManageDeleteGroupProviders :exec
+UPDATE principal_group_provider_permission SET is_deleted=true,updated_by=$2,updated_at=$3
+WHERE group_id=$1 AND NOT is_deleted;
+-- name: ManageDeleteProviderPermissions :exec
+UPDATE principal_group_provider_permission SET is_deleted=true,updated_by=$2,updated_at=$3
+WHERE provider_id=$1 AND NOT is_deleted;

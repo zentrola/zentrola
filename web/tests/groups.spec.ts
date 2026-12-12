@@ -14,26 +14,28 @@ test.describe('用户分组', () => {
       status: 'ACTIVE',
       createdAt: stamp,
     })
+    state.relationships.set('groups/51/providers', new Set(['81']))
     state.models[1].status = 'DISABLED'
     await signIn(page)
     await navigateTo(page, '用户分组')
     await page.getByRole('button', { name: '创建分组' }).click()
     const createDialog = modal(page)
     const createFormRows = createDialog.locator('.form-row')
-    await expect(createFormRows).toHaveCount(4)
+    await expect(createFormRows).toHaveCount(5)
     await expect(createFormRows.locator('.form-row-label')).toHaveText([
       '名称',
       '访问模型',
+      /^服务商\s*!$/,
       /^知识库\s*!$/,
       '备注',
     ])
-    const knowledgeHelp = createFormRows.nth(2).locator('.form-row-label .field-help')
+    const knowledgeHelp = createFormRows.nth(3).locator('.form-row-label .field-help')
     await expect(knowledgeHelp).toHaveText('!')
     await expect(knowledgeHelp).toHaveAttribute(
       'aria-label',
       '勾选后，组内成员和应用可用 Access Key 检索该知识库，保存后生效。停用的知识库不能新增授权；权限取所在分组的并集。',
     )
-    await expect(createFormRows.nth(2).locator('.form-row-control')).not.toContainText('勾选后')
+    await expect(createFormRows.nth(3).locator('.form-row-control')).not.toContainText('勾选后')
     await expect(createFormRows.first()).toHaveCSS('grid-template-columns', /\S+ \S+/)
     await expect(createDialog.getByLabel('名称', { exact: true })).toHaveAttribute('required', '')
     await expect(createFormRows.nth(1).locator('.form-row-label')).toHaveClass(/required-label/)
@@ -245,9 +247,9 @@ test.describe('用户分组', () => {
     await createDialog
       .getByRole('checkbox', { name: '授权 DeepSeek V4 Flash', exact: true })
       .check()
+    await createDialog.getByRole('checkbox', { name: '授权路由到 DeepSeek', exact: true }).check()
     const product = createDialog.getByRole('checkbox', { name: '授权检索 产品手册', exact: true })
     const legacy = createDialog.getByRole('checkbox', { name: '授权检索 旧版手册', exact: true })
-    await expect(createDialog.getByText('已停用', { exact: true })).toBeVisible()
     await expect(legacy).toBeDisabled()
     await product.check()
     await createDialog.getByRole('button', { name: '创建', exact: true }).click()
@@ -271,6 +273,87 @@ test.describe('用户分组', () => {
     expect([...state.relationships.get(`groups/${created.id}/knowledge-bases`)!]).toEqual(['4001'])
   })
 
+  test('创建和编辑分组时授权服务商，停用的服务商不能新增授权', async ({ page }) => {
+    const state = await fixture(page)
+    state.providers.push({
+      ...state.providers[0],
+      id: '82',
+      name: 'CC Vibe',
+      code: 'cc-vibe',
+      status: 'DISABLED',
+    })
+    await signIn(page)
+    await navigateTo(page, '用户分组')
+
+    await page.getByRole('button', { name: '创建分组' }).click()
+    const createDialog = modal(page)
+    await createDialog.getByLabel('名称', { exact: true }).fill('官方组')
+    await createDialog
+      .getByRole('checkbox', { name: '授权 DeepSeek V4 Flash', exact: true })
+      .check()
+    const official = createDialog.getByRole('checkbox', {
+      name: '授权路由到 DeepSeek',
+      exact: true,
+    })
+    const relay = createDialog.getByRole('checkbox', { name: '授权路由到 CC Vibe', exact: true })
+    await expect(relay).toBeDisabled()
+
+    // 服务商是必填项：一个都没勾时阻止提交，不发请求。
+    await createDialog.getByRole('button', { name: '创建', exact: true }).click()
+    await expect(page.locator('.toast')).toContainText('请至少勾选一个服务商。')
+    await expect(createDialog).toHaveCount(1)
+
+    await official.check()
+    await createDialog.getByRole('button', { name: '创建', exact: true }).click()
+    await expect(createDialog).toHaveCount(0)
+    const created = state.groups.find((group) => group.name === '官方组')!
+    expect([...state.relationships.get(`groups/${created.id}/providers`)!]).toEqual(['81'])
+
+    // 已授权的停用服务商可以保留或撤销，未授权的停用服务商仍不能勾选。
+    state.relationships.get(`groups/${created.id}/providers`)!.add('82')
+    await page
+      .getByRole('row', { name: /官方组/ })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const editDialog = modal(page)
+    const editRelay = editDialog.getByRole('checkbox', { name: '授权路由到 CC Vibe', exact: true })
+    await expect(editRelay).toBeChecked()
+    await expect(editRelay).toBeEnabled()
+    await editRelay.uncheck()
+    await editDialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(editDialog).toHaveCount(0)
+    expect([...state.relationships.get(`groups/${created.id}/providers`)!]).toEqual(['81'])
+  })
+
+  test('服务商加载失败时不能保存分组', async ({ page }) => {
+    const state = await fixture(page)
+    state.groups.push({
+      id: '51',
+      code: 'engineering',
+      name: '研发组',
+      status: 'ACTIVE',
+      createdAt: stamp,
+    })
+    state.relationships.set('groups/51/providers', new Set(['81']))
+    await page.route('**/api/v1/groups/51/providers?*', (route) =>
+      route.fulfill({
+        status: 503,
+        json: { code: 'SERVICE_UNAVAILABLE', message: 'Service unavailable.' },
+      }),
+    )
+    await signIn(page)
+    await navigateTo(page, '用户分组')
+    await page
+      .getByRole('row', { name: /研发组/ })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const editDialog = modal(page)
+    await expect(editDialog.getByText('服务商加载失败，请重试后再保存。')).toBeVisible()
+    // 服务商授权决定分组能走哪些上游，加载不出来时禁止保存，避免把授权当成空集合提交。
+    await expect(editDialog.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+    expect([...state.relationships.get('groups/51/providers')!]).toEqual(['81'])
+  })
+
   test('知识库加载失败时仍可保存分组且不修改知识库授权', async ({ page }) => {
     const state = await fixture(page)
     state.groups.push({
@@ -281,6 +364,7 @@ test.describe('用户分组', () => {
       createdAt: stamp,
     })
     state.relationships.set('groups/51/knowledge-bases', new Set(['4001']))
+    state.relationships.set('groups/51/providers', new Set(['81']))
     await page.route('**/api/v1/knowledge-bases?*', (route) =>
       route.fulfill({
         status: 503,

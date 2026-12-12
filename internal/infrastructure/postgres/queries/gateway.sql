@@ -26,6 +26,18 @@ WHERE p.id=sqlc.arg(principal_id) AND NOT p.is_deleted
 GROUP BY p.id, p.monthly_token_limit;
 
 -- name: GatewayCandidates :many
+-- 按调用方所属分组筛选候选服务商：Default Deny，多组取并集。
+-- principal_id 传 0 表示知识库向量化、重排序与视觉转写等内部调用，这些调用走内置 SYSTEM 主体、
+-- 不属于任何分组，不做分组服务商过滤。
+WITH allowed_provider AS (
+    SELECT DISTINCT permission.provider_id
+    FROM principal_group_membership membership
+    JOIN principal_group g
+        ON g.id=membership.group_id AND NOT g.is_deleted AND g.status='ACTIVE'
+    JOIN principal_group_provider_permission permission
+        ON permission.group_id=g.id AND NOT permission.is_deleted
+    WHERE membership.principal_id=sqlc.arg(principal_id) AND NOT membership.is_deleted
+)
 SELECT pm.id AS provider_model_id,pm.provider_id,p.provider_name,pm.upstream_model_code,pe.base_url,pe.protocol_type,pe.network_scope,
        p.proxy_enabled,p.proxy_url_ciphertext,p.proxy_url_nonce,p.proxy_url_key_version,
        p.proxy_headers_ciphertext,p.proxy_headers_nonce,p.proxy_headers_key_version,
@@ -43,12 +55,14 @@ JOIN provider_credential r ON r.provider_id=p.id
          OR (r.quota_status='EXHAUSTED' AND r.quota_resets_at IS NOT NULL AND r.quota_resets_at<=now()))
 WHERE pm.model_id=sqlc.arg(model_id) AND NOT pm.is_deleted
   AND NOT p.is_deleted AND p.status='ACTIVE'
+  AND (sqlc.arg(principal_id)::bigint=0 OR pm.provider_id IN (SELECT provider_id FROM allowed_provider))
 ORDER BY pm.priority,pm.provider_id,
     CASE WHEN pe.protocol_type=sqlc.arg(preferred_protocol) THEN 0 ELSE 1 END,
     CASE WHEN r.auth_type='SUBSCRIPTION' THEN 0 ELSE 1 END,
     r.priority,pm.id,r.id;
 
 -- name: GatewayRouteExists :one
+-- 与 GatewayCandidates 用同一套分组服务商过滤，否则调用方会拿到与实际不符的错误码。
 SELECT EXISTS(
     SELECT 1
     FROM provider_model pm
@@ -56,6 +70,15 @@ SELECT EXISTS(
     JOIN provider_endpoint pe ON pe.provider_id=p.id AND pe.protocol_type IN ('OPENAI','ANTHROPIC')
     WHERE pm.model_id=sqlc.arg(model_id) AND NOT pm.is_deleted
       AND NOT p.is_deleted AND p.status='ACTIVE'
+      AND (sqlc.arg(principal_id)::bigint=0 OR EXISTS(
+          SELECT 1
+          FROM principal_group_membership membership
+          JOIN principal_group g
+              ON g.id=membership.group_id AND NOT g.is_deleted AND g.status='ACTIVE'
+          JOIN principal_group_provider_permission permission
+              ON permission.group_id=g.id AND NOT permission.is_deleted
+          WHERE membership.principal_id=sqlc.arg(principal_id) AND NOT membership.is_deleted
+            AND permission.provider_id=pm.provider_id))
 );
 
 -- name: BlockGatewayResource :execrows
@@ -139,6 +162,11 @@ AND EXISTS(SELECT 1 FROM principal_group_membership pg JOIN principal_group g ON
 JOIN principal_group_model_permission gp ON gp.group_id=g.id
 WHERE pg.principal_id=sqlc.arg(principal_id)
 AND NOT pg.is_deleted AND NOT g.is_deleted AND g.status='ACTIVE' AND NOT gp.is_deleted AND gp.model_id=m.id)
+-- 只列出调用方所属分组授权了服务商的模型，与实际可路由一致。
+AND EXISTS(SELECT 1 FROM principal_group_membership pgm JOIN principal_group pgg ON pgg.id=pgm.group_id
+JOIN principal_group_provider_permission ppp ON ppp.group_id=pgg.id
+WHERE pgm.principal_id=sqlc.arg(principal_id)
+AND NOT pgm.is_deleted AND NOT pgg.is_deleted AND pgg.status='ACTIVE' AND NOT ppp.is_deleted AND ppp.provider_id=p.id)
 ORDER BY m.model_code,pm.priority,p.id,CASE pe.protocol_type WHEN 'OPENAI' THEN 0 ELSE 1 END,pm.id;
 
 -- name: AnthropicModels :many
@@ -154,6 +182,12 @@ AND EXISTS(
             AND (r.quota_status IN ('AVAILABLE','NEAR_LIMIT')
                 OR (r.quota_status='EXHAUSTED' AND r.quota_resets_at IS NOT NULL AND r.quota_resets_at<=now()))))
     WHERE pm.model_id=m.id AND NOT pm.is_deleted
+      -- 只列出调用方所属分组授权了服务商的模型，与实际可路由一致。
+      AND EXISTS(SELECT 1 FROM principal_group_membership pgm JOIN principal_group pgg ON pgg.id=pgm.group_id
+          JOIN principal_group_provider_permission ppp ON ppp.group_id=pgg.id
+          WHERE pgm.principal_id=sqlc.arg(principal_id)
+            AND NOT pgm.is_deleted AND NOT pgg.is_deleted AND pgg.status='ACTIVE'
+            AND NOT ppp.is_deleted AND ppp.provider_id=p.id)
 )
 AND EXISTS(SELECT 1 FROM principal_group_membership pg JOIN principal_group g ON g.id=pg.group_id
 JOIN principal_group_model_permission gp ON gp.group_id=g.id

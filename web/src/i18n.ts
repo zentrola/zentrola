@@ -664,6 +664,14 @@ export const i18n = createI18n({
         noModelCatalog: '暂无模型，请先在模型页面添加。',
         addModel: '授权模型',
         noModels: '此分组尚未授权模型。',
+        providers: '服务商',
+        providerHint:
+          '勾选后，组内成员和应用的调用只在这些服务商之间选路和故障转移，保存后生效。同一个模型映射到多个服务商时，据此让不同分组走不同上游。停用的服务商不能新增授权；权限取所在分组的并集。',
+        providerSelection: '授权路由到 {name}',
+        providerDisabled: '已停用',
+        providerRequired: '请至少勾选一个服务商。',
+        noProviders: '暂无服务商，请先在服务商页面添加。',
+        providersFailed: '服务商加载失败，请重试后再保存。',
         knowledgeBases: '知识库',
         knowledgeBaseHint:
           '勾选后，组内成员和应用可用 Access Key 检索该知识库，保存后生效。停用的知识库不能新增授权；权限取所在分组的并集。',
@@ -682,7 +690,7 @@ export const i18n = createI18n({
         deleteTitle: '删除分组',
         deleteHint: '确认删除分组「{name}」？删除后用户关联和模型授权将失效，且无法恢复。',
         deleteQuestion: '确认删除分组「{name}」？',
-        deleteConsequence: '用户关联、模型授权和知识库授权将失效，且无法恢复。',
+        deleteConsequence: '用户关联、模型授权、服务商授权和知识库授权将失效，且无法恢复。',
       },
       models: {
         editAction: '编辑',
@@ -1244,6 +1252,8 @@ export const i18n = createI18n({
           GROUP_MODEL_REVOKE: '撤销分组模型授权',
           GROUP_KNOWLEDGE_BASE_GRANT: '授权分组检索知识库',
           GROUP_KNOWLEDGE_BASE_REVOKE: '撤销分组知识库授权',
+          GROUP_PROVIDER_GRANT: '授权分组路由服务商',
+          GROUP_PROVIDER_REVOKE: '撤销分组服务商授权',
           MODEL_CREATE: '添加模型',
           MODEL_UPDATE: '编辑模型',
           MODEL_DELETE: '删除模型',

@@ -85,14 +85,15 @@ func (s *SelfQuotaStore) QuotaUsed(ctx context.Context, scopes []quota.Scope, st
 	return s.quotas.Used(ctx, scopes, start, start.AddDate(0, 1, 0))
 }
 
-// SubscriptionQuotas 返回成员有权模型可路由到的全部订阅号额度快照，每个账号一条；
+// SubscriptionQuotas 返回成员有权模型、且所属分组已授权的服务商上的全部订阅号额度快照，每个账号一条；
 // 快照时效由 application 层按调用时间判断。
 func (s *SelfQuotaStore) SubscriptionQuotas(ctx context.Context, principalID int64) ([]app.UpstreamQuota, error) {
 	return subscriptionQuotas(ctx, s.pool, s.logger, principalID)
 }
 
 func subscriptionQuotas(ctx context.Context, db dbgen.DBTX, logger *slog.Logger, principalID int64) ([]app.UpstreamQuota, error) {
-	// 账号池与 GatewayCandidates 一致：有权模型 → 服务商模型 → 启用服务商 → 订阅号。
+	// 账号池与 GatewayCandidates 一致：有权模型 → 服务商模型 → 已授权且启用的服务商 → 订阅号。
+	// 两个 EXISTS 分开写，与 GatewayCandidates 相同：模型授权与服务商授权各自在所属分组间取并集，不要求出自同一个分组。
 	rows, err := db.Query(ctx, `SELECT r.id,p.provider_name,r.resource_name,r.quota_checked_at
 		FROM provider_credential r
 		JOIN provider p ON p.id=r.provider_id
@@ -105,6 +106,12 @@ func subscriptionQuotas(ctx context.Context, db dbgen.DBTX, logger *slog.Logger,
 		    JOIN model m ON m.id=permission.model_id AND m.status='ACTIVE' AND NOT m.is_deleted
 		    JOIN provider_model pm ON pm.model_id=m.id AND pm.provider_id=p.id AND NOT pm.is_deleted
 		    WHERE pr.id=$1 AND pr.principal_type IN ('MEMBER','APPLICATION') AND pr.status='ACTIVE' AND NOT pr.is_deleted)
+		  AND EXISTS (
+		    SELECT 1 FROM principal_group_membership pgm
+		    JOIN principal_group pgg ON pgg.id=pgm.group_id AND pgg.status='ACTIVE' AND NOT pgg.is_deleted
+		    JOIN principal_group_provider_permission ppp
+		      ON ppp.group_id=pgg.id AND NOT ppp.is_deleted AND ppp.provider_id=p.id
+		    WHERE pgm.principal_id=$1 AND NOT pgm.is_deleted)
 		ORDER BY p.provider_name,r.priority,r.id`, principalID)
 	if err != nil {
 		return nil, diagnosePostgresError(ctx, logger, "self_quota", "subscriptions", err, appsec.ErrUnavailable)
