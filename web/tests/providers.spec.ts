@@ -146,7 +146,7 @@ test.describe('服务商', () => {
     await expect(row.getByRole('cell').first().locator('code')).toHaveText('81')
     await expect(row.getByRole('cell').first().locator('.technical-value-copy')).toHaveCount(0)
     const syncModelsButton = row.getByRole('button', {
-      name: '同步 DeepSeek 的官方模型',
+      name: '同步 DeepSeek 的模型',
       exact: true,
     })
     await expect(syncModelsButton).toBeVisible()
@@ -859,11 +859,11 @@ test.describe('服务商', () => {
     const kimiRow = page.getByRole('row').filter({ hasText: '月之暗面' })
     await expect(kimiRow).toBeVisible()
     await expect(
-      kimiRow.getByRole('button', { name: '同步 月之暗面 的官方模型', exact: true }),
+      kimiRow.getByRole('button', { name: '同步 月之暗面 的模型', exact: true }),
     ).toHaveCount(0)
     const qwenRow = page.getByRole('row').filter({ hasText: '通义千问' })
     await expect(
-      qwenRow.getByRole('button', { name: '同步 通义千问 的官方模型', exact: true }),
+      qwenRow.getByRole('button', { name: '同步 通义千问 的模型', exact: true }),
     ).toBeVisible()
     expect(state.providers.find((provider) => provider.code === 'kimi-official')?.website).toBe(
       'https://www.moonshot.cn',
@@ -1329,9 +1329,10 @@ test.describe('服务商', () => {
     await expect(page.locator('.toast-success')).toContainText('已保存')
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
     await expect(page.locator('dialog')).toHaveCount(0)
+    // 第三方服务商填了 OpenAI 协议地址即可同步模型，不必先在模型页面逐个建模型再勾选。
     await expect(
-      row.getByRole('button', { name: '同步 自定义百炼 的官方模型', exact: true }),
-    ).toHaveCount(0)
+      row.getByRole('button', { name: '同步 自定义百炼 的模型', exact: true }),
+    ).toBeVisible()
     expect(state.modelSyncRequests).toHaveLength(0)
     await expect(
       row.getByRole('button', {

@@ -122,22 +122,22 @@ type syncDiscoverer struct {
 	calls               int
 }
 
-func (d *syncDiscoverer) Supports(providerCode string) bool {
+func (d *syncDiscoverer) Supports(source ModelDiscoverySource) bool {
 	code := d.supportsCode
 	if code == "" {
 		code = catalog.DeepSeekOfficialCode
 	}
-	return providerCode == code
+	return source.ProviderCode == code
 }
 
-func (d *syncDiscoverer) SupportsCredential(providerCode, authType, authAdapter string) bool {
-	if !d.Supports(providerCode) {
+func (d *syncDiscoverer) SupportsCredential(source ModelDiscoverySource) bool {
+	if !d.Supports(source) {
 		return false
 	}
-	if authType == "" || authType == AuthTypeAPIKey {
+	if source.AuthType == "" || source.AuthType == AuthTypeAPIKey {
 		return true
 	}
-	return authType == AuthTypeSubscription && d.subscriptionAdapter != "" && authAdapter == d.subscriptionAdapter
+	return source.AuthType == AuthTypeSubscription && d.subscriptionAdapter != "" && source.AuthAdapter == d.subscriptionAdapter
 }
 
 func (d *syncDiscoverer) Discover(_ context.Context, source ModelDiscoverySource, _ []byte, _ *catalog.OutboundProxy) ([]DiscoveredModel, ConnectionResult) {
@@ -276,7 +276,10 @@ func TestSyncResourceModelsCreatesMissingEntriesAndKeepsExistingNames(t *testing
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	state := &syncState{
 		resource: ResourceRecord{Resource: Resource{ID: 10, ProviderID: 20, Name: "Official key", IsEnabled: true, AuthType: AuthTypeAPIKey, UpdatedAt: now}},
-		provider: Provider{ID: 20, Code: catalog.DeepSeekOfficialCode, Name: "Official", Endpoints: []ProviderEndpoint{{ProtocolType: "OPENAI", BaseURL: "https://api.example.com/v1"}}},
+		provider: Provider{
+			ID: 20, Code: catalog.DeepSeekOfficialCode, Name: "Official", Type: string(catalog.Official),
+			Endpoints: []ProviderEndpoint{{ProtocolType: "OPENAI", BaseURL: "https://api.example.com/v1"}},
+		},
 		models: []Model{{
 			ID: 30, Code: "existing", Name: "管理员名称", Status: "ACTIVE",
 			Type: "CHAT", InputModalities: []string{"TEXT", "IMAGE"}, Remark: "保留说明",
@@ -500,7 +503,7 @@ func TestSyncResourceModelsBackfillsPublisherWhenOfficialNameIsUnchanged(t *test
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	state := &syncState{
 		resource: ResourceRecord{Resource: Resource{ID: 10, ProviderID: 20, Name: "Official key", UpdatedAt: now}},
-		provider: Provider{ID: 20, Code: catalog.DeepSeekOfficialCode, Name: "DeepSeek"},
+		provider: Provider{ID: 20, Code: catalog.DeepSeekOfficialCode, Name: "DeepSeek", Type: string(catalog.Official)},
 		models:   []Model{{ID: 30, Code: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", Status: "DISABLED", Type: "CHAT", InputModalities: []string{"TEXT"}}},
 		mappings: []ProviderMapping{{ID: 40, ProviderID: 20, ModelID: 30, UpstreamModelCode: "deepseek-v4-pro", Priority: 100}},
 	}
@@ -545,6 +548,36 @@ func TestSyncResourceModelsKeepsExistingPublisherFromOtherProvider(t *testing.T)
 	model := state.models[0]
 	if model.Name != "管理员名称" || model.PublisherProviderID == nil || *model.PublisherProviderID != otherProviderID {
 		t.Fatalf("existing model metadata was overwritten: %+v", model)
+	}
+}
+
+// 中转站或自建网关转售别家模型，同步出的模型不能把它记成发布方，已有模型的空发布方也不补。
+func TestSyncResourceModelsSkipsPublisherForNonOfficialProvider(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	state := &syncState{
+		resource: ResourceRecord{Resource: Resource{ID: 10, ProviderID: 20, Name: "Relay key", IsEnabled: true, AuthType: AuthTypeAPIKey, UpdatedAt: now}},
+		provider: Provider{
+			ID: 20, Code: "provider-relay", Name: "中转站", Type: string(catalog.Custom),
+			Endpoints: []ProviderEndpoint{{ProtocolType: "OPENAI", BaseURL: "https://api.example.com/v1"}},
+		},
+		models:   []Model{{ID: 30, Code: "existing-model", Name: "Existing Model", Status: "ACTIVE", Type: "CHAT", InputModalities: []string{"TEXT"}}},
+		mappings: []ProviderMapping{{ID: 40, ProviderID: 20, ModelID: 30, Priority: 100}},
+	}
+	discoverer := &syncDiscoverer{
+		supportsCode: "provider-relay",
+		models:       []DiscoveredModel{{Code: "existing-model", Name: "Existing Model"}, {Code: "new-model", Name: "New Model"}},
+		result:       ConnectionResult{OK: true, Code: "OK", HTTPStatus: 200},
+	}
+	service := New(syncStore{state}, &syncIDs{next: 100}, syncCipher{}, nil, WithModelDiscoverer(discoverer))
+
+	result, err := service.SyncResourceModels(context.Background(), admin.Identity{ID: 1}, 10, appsec.RequestMeta{})
+	if err != nil || result.Created != 1 || result.Updated != 0 || result.Mapped != 1 {
+		t.Fatalf("unexpected relay sync result: %+v err=%v", result, err)
+	}
+	for _, model := range state.models {
+		if model.PublisherProviderID != nil || model.PublisherProviderName != nil {
+			t.Fatalf("non-official provider was recorded as publisher: %+v", model)
+		}
 	}
 }
 

@@ -672,7 +672,7 @@ func TestStage3Integration(t *testing.T) {
 		permission(true)
 
 		broken := mgmt.New(NewManagementStore(pool, failedAuditIDs{}), ids, cipher, tester)
-		if _, err := broken.UpdateGroupWithModels(ctx, actor, created.ID, "不得保存的分组名", "", []int64{model.ID}, nil, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrUnavailable) {
+		if _, err := broken.UpdateGroupWithModels(ctx, actor, created.ID, "不得保存的分组名", "", []int64{model.ID}, nil, nil, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrUnavailable) {
 			t.Fatalf("group edit ignored audit failure: %v", err)
 		}
 		unchanged := stage3Data[mgmt.Group](t, request("GET", path, nil, 200))
@@ -684,7 +684,7 @@ func TestStage3Integration(t *testing.T) {
 		}
 		request("GET", path, nil, 200)
 		permission(true)
-		if _, err := broken.CreateGroupWithModels(ctx, actor, "", "创建回滚分组", "", []int64{model.ID}, nil, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrUnavailable) {
+		if _, err := broken.CreateGroupWithModels(ctx, actor, "", "创建回滚分组", "", []int64{model.ID}, nil, nil, appsec.RequestMeta{}); !errors.Is(err, appsec.ErrUnavailable) {
 			t.Fatalf("group creation ignored audit failure: %v", err)
 		}
 		var count int

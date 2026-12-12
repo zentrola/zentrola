@@ -103,6 +103,10 @@ func TestStage5Integration(t *testing.T) {
 	if err := management.SetGroupModel(ctx, actor, group.ID, modelID, true, appsec.RequestMeta{}); err != nil {
 		t.Fatal(err)
 	}
+	// 分组服务商授权同样 Default Deny：不授权就没有候选服务商。
+	if err := management.SetGroupProvider(ctx, actor, group.ID, provider.ID, true, appsec.RequestMeta{}); err != nil {
+		t.Fatal(err)
+	}
 	keys := appsec.NewKeys(securityStore, ids)
 	key, err := keys.Create(ctx, actor, member.ID, "usage-test", nil, appsec.RequestMeta{})
 	if err != nil {

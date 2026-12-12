@@ -17,6 +17,10 @@ import (
 	"github.com/zentrola/zentrola/internal/infrastructure/postgres/dbgen"
 )
 
+// internalCaller 是知识库向量化、重排序与视觉转写等内部调用传给候选查询的主体 ID：
+// 这些调用走内置 SYSTEM 主体、不属于任何分组，分组服务商授权对它们不生效。
+const internalCaller int64 = 0
+
 type GatewayStore struct {
 	pool   *pgxpool.Pool
 	logger *slog.Logger
@@ -101,13 +105,13 @@ func (s *GatewayStore) ResolveCandidates(ctx context.Context, identity appsec.Pr
 		return nil, s.gatewayError(ctx, "decode_gateway_token_quota", err)
 	}
 	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{
-		ModelID: m.ID, PreferredProtocol: preferredProtocol,
+		ModelID: m.ID, PrincipalID: identity.ID, PreferredProtocol: preferredProtocol,
 	})
 	if err != nil {
 		return nil, s.gatewayError(ctx, "query_gateway_candidates", err)
 	}
 	if len(rows) == 0 {
-		routeExists, availabilityErr := q.GatewayRouteExists(ctx, m.ID)
+		routeExists, availabilityErr := q.GatewayRouteExists(ctx, dbgen.GatewayRouteExistsParams{ModelID: m.ID, PrincipalID: identity.ID})
 		if availabilityErr != nil {
 			return nil, s.gatewayError(ctx, "check_gateway_route", availabilityErr)
 		}
@@ -174,12 +178,12 @@ func (s *GatewayStore) ResolveEmbeddingRoutes(ctx context.Context, modelID int64
 	if m.ModelType != catalog.ModelTypeEmbedding || m.EmbeddingDimensions == nil {
 		return gw.EmbeddingTarget{}, gw.ErrModelType
 	}
-	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PreferredProtocol: gw.OpenAIEndpoint})
+	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PrincipalID: internalCaller, PreferredProtocol: gw.OpenAIEndpoint})
 	if err != nil {
 		return gw.EmbeddingTarget{}, s.gatewayError(ctx, "query_embedding_candidates", err)
 	}
 	if len(rows) == 0 {
-		routeExists, availabilityErr := q.GatewayRouteExists(ctx, m.ID)
+		routeExists, availabilityErr := q.GatewayRouteExists(ctx, dbgen.GatewayRouteExistsParams{ModelID: m.ID, PrincipalID: internalCaller})
 		if availabilityErr != nil {
 			return gw.EmbeddingTarget{}, s.gatewayError(ctx, "check_embedding_route", availabilityErr)
 		}
@@ -231,7 +235,7 @@ func (s *GatewayStore) ResolveRerankRoutes(ctx context.Context, modelID int64) (
 	if m.ModelType != catalog.ModelTypeRerank {
 		return gw.RerankTarget{}, gw.ErrModelType
 	}
-	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PreferredProtocol: gw.OpenAIEndpoint})
+	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PrincipalID: internalCaller, PreferredProtocol: gw.OpenAIEndpoint})
 	if err != nil {
 		return gw.RerankTarget{}, s.gatewayError(ctx, "query_rerank_candidates", err)
 	}
@@ -275,7 +279,7 @@ func (s *GatewayStore) ResolveVisionRoutes(ctx context.Context, modelID int64) (
 	if m.ModelType != catalog.ModelTypeChat || !m.SupportsImage {
 		return gw.VisionTarget{}, gw.ErrModelType
 	}
-	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PreferredProtocol: gw.OpenAIEndpoint})
+	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PrincipalID: internalCaller, PreferredProtocol: gw.OpenAIEndpoint})
 	if err != nil {
 		return gw.VisionTarget{}, s.gatewayError(ctx, "query_vision_candidates", err)
 	}

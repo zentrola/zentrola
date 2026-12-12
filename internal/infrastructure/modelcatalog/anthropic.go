@@ -26,11 +26,13 @@ type anthropicAdapter struct{}
 
 func (anthropicAdapter) Name() string { return "anthropic" }
 
-func (anthropicAdapter) Request(source mgmt.ModelDiscoverySource, page int, afterID string) (catalogRequest, error) {
+// anthropicCatalogRequest 按 Anthropic 目录协议构造一次分页请求，认证方式由调用方补齐。
+// 官方适配器与第三方兼容网关只有目录地址不同，分页参数与协议版本共用这里的实现。
+func anthropicCatalogRequest(catalogURL string, page int, afterID string) (catalogRequest, error) {
 	if page <= 0 || page > maxCatalogPages || (page == 1) != (afterID == "") || (afterID != "" && !validModelCode(afterID)) {
 		return catalogRequest{}, errInvalidAnthropicCatalog
 	}
-	endpoint, err := url.Parse(anthropicCatalogURL)
+	endpoint, err := url.Parse(catalogURL)
 	if err != nil {
 		return catalogRequest{}, errInvalidAnthropicCatalog
 	}
@@ -40,7 +42,14 @@ func (anthropicAdapter) Request(source mgmt.ModelDiscoverySource, page int, afte
 		query.Set("after_id", afterID)
 	}
 	endpoint.RawQuery = query.Encode()
-	request := catalogRequest{URL: endpoint.String(), Headers: map[string]string{"anthropic-version": anthropicAPIVersion}}
+	return catalogRequest{URL: endpoint.String(), Headers: map[string]string{"anthropic-version": anthropicAPIVersion}}, nil
+}
+
+func (anthropicAdapter) Request(source mgmt.ModelDiscoverySource, page int, afterID string) (catalogRequest, error) {
+	request, err := anthropicCatalogRequest(anthropicCatalogURL, page, afterID)
+	if err != nil {
+		return catalogRequest{}, err
+	}
 	if source.AuthType == mgmt.AuthTypeSubscription {
 		request.Bearer = true
 		request.Headers["anthropic-beta"] = anthropicclaude.OAuthBeta

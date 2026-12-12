@@ -612,6 +612,26 @@ type PrincipalGroupModelPermission struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+// 分组服务商显式授权；默认拒绝，多组授权取并集，网关按调用方所属分组筛选候选服务商
+type PrincipalGroupProviderPermission struct {
+	// 主键，由应用侧生成的正数 64-bit ID
+	ID int64
+	// 逻辑删除标识；删除后不可恢复
+	IsDeleted bool
+	// 被授权分组 ID
+	GroupID int64
+	// 被授权服务商 ID
+	ProviderID int64
+	// 创建者引用：system、admin:<id> 或 principal:<id>
+	CreatedBy string
+	// 更新者引用：system、admin:<id> 或 principal:<id>
+	UpdatedBy string
+	// 创建时间，UTC
+	CreatedAt pgtype.Timestamptz
+	// 更新时间，UTC
+	UpdatedAt pgtype.Timestamptz
+}
+
 // 模型服务供应方；不保存企业调用凭证
 type Provider struct {
 	// 主键，由应用侧生成的正数 64-bit ID

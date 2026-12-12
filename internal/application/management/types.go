@@ -119,6 +119,14 @@ type KnowledgeBaseSummary struct {
 	Status      string `json:"status" enums:"READY,REINDEXING,DISABLED"`
 }
 
+// ProviderSummary 是分组授权时展示的服务商摘要，不含端点、代理与凭据配置。
+type ProviderSummary struct {
+	ID     int64  `json:"id,string"`
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	Status string `json:"status" enums:"ACTIVE,DISABLED"`
+}
+
 type Model struct {
 	ID              int64    `json:"id,string"`
 	Code            string   `json:"code"`
@@ -423,6 +431,9 @@ type GroupReader interface {
 	GroupKnowledgeBases(context.Context, int64, Page) ([]KnowledgeBaseSummary, error)
 	CountGroupKnowledgeBases(context.Context, int64) (int64, error)
 	KnowledgeBaseSummary(context.Context, int64) (KnowledgeBaseSummary, error)
+	GroupProviders(context.Context, int64, Page) ([]ProviderSummary, error)
+	CountGroupProviders(context.Context, int64) (int64, error)
+	ProviderSummary(context.Context, int64) (ProviderSummary, error)
 }
 
 type ModelReader interface {
@@ -489,6 +500,7 @@ type GroupWriter interface {
 	SetGroupMember(context.Context, int64, int64, bool) (bool, error)
 	SetGroupModel(context.Context, int64, int64, bool) (bool, error)
 	SetGroupKnowledgeBase(context.Context, int64, int64, bool) (bool, error)
+	SetGroupProvider(context.Context, int64, int64, bool) (bool, error)
 }
 
 type ModelWriter interface {
@@ -602,8 +614,10 @@ type ModelSyncResult struct {
 }
 
 type ModelDiscoverer interface {
-	Supports(providerCode string) bool
-	// SupportsCredential 判断该服务商的模型目录能否使用指定类型的凭据读取。
-	SupportsCredential(providerCode, authType, authAdapter string) bool
+	// Supports 判断该服务商的模型目录能否读取：除内置适配器外，
+	// 已配置标准协议地址的服务商也可按协议读取目录，因此判断依赖端点而不只是服务商编码。
+	Supports(ModelDiscoverySource) bool
+	// SupportsCredential 判断该服务商的模型目录能否使用来源中的凭据类型读取。
+	SupportsCredential(ModelDiscoverySource) bool
 	Discover(context.Context, ModelDiscoverySource, []byte, *catalog.OutboundProxy) ([]DiscoveredModel, ConnectionResult)
 }

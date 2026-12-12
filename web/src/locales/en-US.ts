@@ -631,18 +631,25 @@ export default {
     empty: 'Create a group to start assigning team access.',
     models: 'Edit',
     editTitle: 'Edit {name}',
-    allowedModels: 'Access models',
-    modelListTitle: 'Model list',
-    selectedModelsTitle: 'Selected models',
-    selectedModelsEmpty: 'No models selected. Select models from the model list.',
-    removeModelSelection: 'Remove {name}',
+    routing: 'Providers and models',
+    routingHint:
+      'Select the providers this group may route to on the left, and click a provider name to see only the models it serves. Selecting a model on the right grants it and clearing it revokes it, effective after you save. Model grants are global: when several providers serve the same model, selecting it on either side has the same effect, and which provider actually handles a call is decided by routing and failover among the selected providers. Disabled providers cannot be routed to, so they are no longer listed here and their existing grants are revoked when you save.',
+    allModelsScope: 'All models',
+    scopeSelectedCount: '{selected} of {total} selected',
+    onlySelectedModels: 'Selected only',
+    noActiveProviders: 'No enabled providers yet. Add and enable one from the Providers page.',
+    providerLocked:
+      'This group is disabled and every provider it was granted is disabled too, so provider access cannot be changed here and stays as it is when you save.',
+    providerNotGranted:
+      '{name} is not selected, so models selected under it will not be routed through it.',
+    providerHasNoModels: 'This provider has no model mappings yet.',
+    providerModelsFailed: 'Provider models failed to load.',
     modelSearch: 'Search models',
     modelSearchPlaceholder: 'Search by model name, code, or publisher',
     clearModelSearch: 'Clear model search',
     selectAll: 'Select all',
     invertSelection: 'Invert selection',
     inputModalityTag: 'Input: {type}',
-    filteredModelCount: '{count} shown',
     noMatchingModels: 'No matching models.',
     clearModelFilters: 'Clear filters',
     modelHint:
@@ -654,6 +661,10 @@ export default {
     noModelCatalog: 'No models exist yet. Add one from the Models page.',
     addModel: 'Grant model',
     noModels: 'No models are granted to this group.',
+    providers: 'Providers',
+    providerSelection: 'Allow routing to {name}',
+    providerRequired: 'Select at least one provider.',
+    providersFailed: 'Providers failed to load. Retry before saving.',
     knowledgeBases: 'Knowledge bases',
     knowledgeBaseHint:
       'Members and applications in this group can search the selected knowledge bases with their Access Key after you save. Disabled knowledge bases cannot be newly granted; access is the union of all groups.',
@@ -675,7 +686,7 @@ export default {
       'Delete “{name}”? Its user relationships and model grants will be removed permanently.',
     deleteQuestion: 'Delete “{name}”?',
     deleteConsequence:
-      'Its user relationships, model grants, and knowledge base grants will be removed permanently.',
+      'Its user relationships, model grants, provider grants, and knowledge base grants will be removed permanently.',
   },
   models: {
     editAction: 'Edit',
@@ -768,7 +779,7 @@ export default {
       sync: {
         title: 'Sync models',
         description:
-          'Sync the official model catalog and provider mappings after adding credentials.',
+          'Sync the provider model catalog and provider mappings after adding credentials.',
       },
       test: {
         title: 'Test the connection',
@@ -855,7 +866,7 @@ export default {
     testingAndEnabling: 'Testing the connection, then enabling the provider…',
     activationResult: 'Enable result',
     activationPassed: 'Connection verified and provider enabled.',
-    syncModelsFor: 'Sync official models for {name}',
+    syncModelsFor: 'Sync models for {name}',
     connectionTitle: 'Basic settings',
     configTabs: 'Provider configuration',
     modelConfig: 'Model configuration',
@@ -892,7 +903,7 @@ export default {
     removeProxyHeader: 'Remove proxy header {index}',
     mappingTitle: 'Model mappings',
     mappingHint:
-      'Model mappings are optional while editing, but at least one is required before enabling the provider. A blank provider model code uses the system model code at runtime. Configure provider priority on the model page.',
+      'Model mappings are optional while editing: save the provider, add a credential, then sync models from the list to create mappings from its endpoints automatically. At least one mapping is required before enabling the provider. A blank provider model code uses the system model code at runtime. Configure provider priority on the model page.',
     mappingSearch: 'Search model mappings',
     mappingSearchPlaceholder: 'Search by system model name, code, or provider model code',
     clearMappingSearch: 'Clear model mapping search',
@@ -1268,6 +1279,8 @@ export default {
       GROUP_MODEL_REVOKE: 'Revoke model from group',
       GROUP_KNOWLEDGE_BASE_GRANT: 'Grant knowledge base to group',
       GROUP_KNOWLEDGE_BASE_REVOKE: 'Revoke knowledge base from group',
+      GROUP_PROVIDER_GRANT: 'Grant provider to group',
+      GROUP_PROVIDER_REVOKE: 'Revoke provider from group',
       MODEL_CREATE: 'Add model',
       MODEL_UPDATE: 'Edit model',
       MODEL_DELETE: 'Delete model',
@@ -1285,7 +1298,7 @@ export default {
       RESOURCE_RATE_LIMIT_RESET: 'Use rate-limit reset credit',
       RESOURCE_QUOTA_REFRESH: 'Refresh subscription quota',
       RESOURCE_PRICE_UPDATE: 'Update credential price',
-      MODEL_CATALOG_SYNC: 'Sync official model catalog',
+      MODEL_CATALOG_SYNC: 'Sync model catalog',
       LOGIN_SUCCESS: 'Sign-in succeeded',
       LOGIN_FAILED: 'Sign-in failed',
       LOGIN_LOCKED: 'Sign-in locked',
@@ -1405,7 +1418,9 @@ export default {
       'The personal subscription access token has expired. Wait for the automatic refresh, or test the credential connection before synchronizing.',
     UPSTREAM_INVALID_RESPONSE: 'The upstream service returned an invalid response.',
     MODEL_CATALOG_UNSUPPORTED:
-      'Official model catalog sync is not supported for this provider yet.',
+      'Model catalog sync is not supported for this provider yet. Check that an OpenAI or Anthropic endpoint is configured.',
+    MODEL_CATALOG_NOT_FOUND:
+      'This provider does not expose a model catalog endpoint, so models cannot be synced. Select the models manually in the provider dialog.',
     UPSTREAM_URL_REJECTED: 'The upstream URL is not allowed.',
     CREDENTIAL_INVALID: 'The credential format is invalid.',
     CREDENTIAL_REVOKED:

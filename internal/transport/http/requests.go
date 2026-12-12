@@ -256,6 +256,8 @@ type CreateGroupRequest struct {
 	ModelIDs []string `json:"modelIds" example:"123456789,987654321"`
 	// KnowledgeBaseIDs 是分组成员与应用可检索的知识库；不传表示不授予任何知识库。
 	KnowledgeBaseIDs []string `json:"knowledgeBaseIds" example:"123456789"`
+	// ProviderIDs 是分组可路由到的服务商；不传表示不授予任何服务商，该分组调用网关会得到无可用路由。
+	ProviderIDs []string `json:"providerIds" example:"123456789"`
 }
 
 func (r *CreateGroupRequest) Normalize() {
@@ -264,10 +266,12 @@ func (r *CreateGroupRequest) Normalize() {
 	r.Remark = strings.TrimSpace(r.Remark)
 	normalizeStrings(r.ModelIDs)
 	normalizeStrings(r.KnowledgeBaseIDs)
+	normalizeStrings(r.ProviderIDs)
 }
 func (r CreateGroupRequest) Valid() bool {
 	return validRequestText(r.Code, 64, false) && validRequestText(r.Name, 128, true) &&
-		validRequestText(r.Remark, 2000, false) && validRequestIDs(r.ModelIDs) && validRequestIDs(r.KnowledgeBaseIDs)
+		validRequestText(r.Remark, 2000, false) && validRequestIDs(r.ModelIDs) &&
+		validRequestIDs(r.KnowledgeBaseIDs) && validRequestIDs(r.ProviderIDs)
 }
 
 type UpdateGroupRequest struct {
@@ -276,6 +280,8 @@ type UpdateGroupRequest struct {
 	ModelIDs []string `json:"modelIds" example:"123456789,987654321"`
 	// KnowledgeBaseIDs 不传（或为 null）时保留现有知识库授权；传数组时同步为该集合，空数组撤销全部。
 	KnowledgeBaseIDs []string `json:"knowledgeBaseIds" example:"123456789"`
+	// ProviderIDs 不传（或为 null）时保留现有服务商授权；传数组时同步为该集合，空数组撤销全部。
+	ProviderIDs []string `json:"providerIds" example:"123456789"`
 }
 
 func (r *UpdateGroupRequest) Normalize() {
@@ -283,10 +289,11 @@ func (r *UpdateGroupRequest) Normalize() {
 	r.Remark = strings.TrimSpace(r.Remark)
 	normalizeStrings(r.ModelIDs)
 	normalizeStrings(r.KnowledgeBaseIDs)
+	normalizeStrings(r.ProviderIDs)
 }
 func (r UpdateGroupRequest) Valid() bool {
 	return validRequestText(r.Name, 128, true) && validRequestText(r.Remark, 2000, false) &&
-		validRequestIDs(r.ModelIDs) && validRequestIDs(r.KnowledgeBaseIDs)
+		validRequestIDs(r.ModelIDs) && validRequestIDs(r.KnowledgeBaseIDs) && validRequestIDs(r.ProviderIDs)
 }
 
 type CreateResourceRequest struct {

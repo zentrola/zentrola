@@ -42,6 +42,7 @@ func createTestProvider(t *testing.T, ctx context.Context, pool *pgxpool.Pool, s
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		for _, query := range []string{
+			"DELETE FROM principal_group_provider_permission WHERE provider_id=$1",
 			"DELETE FROM provider_model WHERE provider_id=$1",
 			"DELETE FROM provider_endpoint WHERE provider_id=$1",
 			"DELETE FROM provider WHERE id=$1",
