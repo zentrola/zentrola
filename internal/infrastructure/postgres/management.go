@@ -267,7 +267,9 @@ func (s *managementSession) ProviderActivationResourceIDs(ctx context.Context, p
 	return s.q.ManageProviderActivationResourceIDs(ctx, dbgen.ManageProviderActivationResourceIDsParams{ProviderID: providerID, At: pgTime(at)})
 }
 func (s *managementSession) Resources(ctx context.Context, p mgmt.Page) ([]mgmt.Resource, error) {
-	rows, err := s.q.ManageResources(ctx, dbgen.ManageResourcesParams{ID: p.After, Limit: managementPageLimit(p)})
+	rows, err := s.q.ManageResources(ctx, dbgen.ManageResourcesParams{
+		ID: p.After, Limit: managementPageLimit(p), RecentSince: pgTime(s.readAt.Add(-24 * time.Hour)),
+	})
 	if err != nil {
 		return nil, err
 	}

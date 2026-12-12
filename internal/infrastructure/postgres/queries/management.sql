@@ -280,7 +280,8 @@ SELECT r.id,r.provider_id,r.resource_name,r.is_enabled,r.auth_type,r.auth_adapte
        COALESCE(price.currency,'') AS subscription_price_currency,
        price.period_amount AS subscription_period_amount,
        COALESCE(price.billing_period,'') AS subscription_billing_period,
-       price.effective_at AS subscription_price_effective_at
+       price.effective_at AS subscription_price_effective_at,
+       recent_success.completed_at AS last_success_at
 FROM provider_credential r
 LEFT JOIN LATERAL (
     SELECT currency,period_amount,billing_period,effective_at
@@ -289,6 +290,14 @@ LEFT JOIN LATERAL (
     ORDER BY effective_at DESC,id DESC
     LIMIT 1
 ) price ON r.auth_type='SUBSCRIPTION'
+LEFT JOIN LATERAL (
+    SELECT u.completed_at
+    FROM usage_record u
+    WHERE u.provider_credential_id=r.id AND u.usage_scene='MODEL_GATEWAY'
+      AND u.status='SUCCESS' AND u.started_at>=sqlc.arg(recent_since)::timestamptz
+    ORDER BY u.started_at DESC,u.completed_at DESC
+    LIMIT 1
+) recent_success ON true
 WHERE r.is_deleted=false AND (r.id<$1 OR $1=0) ORDER BY r.id DESC LIMIT $2;
 -- name: ManageResource :one
 SELECT * FROM provider_credential WHERE id=$1 AND is_deleted=false;
