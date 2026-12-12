@@ -41,8 +41,14 @@ export function useGroupProviders() {
     failed.value = false
   }
 
+  // 请求代数：同一个 composable 被创建弹窗与编辑弹窗共用，先发出的请求后返回时必须丢弃。
+  // 否则它会覆盖后一次加载的结果，编辑弹窗显示成“一个都没授权”，用户随手勾一个保存，
+  // providerIds 只带这一个，该分组其余服务商授权全被撤销。
+  let generation = 0
+
   async function load(groupID?: string) {
     clear()
+    const sequence = ++generation
     try {
       const [providers, current] = await Promise.all([
         all<GroupProvider>('/providers'),
@@ -50,11 +56,13 @@ export function useGroupProviders() {
           ? all<GroupProvider>(`/groups/${encodeURIComponent(groupID)}/providers`)
           : Promise.resolve([]),
       ])
+      if (sequence !== generation) return
       catalog.value = providers
       granted.value = current
       selectedIDs.value = current.map((provider) => provider.id)
       ready.value = true
     } catch {
+      if (sequence !== generation) return
       failed.value = true
     }
   }
