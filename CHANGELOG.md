@@ -4,6 +4,25 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [1.7.1] - 2026-12-13
+
+### Changed / 变更
+
+- The model publisher filter on the **Models** page, and the publisher field in the model dialog, now list the enabled providers instead of every official one: disabled providers are gone from both, and an enabled provider of any other type — a relay or a self-hosted gateway — now appears. Editing a model whose publisher has since been disabled keeps that publisher in the list, so saving no longer clears it.
+- “模型”页的模型厂商筛选与模型弹窗的厂商字段现在列出启用的服务商，而不是全部官方服务商：停用的不再出现，其他类型的启用服务商（中转站、自建网关）也会列出。编辑发布方已被停用的模型时仍保留原厂商，保存不会把它清空。
+- The hint in the model create dialog now explains the split between the model code clients call and the upstream code configured in provider mappings, and uses the standard info box. Secondary hint text and info boxes also share one set of styles across the console (knowledge base pages, the dashboard, confirmation dialogs, and form field hints), so spacing, color, and wrapping no longer differ from page to page.
+- 新建模型弹窗的提示改为说明“客户端调用的模型编码”与“在服务商映射里配置的上游编码”的分工，并改用统一的信息框样式。控制台的次要说明文字与信息框也统一为同一套样式（知识库各页、首页、确认弹窗、表单字段说明），各页之间的间距、配色与折行不再不一致。
+
+### Fixed / 修复
+
+- Granting a provider in the group dialog now requires at least one of its models to be selected. Migration `00079` in 1.7.0 backfilled every existing group with all providers, and such a grant routes nothing while no model under it is selected; these empty grants are revoked once the mappings load. Selecting a model while viewing a provider grants that provider automatically, clearing its last model revokes it again, and the "at least one provider" rule applies only when at least one model is selected — so a group whose models are all cleared can still be saved.
+- 分组弹窗里授权服务商现在以它名下至少勾选一个模型为前提。1.7.0 的迁移 `00079` 给历史分组回填了全部服务商，而名下一个模型都没勾时这条授权路由不到任何东西，这类空授权会在映射加载后撤销。在某家服务商的视图里勾选模型即自动补上它的授权，它的模型被取消到零则自动撤销；“至少勾选一个服务商”的校验只在勾了模型时才要求，模型全部取消的分组照样能保存。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. Only Admin Web changed in this release; there are no database migrations, API changes, or configuration changes.
+- 同时替换 Backend 与 Admin Web 即可。本版只有管理界面的改动，没有数据库迁移、接口变化或配置变化。
+
 ## [1.7.0] - 2026-12-12
 
 ### Added / 新增
@@ -596,6 +615,7 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - 支持协议转换、流式响应、工具调用和服务商故障切换的 OpenAI/Anthropic 兼容网关。
 - 中英文管理界面、独立发布包和 Docker Compose 部署方式。
 
+[1.7.1]: https://github.com/zentrola/zentrola/releases/tag/v1.7.1
 [1.7.0]: https://github.com/zentrola/zentrola/releases/tag/v1.7.0
 [1.6.2]: https://github.com/zentrola/zentrola/releases/tag/v1.6.2
 [1.6.1]: https://github.com/zentrola/zentrola/releases/tag/v1.6.1
