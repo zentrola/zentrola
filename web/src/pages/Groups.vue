@@ -223,7 +223,9 @@ function saveEdit() {
   // 这次保存不对服务商授权表态：省略 providerIds 让服务端保留原值，与知识库加载失败时的处理一致。
   // 否则必填校验永远过不去，弹窗里连改个名字都保存不了，而界面上也没有任何能勾的复选框。
   const adjustable = editSelectableProviderIDs.value.length > 0
-  if (adjustable && !providers.selectedIDs.value.length) {
+  // 服务商授权跟着模型走：模型全部取消时左栏会把授权一并撤下，这时再要求“至少勾一个服务商”
+  // 会把弹窗锁死（左栏一个都勾不上），连改个名字都保存不了。有模型才要求有服务商。
+  if (adjustable && editModelIDs.value.length && !providers.selectedIDs.value.length) {
     showErrorToast(t('groups.providerRequired'))
     return
   }

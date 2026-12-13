@@ -3,13 +3,6 @@
   display: grid;
   gap: 16px;
 }
-.kb-hint {
-  display: block;
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
 .kb-form-note {
   margin: 0 0 4px;
 }
@@ -117,7 +110,7 @@
   padding-inline-start: 5px;
   border-inline-start: 1px solid var(--color-border);
 }
-.kb-tree-branch > .kb-hint {
+.kb-tree-branch > .hint {
   padding: 0 4px 6px 10px;
 }
 .kb-tree-row {

@@ -633,7 +633,7 @@ export default {
     editTitle: 'Edit {name}',
     routing: 'Providers and models',
     routingHint:
-      'Select the providers this group may route to on the left, and click a provider name to see only the models it serves. Selecting a model on the right grants it and clearing it revokes it, effective after you save. Model grants are global: when several providers serve the same model, selecting it on either side has the same effect, and which provider actually handles a call is decided by routing and failover among the selected providers. Disabled providers cannot be routed to, so they are no longer listed here and their existing grants are revoked when you save.',
+      'Select the providers this group may route to on the left, and click a provider name to see only the models it serves. Selecting a model on the right grants it and clearing it revokes it, effective after you save. A provider can only be granted while at least one of its models is selected: its checkbox is disabled when none is, selecting a model in its view grants it automatically, and clearing every one of its models revokes it automatically. Model grants are global: when several providers serve the same model, selecting it on either side has the same effect, and which provider actually handles a call is decided by routing and failover among the selected providers, so clear a provider on the left to keep calls off it. Disabled providers cannot be routed to, so they are no longer listed here and their existing grants are revoked when you save.',
     allModelsScope: 'All models',
     scopeSelectedCount: '{selected} of {total} selected',
     onlySelectedModels: 'Selected only',
@@ -642,6 +642,8 @@ export default {
       'This group is disabled and every provider it was granted is disabled too, so provider access cannot be changed here and stays as it is when you save.',
     providerNotGranted:
       '{name} is not selected, so models selected under it will not be routed through it.',
+    providerNeedsModel:
+      'Select at least one model this provider serves on the right before granting routing to it.',
     providerHasNoModels: 'This provider has no model mappings yet.',
     providerModelsFailed: 'Provider models failed to load.',
     modelSearch: 'Search models',
@@ -663,7 +665,8 @@ export default {
     noModels: 'No models are granted to this group.',
     providers: 'Providers',
     providerSelection: 'Allow routing to {name}',
-    providerRequired: 'Select at least one provider.',
+    providerRequired:
+      'Select at least one provider. If none can be selected on the left, no provider serves the models you picked.',
     providersFailed: 'Providers failed to load. Retry before saving.',
     knowledgeBases: 'Knowledge bases',
     knowledgeBaseHint:
@@ -744,7 +747,7 @@ export default {
     AUDIO: 'Audio',
     VIDEO: 'Video',
     createHint:
-      'Use official model details. New models stay disabled until provider mapping is ready.',
+      'Clients call the model code; the upstream code is set in provider mappings, which are required before enabling.',
     codeChange:
       'The model code changed. Clients must use the new code after saving; the model ID, grants, and usage history are retained.',
     modalityRequired: 'Choose at least one input type for a chat model.',
