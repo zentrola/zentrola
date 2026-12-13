@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { t } from '../i18n'
 import type { Model } from '../types'
 import type { GroupProvider } from '../groupProviders'
@@ -51,14 +51,35 @@ const scopeSelectedCount = computed(
   () => scopeModels.value.filter((model) => selectedIDSet.value.has(model.id)).length,
 )
 const catalogIDSet = computed(() => new Set(props.models.map((model) => model.id)))
+// 每家服务商名下“已选 / 可选”的模型数；映射还没到位（加载中或失败）的不进这张表。
+// 左栏角标、复选框可用性、服务商授权联动三处共用它，口径必须是同一套。
+const scopeCounts = computed(() => {
+  const counts = new Map<string, { selected: number; total: number }>()
+  for (const provider of props.providers) {
+    const ids = props.providerModelIds.get(provider.id)
+    if (!ids) continue
+    const inCatalog = ids.filter((id) => catalogIDSet.value.has(id))
+    counts.set(provider.id, {
+      selected: inCatalog.filter((id) => selectedIDSet.value.has(id)).length,
+      total: inCatalog.length,
+    })
+  }
+  return counts
+})
 // 左栏角标统一是“已选 / 总数”。映射还没到（或加载失败）时总数先用列表接口给的
 // modelCount 顶着，已选位置按项目约定用半角连字符占位，不让这一栏忽宽忽窄。
 function scopeCountLabel(provider: GroupProvider) {
-  const ids = props.providerModelIds.get(provider.id)
-  if (!ids) return `- / ${provider.modelCount ?? 0}`
-  const inCatalog = ids.filter((id) => catalogIDSet.value.has(id))
-  const selected = inCatalog.filter((id) => selectedIDSet.value.has(id)).length
-  return `${selected} / ${inCatalog.length}`
+  const counts = scopeCounts.value.get(provider.id)
+  if (!counts) return `- / ${provider.modelCount ?? 0}`
+  return `${counts.selected} / ${counts.total}`
+}
+// 服务商授权以“名下至少勾了一个模型”为前提：一个模型都没勾时这条授权路由不到任何东西
+// （网关取模型授权与服务商授权的交集），复选框禁用并保持未勾选，改为在右侧勾模型来授权。
+// 映射还没到位时判断不了，先不禁用，等它回来再说。
+function providerGrantable(providerID: string) {
+  if (!selectableProviderIDSet.value.has(providerID)) return false
+  const counts = scopeCounts.value.get(providerID)
+  return !counts || counts.selected > 0
 }
 const filteredModels = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase()
@@ -74,6 +95,35 @@ const filteredSelectableModels = computed(() =>
   filteredModels.value.filter((model) => selectableIDSet.value.has(model.id)),
 )
 
+// 已选模型归零的服务商自动撤销授权。模型选择变化时要跑，某家的映射刚加载出来时也要跑：
+// 升级前的分组被迁移回填了全部服务商，打开弹窗时就该把这些路由不到模型的空授权摘掉。
+// 判断不了的一律留着——映射没到位（加载中或失败）、以及分组停用时勾不动的那些。
+watch(
+  [modelIds, () => props.providerModelIds, () => props.selectableProviderIds],
+  () => {
+    const next = providerIds.value.filter((id) => {
+      if (!selectableProviderIDSet.value.has(id)) return true
+      const counts = scopeCounts.value.get(id)
+      return !counts || counts.selected > 0
+    })
+    if (next.length !== providerIds.value.length) providerIds.value = next
+  },
+  { deep: true, immediate: true },
+)
+
+// 在某个服务商的视图里勾模型，意思就是要走这家，顺手补上它的授权。
+// “全部模型”视图下同一个模型可能由多家提供，走哪家得由用户在左栏决定，这里不替他勾。
+// 选中集合由调用方传进来：父组件绑了 v-model，刚写进 modelIds 的值要等父组件更新才读得到，
+// 这时去读 selectedIDSet 等派生值拿到的还是上一轮的，判断会整个反过来。
+function grantViewedProvider(selected: Set<string>) {
+  const providerID = viewProviderId.value
+  if (providerID === null || !selectableProviderIDSet.value.has(providerID)) return
+  if (providerIds.value.includes(providerID)) return
+  const ids = props.providerModelIds.get(providerID)
+  if (!ids || !ids.some((id) => selected.has(id))) return
+  providerIds.value = [...providerIds.value, providerID]
+}
+
 function updateSelection(change: (nextIDs: Set<string>) => void) {
   const nextIDs = new Set(modelIds.value)
   change(nextIDs)
@@ -83,29 +133,36 @@ function updateSelection(change: (nextIDs: Set<string>) => void) {
     if (!catalogIDs.has(id)) orderedIDs.push(id)
   }
   modelIds.value = orderedIDs
+  return new Set(orderedIDs)
 }
 
 function toggleModel(model: Model) {
   if (!selectableIDSet.value.has(model.id)) return
-  updateSelection((nextIDs) => {
+  const selecting = !selectedIDSet.value.has(model.id)
+  const selected = updateSelection((nextIDs) => {
     if (nextIDs.has(model.id)) nextIDs.delete(model.id)
     else nextIDs.add(model.id)
   })
+  if (selecting) grantViewedProvider(selected)
 }
 
 function selectAll() {
-  updateSelection((nextIDs) => {
-    filteredSelectableModels.value.forEach((model) => nextIDs.add(model.id))
-  })
+  grantViewedProvider(
+    updateSelection((nextIDs) => {
+      filteredSelectableModels.value.forEach((model) => nextIDs.add(model.id))
+    }),
+  )
 }
 
 function invertSelection() {
-  updateSelection((nextIDs) => {
-    filteredSelectableModels.value.forEach((model) => {
-      if (nextIDs.has(model.id)) nextIDs.delete(model.id)
-      else nextIDs.add(model.id)
-    })
-  })
+  grantViewedProvider(
+    updateSelection((nextIDs) => {
+      filteredSelectableModels.value.forEach((model) => {
+        if (nextIDs.has(model.id)) nextIDs.delete(model.id)
+        else nextIDs.add(model.id)
+      })
+    }),
+  )
 }
 
 // 切换查看范围时清掉搜索词：上一个服务商的关键字套到新清单上，常常是一片空白。
@@ -159,13 +216,16 @@ function modalityLabel(values: string[]) {
           class="group-routing-provider-row"
           :class="{ 'is-viewing': viewProviderId === provider.id }"
         >
-          <span class="group-routing-provider-check">
+          <span
+            class="group-routing-provider-check"
+            :title="providerGrantable(provider.id) ? undefined : t('groups.providerNeedsModel')"
+          >
             <input
               v-model="providerIds"
               type="checkbox"
               :value="provider.id"
               :aria-label="t('groups.providerSelection', { name: provider.name })"
-              :disabled="disabled || !selectableProviderIDSet.has(provider.id)"
+              :disabled="disabled || !providerGrantable(provider.id)"
             />
           </span>
           <button type="button" class="group-routing-scope" @click="viewScope(provider.id)">
@@ -237,8 +297,10 @@ function modalityLabel(values: string[]) {
           {{ t('groups.onlySelectedModels') }}
         </label>
       </div>
+      <!-- 一个模型都没勾时左栏那家本来就勾不上，这时提示“尚未勾选”只会让人去点一个点不动的框；
+           只有用户手动取消了授权、它名下却还留着已选模型，这条提醒才有意义。 -->
       <p
-        v-if="viewedProvider && !grantedProviderIDSet.has(viewedProvider.id)"
+        v-if="viewedProvider && !grantedProviderIDSet.has(viewedProvider.id) && scopeSelectedCount"
         class="group-routing-notice"
       >
         {{ t('groups.providerNotGranted', { name: viewedProvider.name }) }}
@@ -411,6 +473,12 @@ function modalityLabel(values: string[]) {
   margin: 0;
   padding: 0;
   accent-color: var(--blue);
+}
+/* 一个模型都没勾的服务商勾不上，禁用态要看得出来：不加这条，它和“可以勾、只是还没勾”
+   的空框长得一模一样，用户只会反复去点。悬停时 title 说明原因。 */
+.group-routing-provider-check input:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 .group-routing-scope {
   display: flex;

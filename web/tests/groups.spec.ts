@@ -105,9 +105,19 @@ test.describe('用户分组', () => {
     await expect(active).toBeEnabled()
     await expect(active).not.toBeChecked()
     await expect(disabled).toHaveCount(0)
+    // 这个分组被回填过 DeepSeek 授权，却一个模型都没勾：打开就自动撤销，复选框也勾不上。
+    const deepSeekGrant = dialog.getByRole('checkbox', {
+      name: '授权路由到 DeepSeek',
+      exact: true,
+    })
+    await expect(deepSeekGrant).not.toBeChecked()
+    await expect(deepSeekGrant).toBeDisabled()
     await dialog.getByLabel('名称', { exact: true }).fill('研发平台组')
     await dialog.getByLabel('备注', { exact: true }).fill('更新后的备注')
     await active.check()
+    // 在“全部模型”视图勾模型不替用户决定走哪家，但这家有了已选模型就能勾上了。
+    await expect(deepSeekGrant).toBeEnabled()
+    await deepSeekGrant.check()
     state.conflict(true)
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page.locator('.toast')).toContainText('操作冲突')
@@ -314,9 +324,11 @@ test.describe('用户分组', () => {
 
     // 服务商是必填项：一个都没勾时阻止提交，不发请求。
     await createDialog.getByRole('button', { name: '创建', exact: true }).click()
-    await expect(page.locator('.toast')).toContainText('请至少勾选一个服务商。')
+    await expect(page.locator('.toast')).toContainText('请至少勾选一个服务商')
     await expect(createDialog).toHaveCount(1)
 
+    // 刚才那个模型由 DeepSeek 提供，所以这家可以勾上了。
+    await expect(official).toBeEnabled()
     await official.check()
     await createDialog.getByRole('button', { name: '创建', exact: true }).click()
     await expect(createDialog).toHaveCount(0)
@@ -429,13 +441,36 @@ test.describe('用户分组', () => {
     )
     await expect(deepSeekModel).toHaveCount(0)
     await expect(claudeModel).toBeVisible()
-    // 还没勾选这家服务商时提示：在它下面勾的模型不会经它路由。
-    await expect(dialog.locator('.group-routing-notice')).toContainText('尚未勾选 CC Vibe')
-    await dialog.getByRole('checkbox', { name: '授权路由到 CC Vibe', exact: true }).check()
+    // 一个模型都没勾时这家路由不到任何东西：左栏勾不上，也不提示“尚未勾选”。
+    const vibeGrant = dialog.getByRole('checkbox', { name: '授权路由到 CC Vibe', exact: true })
+    await expect(vibeGrant).toBeDisabled()
+    await expect(vibeGrant).not.toBeChecked()
     await expect(dialog.locator('.group-routing-notice')).toHaveCount(0)
+    await mkdir('../.cache/web-visual', { recursive: true })
+    await dialog.screenshot({ path: '../.cache/web-visual/group-provider-needs-model.png' })
 
-    // 模型授权是全局的：在服务商视图里勾上，回到“全部模型”照样是勾选状态。
+    // 在这家的视图里勾模型就是要走这家，授权自动补上；
+    // 模型授权是全局的，回到“全部模型”照样是勾选状态。
     await claudeModel.check()
+    await expect(
+      dialog
+        .locator('.group-routing-provider-row')
+        .filter({ hasText: 'CC Vibe' })
+        .locator('.group-routing-scope-count'),
+    ).toHaveText('1 / 1')
+    await expect(vibeGrant).toBeEnabled()
+    await expect(vibeGrant).toBeChecked()
+    // 手动取消授权后才提示：它名下勾着的模型不会经它路由。
+    await vibeGrant.uncheck()
+    await expect(dialog.locator('.group-routing-notice')).toContainText('尚未勾选 CC Vibe')
+    await vibeGrant.check()
+    await expect(dialog.locator('.group-routing-notice')).toHaveCount(0)
+    // 把这家最后一个已选模型取消掉，授权跟着自动撤销。
+    await claudeModel.uncheck()
+    await expect(vibeGrant).not.toBeChecked()
+    await expect(vibeGrant).toBeDisabled()
+    await claudeModel.check()
+    await expect(vibeGrant).toBeChecked()
     // 左栏角标按服务商各算各的：勾的是 CC Vibe 的模型，DeepSeek 那行不动。
     const scopeRows = dialog.locator('.group-routing-provider-row')
     await expect(scopeRows.first().locator('.group-routing-scope-count')).toHaveText('1 / 2')
