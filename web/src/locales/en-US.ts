@@ -747,7 +747,7 @@ export default {
     AUDIO: 'Audio',
     VIDEO: 'Video',
     createHint:
-      'Use official model details. New models stay disabled until provider mapping is ready.',
+      'Clients call the model code; the upstream code is set in provider mappings, which are required before enabling.',
     codeChange:
       'The model code changed. Clients must use the new code after saving; the model ID, grants, and usage history are retained.',
     modalityRequired: 'Choose at least one input type for a chat model.',
