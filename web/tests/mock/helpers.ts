@@ -111,6 +111,13 @@ export async function navigateTo(page: Page, name: keyof typeof navigationGroups
   const group = page.getByRole('button', { name: navigationGroups[name], exact: true })
   if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click()
   await page.getByRole('link', { name, exact: true }).click()
+  // 页面组件是懒加载的：开发服务器冷启动时要先编译目标页，点完链接旧页面还会在屏幕上停留百来毫秒。
+  // 不等新页面的标题出现就接着操作，会点到旧页面上文本恰好匹配的元素（例如用户管理页里
+  // 分组列写着“研发组”的成员行），那次点击随后被路由切换抹掉，看起来就是“点了没反应”。
+  // 会话已失效时路由守卫把导航送回登录页，这也是稳定下来的一种结果，由调用方自己断言。
+  const heading = page.locator('main h1', { hasText: name })
+  const signInButton = page.getByRole('button', { name: '登录控制台' })
+  await expect(heading.or(signInButton).first()).toBeVisible()
 }
 
 export async function signIn(page: Page, destination: 'home' | 'members' = 'members') {
