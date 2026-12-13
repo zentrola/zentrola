@@ -42,6 +42,15 @@ const providers = ref<Provider[]>([])
 const priorityTarget = ref<Model | null>(null)
 const providerLoading = ref(false)
 const providerError = ref('')
+// 厂商下拉只列启用的服务商；停用的服务商不再作为可选项。
+const activeProviders = computed(() => providers.value.filter((p) => p.status === 'ACTIVE'))
+// 编辑已归属停用服务商的模型时补回原厂商，避免保存时把已有厂商清空。
+const editorProviders = computed(() => {
+  const current = editTarget.value?.publisherProviderId
+  if (!current || activeProviders.value.some((p) => p.id === current)) return activeProviders.value
+  const disabled = providers.value.find((p) => p.id === current)
+  return disabled ? [...activeProviders.value, disabled] : activeProviders.value
+})
 const form = reactive<ModelForm>({
   name: '',
   code: '',
@@ -159,7 +168,7 @@ async function loadProviders() {
   providerLoading.value = true
   providerError.value = ''
   try {
-    providers.value = await all<Provider>('/providers?type=OFFICIAL')
+    providers.value = await all<Provider>('/providers')
   } catch (error) {
     providerError.value = errorText(error)
   } finally {
@@ -222,7 +231,7 @@ function deleteModel() {
             :disabled="listLoading || providerLoading"
           >
             <option value="">{{ t('common.all') }}</option>
-            <option v-for="provider in providers" :key="provider.id" :value="provider.id">
+            <option v-for="provider in activeProviders" :key="provider.id" :value="provider.id">
               {{ provider.name }}
             </option>
           </select>
@@ -282,7 +291,7 @@ function deleteModel() {
     :edit-target="editTarget"
     :form="form"
     :busy="busy"
-    :providers="providers"
+    :providers="editorProviders"
     :provider-loading="providerLoading"
     @close="editing = false"
     @submit="save"
