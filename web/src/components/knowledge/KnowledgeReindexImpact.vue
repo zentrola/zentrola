@@ -20,7 +20,7 @@ defineProps<{ estimate: ReindexEstimate }>()
           })
         }}
       </p>
-      <p class="kb-hint">
+      <p class="hint">
         {{ t(estimate.chunkingChanged ? 'knowledge.config.rechunk' : 'knowledge.config.reembed') }}
       </p>
     </template>

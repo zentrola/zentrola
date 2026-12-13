@@ -24,7 +24,7 @@ const options = [
     @close="emit('close')"
   >
     <form id="kb-reparse-form" @submit.prevent="emit('confirm', scope === 'failed')">
-      <p class="kb-hint kb-reparse-hint">{{ t('knowledge.file.reparseHint') }}</p>
+      <p class="hint kb-reparse-hint">{{ t('knowledge.file.reparseHint') }}</p>
       <div class="kb-reparse-options" role="radiogroup" :aria-label="t('knowledge.file.reparse')">
         <label
           v-for="option in options"
