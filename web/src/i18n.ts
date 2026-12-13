@@ -749,7 +749,7 @@ export const i18n = createI18n({
         IMAGE: '图片',
         AUDIO: '音频',
         VIDEO: '视频',
-        createHint: '请按官方资料填写。新模型默认停用，配置服务商映射后再启用。',
+        createHint: '模型编码供客户端调用，上游编码在服务商映射中配置；配好映射后才能启用。',
         codeChange:
           '模型编码已修改：保存后客户端需要使用新编码调用。模型 ID、分组授权和历史用量关联保留。',
         modalityRequired: '对话模型至少选择一种输入类型。',
