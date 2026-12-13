@@ -643,13 +643,14 @@ export const i18n = createI18n({
         editTitle: '编辑 {name}',
         routing: '服务商与模型',
         routingHint:
-          '左侧勾选分组可路由到的服务商，点服务商名字可只看它提供的模型；右侧勾选即授权模型，取消勾选即撤销，保存后生效。模型授权是全局的：同一个模型被多个服务商提供时，在哪一侧勾选效果相同，实际走哪家由已勾选的服务商之间选路和故障转移决定。停用的服务商路由不到，这里不再显示，保存时其已有授权会一并撤销。',
+          '左侧勾选分组可路由到的服务商，点服务商名字可只看它提供的模型；右侧勾选即授权模型，取消勾选即撤销，保存后生效。服务商授权以它名下至少勾了一个模型为前提：一个都没勾时复选框不可用，在它的视图里勾上模型会自动授权，模型全部取消则自动撤销授权。模型授权是全局的：同一个模型被多个服务商提供时，在哪一侧勾选效果相同，实际走哪家由已勾选的服务商之间选路和故障转移决定，不想走某一家就在左侧取消它。停用的服务商路由不到，这里不再显示，保存时其已有授权会一并撤销。',
         allModelsScope: '全部模型',
         scopeSelectedCount: '已选 {selected} / {total}',
         onlySelectedModels: '只看已选',
         noActiveProviders: '暂无启用的服务商，请先在服务商页面添加并启用。',
         providerLocked: '分组已停用，且它已授权的服务商都已停用，这里无法调整，保存后保持原样。',
         providerNotGranted: '尚未勾选 {name}，在它下面勾选的模型不会经它路由。',
+        providerNeedsModel: '先在右侧勾选它提供的模型，才能授权路由到这家服务商。',
         providerHasNoModels: '该服务商还没有配置模型映射。',
         providerModelsFailed: '服务商模型加载失败。',
         modelSearch: '搜索模型',
@@ -671,7 +672,8 @@ export const i18n = createI18n({
         noModels: '此分组尚未授权模型。',
         providers: '服务商',
         providerSelection: '授权路由到 {name}',
-        providerRequired: '请至少勾选一个服务商。',
+        providerRequired:
+          '请至少勾选一个服务商；左栏的服务商都勾不上时，说明所选模型还没有服务商提供。',
         providersFailed: '服务商加载失败，请重试后再保存。',
         knowledgeBases: '知识库',
         knowledgeBaseHint:
