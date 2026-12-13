@@ -68,8 +68,8 @@ onMounted(load)
     <p v-if="error" class="alert error" role="alert">
       {{ error }}<button class="text-button" @click="load">{{ t('common.retry') }}</button>
     </p>
-    <p v-else-if="loading" class="kb-hint">{{ t('common.loading') }}</p>
-    <p v-else-if="!detail?.content" class="kb-hint">
+    <p v-else-if="loading" class="hint">{{ t('common.loading') }}</p>
+    <p v-else-if="!detail?.content" class="hint">
       {{
         t(file.status === 'FAILED' ? 'knowledge.file.notParsedFailed' : 'knowledge.file.notParsed')
       }}
@@ -79,7 +79,7 @@ onMounted(load)
         <p v-if="failedPages > 0" class="alert warning" role="status">
           {{ t('knowledge.file.failedPages', { count: failedPages }) }}
         </p>
-        <p v-if="vision.pages > 0" class="kb-hint">
+        <p v-if="vision.pages > 0" class="hint">
           {{
             t('knowledge.file.visionTokens', {
               pages: vision.pages,
