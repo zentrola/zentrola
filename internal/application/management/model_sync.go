@@ -36,6 +36,17 @@ func providerEndpoint(provider Provider, protocol string) (string, string, strin
 	return "", "", ""
 }
 
+// modelDiscoverySource 组装目录读取来源。服务商编码决定是否存在专有适配器，
+// 协议地址决定通用适配器能否读取目录，两者都要交给发现器判断。
+func modelDiscoverySource(provider Provider, authType, authAdapter string) ModelDiscoverySource {
+	return ModelDiscoverySource{
+		ProviderCode: provider.Code,
+		Endpoints:    slices.Clone(provider.Endpoints),
+		AuthType:     authType,
+		AuthAdapter:  authAdapter,
+	}
+}
+
 func (s *ProviderService) SyncProviderModels(ctx context.Context, actor admin.Identity, id int64, meta appsec.RequestMeta) (ModelSyncResult, error) {
 	if id <= 0 {
 		return ModelSyncResult{}, appsec.ErrInvalidArgument
@@ -49,10 +60,11 @@ func (s *ProviderService) SyncProviderModels(ctx context.Context, actor admin.Id
 		if err != nil {
 			return err
 		}
-		if s.discoverer == nil || !s.discoverer.Supports(provider.Code) {
+		if s.discoverer == nil || !s.discoverer.Supports(modelDiscoverySource(provider, "", "")) {
 			return ErrProvider
 		}
 
+		source := modelDiscoverySource(provider, "", "")
 		var after int64
 		var selected Resource
 		for {
@@ -61,8 +73,8 @@ func (s *ProviderService) SyncProviderModels(ctx context.Context, actor admin.Id
 				return err
 			}
 			for _, resource := range resources {
-				if resource.ProviderID != id || !resource.IsEnabled ||
-					!s.discoverer.SupportsCredential(provider.Code, resource.AuthType, resource.AuthAdapter) {
+				source.AuthType, source.AuthAdapter = resource.AuthType, resource.AuthAdapter
+				if resource.ProviderID != id || !resource.IsEnabled || !s.discoverer.SupportsCredential(source) {
 					continue
 				}
 				if resourceID == 0 || preferModelSyncResource(resource, selected) {
@@ -128,7 +140,8 @@ func (s *ProviderService) SyncResourceModels(ctx context.Context, actor admin.Id
 	if err != nil {
 		return ModelSyncResult{}, err
 	}
-	if !s.discoverer.SupportsCredential(provider.Code, resource.AuthType, resource.AuthAdapter) {
+	source := modelDiscoverySource(provider, resource.AuthType, resource.AuthAdapter)
+	if !s.discoverer.SupportsCredential(source) {
 		return ModelSyncResult{}, ErrProvider
 	}
 
@@ -142,12 +155,7 @@ func (s *ProviderService) SyncResourceModels(ctx context.Context, actor admin.Id
 		return ModelSyncResult{}, ErrProvider
 	}
 
-	discovered, connection := s.discoverer.Discover(ctx, ModelDiscoverySource{
-		ProviderCode: provider.Code,
-		Endpoints:    slices.Clone(provider.Endpoints),
-		AuthType:     resource.AuthType,
-		AuthAdapter:  resource.AuthAdapter,
-	}, plain, proxy)
+	discovered, connection := s.discoverer.Discover(ctx, source, plain, proxy)
 	result := ModelSyncResult{ConnectionResult: connection, Discovered: len(discovered), Source: "PROVIDER"}
 	if len(discovered) > modelSyncLimit {
 		result.OK = false
@@ -191,8 +199,14 @@ func (s *ProviderService) persistDiscoveredModels(ctx context.Context, actor adm
 		}
 
 		now := businessTime(s.now)
-		publisherProviderID := provider.ID
-		publisherProviderName := provider.Name
+		// 发布方表示模型的厂商，只有官方服务商的目录能说明这一点；
+		// 中转站或自建网关转售的模型留空发布方，避免把转售方记成厂商。
+		var publisherProviderID *int64
+		var publisherProviderName *string
+		if provider.Type == string(catalog.Official) {
+			id, name := provider.ID, provider.Name
+			publisherProviderID, publisherProviderName = &id, &name
+		}
 		seen := make(map[string]struct{}, len(discovered))
 		for _, candidate := range discovered {
 			if !validText(candidate.Code, 128) {
@@ -227,7 +241,7 @@ func (s *ProviderService) persistDiscoveredModels(ctx context.Context, actor adm
 					Type: spec.Type, InputModalities: inputModalities,
 					EmbeddingDimensions: spec.EmbeddingDimensions, SupportsCustomDimensions: spec.SupportsCustomDimensions,
 					MaxInputTokens:      spec.MaxInputTokens,
-					PublisherProviderID: &publisherProviderID, PublisherProviderName: &publisherProviderName,
+					PublisherProviderID: publisherProviderID, PublisherProviderName: publisherProviderName,
 					CreatedAt: now, UpdatedAt: now,
 				}
 				if err := writer.CreateModel(ctx, model); err != nil {
@@ -235,11 +249,11 @@ func (s *ProviderService) persistDiscoveredModels(ctx context.Context, actor adm
 				}
 				modelsByCode[model.Code] = model
 				result.Created++
-			} else if model.PublisherProviderID == nil {
+			} else if model.PublisherProviderID == nil && publisherProviderID != nil {
 				// 已有模型的显示名可能由管理员维护，同一模型也可能由多个服务商同步；
 				// 只补齐缺失的发布方，不覆盖显示名或已有发布方，避免在服务商间来回切换。
-				model.PublisherProviderID = &publisherProviderID
-				model.PublisherProviderName = &publisherProviderName
+				model.PublisherProviderID = publisherProviderID
+				model.PublisherProviderName = publisherProviderName
 				model.UpdatedAt = now
 				if err := writer.UpdateModel(ctx, model); err != nil {
 					return err

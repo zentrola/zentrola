@@ -9,6 +9,7 @@ import {
 import type { Model } from '../../types'
 import FieldHelp from '../FieldHelp.vue'
 import Modal from '../Modal.vue'
+import ModelSearchSelect from '../ModelSearchSelect.vue'
 import KnowledgeConfigFields from './KnowledgeConfigFields.vue'
 import KnowledgeReindexImpact from './KnowledgeReindexImpact.vue'
 
@@ -20,6 +21,8 @@ defineProps<{
   models: Model[]
   retrieval: { modelId: string; maxVectorDistance: string }
   rerankModels: Model[]
+  parsing: { visionModelId: string }
+  visionModels: Model[]
   modelsLoading: boolean
   busy: boolean
   estimate?: ReindexEstimate
@@ -55,7 +58,7 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
           />
         </div>
       </div>
-      <p v-if="editTarget && editTarget.status !== 'DISABLED'" class="kb-hint kb-form-note">
+      <p v-if="editTarget && editTarget.status !== 'DISABLED'" class="hint kb-form-note">
         {{ t('knowledge.config.hint') }}
       </p>
       <KnowledgeConfigFields
@@ -71,26 +74,24 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
           <FieldHelp :text="t('knowledge.base.rerankHint')" symbol="!" />
         </div>
         <div class="form-row-control">
-          <select
-            id="kb-rerank-model-input"
+          <ModelSearchSelect
             v-model="retrieval.modelId"
+            input-id="kb-rerank-model-input"
+            :models="rerankModels"
+            :none-label="t('knowledge.base.rerankNone')"
+            :search-placeholder="t('knowledge.base.rerankSearch')"
+            :empty-text="t('knowledge.base.rerankNoMatches')"
+            :unavailable="
+              editTarget?.rerankModelId
+                ? {
+                    id: editTarget.rerankModelId,
+                    name: editTarget.rerankModelName ?? '-',
+                    code: editTarget.rerankModelCode ?? '-',
+                  }
+                : null
+            "
             :disabled="busy || modelsLoading || editTarget?.status === 'DISABLED'"
-          >
-            <option value="">{{ t('knowledge.base.rerankNone') }}</option>
-            <option v-for="model in rerankModels" :key="model.id" :value="model.id">
-              {{ model.name }} ({{ model.code }})
-            </option>
-            <option
-              v-if="
-                editTarget?.rerankModelId &&
-                !rerankModels.some((model) => model.id === editTarget?.rerankModelId)
-              "
-              :value="editTarget.rerankModelId"
-              disabled
-            >
-              {{ editTarget.rerankModelName }} ({{ editTarget.rerankModelCode }})
-            </option>
-          </select>
+          />
         </div>
       </div>
       <div class="form-row">
@@ -114,6 +115,32 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
           />
         </div>
       </div>
+      <div class="form-row">
+        <div class="form-row-label form-label-with-help">
+          <label for="kb-vision-model-input">{{ t('knowledge.base.visionModel') }}</label>
+          <FieldHelp :text="t('knowledge.base.visionHint')" symbol="!" />
+        </div>
+        <div class="form-row-control">
+          <ModelSearchSelect
+            v-model="parsing.visionModelId"
+            input-id="kb-vision-model-input"
+            :models="visionModels"
+            :none-label="t('knowledge.base.visionNone')"
+            :search-placeholder="t('knowledge.base.visionSearch')"
+            :empty-text="t('knowledge.base.visionNoMatches')"
+            :unavailable="
+              editTarget?.visionModelId
+                ? {
+                    id: editTarget.visionModelId,
+                    name: editTarget.visionModelName ?? '-',
+                    code: editTarget.visionModelCode ?? '-',
+                  }
+                : null
+            "
+            :disabled="busy || modelsLoading || editTarget?.status === 'DISABLED'"
+          />
+        </div>
+      </div>
       <div v-if="editTarget" class="form-row">
         <div class="form-row-label form-label-with-help">
           <span id="kb-authorized-groups-label">{{ t('knowledge.base.authorizedGroups') }}</span>
@@ -130,7 +157,7 @@ const emit = defineEmits<{ close: []; submit: []; back: []; confirm: [] }>()
           </p>
         </div>
       </div>
-      <p v-if="editTarget?.status === 'DISABLED'" class="kb-hint kb-form-note">
+      <p v-if="editTarget?.status === 'DISABLED'" class="hint kb-form-note">
         {{ t('knowledge.base.editDisabledHint') }}
       </p>
     </form>

@@ -49,7 +49,7 @@ func (t *publicTargetTransport) CloseIdleConnections() { t.transport.CloseIdleCo
 // 因为代理场景下目标由代理端解析，本机 DNS（如 fake-ip）不可信。
 func nonPublicLiteralError(host string) error {
 	if ip := net.ParseIP(host); ip != nil && !publicIP(ip) {
-		return errors.New("provider endpoint is a non-public address")
+		return &DisallowedAddressError{Address: ip.String()}
 	}
 	return nil
 }
@@ -85,7 +85,7 @@ func proxyRoundTrip(transport *http.Transport, request *http.Request, proxySchem
 
 func endpointLiteralError(host, networkScope string) error {
 	if ip := net.ParseIP(host); ip != nil && !endpointIPAllowed(ip, networkScope) {
-		return errors.New("provider endpoint is a disallowed address")
+		return &DisallowedAddressError{Address: ip.String()}
 	}
 	return nil
 }

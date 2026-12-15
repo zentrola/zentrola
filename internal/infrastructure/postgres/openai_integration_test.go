@@ -103,6 +103,12 @@ func TestOpenAIIntegration(t *testing.T) {
 	if err := management.SetProviderStatus(ctx, actor, anthropicProvider.ID, "ACTIVE", appsec.RequestMeta{}); err != nil {
 		t.Fatal(err)
 	}
+	// 分组服务商授权同样 Default Deny：不授权就没有候选服务商，模型列表与调用都会判定无可用路由。
+	for _, providerID := range []int64{provider.ID, anthropicProvider.ID} {
+		if err := management.SetGroupProvider(ctx, actor, group.ID, providerID, true, appsec.RequestMeta{}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := management.SetGroupModel(ctx, actor, group.ID, modelID, true, appsec.RequestMeta{}); err != nil {
 		t.Fatal(err)
 	}

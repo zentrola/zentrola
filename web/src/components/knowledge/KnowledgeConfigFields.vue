@@ -82,7 +82,7 @@ function chooseModel() {
           {{ unavailableModel.embeddingModelName }} ({{ unavailableModel.embeddingModelCode }})
         </option>
       </select>
-      <small v-if="!models.length && !modelsLoading" class="kb-hint">{{
+      <small v-if="!models.length && !modelsLoading" class="hint">{{
         t('knowledge.base.noModels')
       }}</small>
     </div>

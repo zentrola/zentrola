@@ -69,6 +69,7 @@ func resumeProcess(pid uint32) error {
 	if err != nil {
 		return err
 	}
+	//nolint:errcheck // 进程快照句柄释放失败无可处理
 	defer windows.CloseHandle(snapshot)
 	entry := windows.ThreadEntry32{Size: uint32(unsafe.Sizeof(windows.ThreadEntry32{}))}
 	resumed := false

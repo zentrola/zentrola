@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 )
 

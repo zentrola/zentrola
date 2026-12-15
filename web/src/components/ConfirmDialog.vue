@@ -40,7 +40,7 @@ const iconName = computed(() => {
       <Icon class="confirm-status-icon" :name="iconName" :size="24" />
       <div class="confirm-copy">
         <p :id="descriptionId" class="confirm-message">{{ message }}</p>
-        <p v-if="hint" class="confirm-hint">{{ hint }}</p>
+        <p v-if="hint" class="hint">{{ hint }}</p>
       </div>
     </div>
     <p v-if="error" class="alert error" role="alert">{{ error }}</p>

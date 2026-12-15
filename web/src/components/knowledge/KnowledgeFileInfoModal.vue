@@ -17,7 +17,7 @@ const nodes = computed(() => flattenCategories(props.categories))
 </script>
 <template>
   <Modal :title="t('knowledge.file.edit')" :busy="busy" medium @close="emit('close')">
-    <p class="kb-hint kb-form-note">
+    <p class="hint kb-form-note">
       {{ t('knowledge.file.readonlyHint', { name: file.fileName }) }}
     </p>
     <form id="kb-file-form" class="kb-form" @submit.prevent="emit('submit')">

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/infrastructure/postgres/dbgen"
 )
@@ -29,7 +30,7 @@ func acquireSubscriptionRefreshLock(ctx context.Context, pool *pgxpool.Pool, res
 	var once sync.Once
 	return conn, func() {
 		once.Do(func() {
-			unlockCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer cancel()
 			unlocked, unlockErr := dbgen.New(conn).UnlockGatewaySubscriptionRefresh(unlockCtx, resourceID)
 			if unlockErr == nil && unlocked {
@@ -42,7 +43,7 @@ func acquireSubscriptionRefreshLock(ctx context.Context, pool *pgxpool.Pool, res
 			_ = report(unlockCtx, "unlock_subscription_refresh", unlockErr)
 			// 不能把仍持有 session advisory lock 的连接放回连接池。
 			hijacked := conn.Hijack()
-			closeCtx, closeCancel := context.WithTimeout(context.Background(), 3*time.Second)
+			closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer closeCancel()
 			if closeErr := hijacked.Close(closeCtx); closeErr != nil {
 				_ = report(closeCtx, "close_hijacked_subscription_connection", closeErr)

@@ -32,8 +32,8 @@ onMounted(load)
     <p v-if="error" class="alert error" role="alert">
       {{ error }}<button class="text-button" @click="load">{{ t('common.retry') }}</button>
     </p>
-    <p v-else-if="loading" class="kb-hint">{{ t('common.loading') }}</p>
-    <p v-else-if="!chunks.length" class="kb-hint">{{ t('knowledge.chunks.empty') }}</p>
+    <p v-else-if="loading" class="hint">{{ t('common.loading') }}</p>
+    <p v-else-if="!chunks.length" class="hint">{{ t('knowledge.chunks.empty') }}</p>
     <ol v-else class="kb-chunks">
       <li v-for="chunk in chunks" :key="chunk.id">
         <div class="kb-chunk-meta">

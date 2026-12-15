@@ -18,6 +18,7 @@ import KnowledgeUploadModal from '../components/knowledge/KnowledgeUploadModal.v
 import KnowledgeFilePreview from '../components/knowledge/KnowledgeFilePreview.vue'
 import KnowledgeFileInfoModal from '../components/knowledge/KnowledgeFileInfoModal.vue'
 import KnowledgeChunksModal from '../components/knowledge/KnowledgeChunksModal.vue'
+import KnowledgeReparseModal from '../components/knowledge/KnowledgeReparseModal.vue'
 
 const selection = useKnowledgeBaseSelection({ excludeDisabled: true })
 const { bases, selectedId, categories } = selection
@@ -132,6 +133,18 @@ function retryFile(file: KnowledgeFile) {
   void run(async () => {
     await knowledgeApi.retryFile(file.id)
     showSuccessToast(t('knowledge.retried'))
+    await refresh()
+  })
+}
+
+const reparseTarget = ref<KnowledgeFile | null>(null)
+function reparseFile(onlyFailedPages: boolean) {
+  const target = reparseTarget.value
+  if (!target) return
+  void run(async () => {
+    await knowledgeApi.reparseFile(target.id, onlyFailedPages)
+    reparseTarget.value = null
+    showSuccessToast(t('knowledge.file.reparsed'))
     await refresh()
   })
 }
@@ -255,6 +268,7 @@ onMounted(() => void selection.loadBases())
         @edit="openInfo"
         @chunks="chunksTarget = $event"
         @retry="retryFile"
+        @reparse="reparseTarget = $event"
         @delete="deleteTargets = [$event]"
       />
       <div v-if="!items.length" class="empty-state">
@@ -309,6 +323,13 @@ onMounted(() => void selection.loadBases())
     :busy="busy"
     @close="infoTarget = null"
     @submit="saveInfo"
+  />
+  <KnowledgeReparseModal
+    v-if="reparseTarget"
+    :file="reparseTarget"
+    :busy="busy"
+    @close="reparseTarget = null"
+    @confirm="reparseFile"
   />
   <KnowledgeChunksModal
     v-if="chunksTarget"

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
+
 	"github.com/zentrola/zentrola/internal/infrastructure/logging"
 )
 

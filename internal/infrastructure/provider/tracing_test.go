@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zentrola/zentrola/internal/infrastructure/telemetry"
 	"go.opentelemetry.io/otel"
+
+	"github.com/zentrola/zentrola/internal/infrastructure/telemetry"
 )
 
 func TestTracedClientPropagatesChildSpan(t *testing.T) {

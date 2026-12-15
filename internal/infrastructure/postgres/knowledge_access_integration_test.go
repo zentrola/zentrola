@@ -64,7 +64,7 @@ func TestGroupKnowledgeBaseAccessIntegration(t *testing.T) {
 	if err := groups.SetGroupKnowledgeBase(ctx, actor, 801, 1, true, appsec.RequestMeta{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := groups.UpdateGroupWithModels(ctx, actor, 802, "销售组", "", nil, []int64{1, 12}, appsec.RequestMeta{}); err != nil {
+	if _, err := groups.UpdateGroupWithModels(ctx, actor, 802, "销售组", "", nil, []int64{1, 12}, nil, appsec.RequestMeta{}); err != nil {
 		t.Fatal(err)
 	}
 	var grants int
@@ -156,7 +156,7 @@ func TestGroupKnowledgeBaseAccessIntegration(t *testing.T) {
 	if got := accessible(702); !slices.Equal(got, []int64{1}) {
 		t.Fatalf("disabled base still listed: %v", got)
 	}
-	if _, err := groups.UpdateGroupWithModels(ctx, actor, 802, "销售组", "", nil, []int64{12}, appsec.RequestMeta{}); err != nil {
+	if _, err := groups.UpdateGroupWithModels(ctx, actor, 802, "销售组", "", nil, []int64{12}, nil, appsec.RequestMeta{}); err != nil {
 		t.Fatal("keeping an existing grant on a disabled base must succeed:", err)
 	}
 	if got := accessible(702); len(got) != 0 {

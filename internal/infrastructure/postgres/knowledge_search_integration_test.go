@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"
 )
 

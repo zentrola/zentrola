@@ -4,6 +4,152 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [1.7.1] - 2026-12-13
+
+### Changed / 变更
+
+- The model publisher filter on the **Models** page, and the publisher field in the model dialog, now list the enabled providers instead of every official one: disabled providers are gone from both, and an enabled provider of any other type — a relay or a self-hosted gateway — now appears. Editing a model whose publisher has since been disabled keeps that publisher in the list, so saving no longer clears it.
+- “模型”页的模型厂商筛选与模型弹窗的厂商字段现在列出启用的服务商，而不是全部官方服务商：停用的不再出现，其他类型的启用服务商（中转站、自建网关）也会列出。编辑发布方已被停用的模型时仍保留原厂商，保存不会把它清空。
+- The hint in the model create dialog now explains the split between the model code clients call and the upstream code configured in provider mappings, and uses the standard info box. Secondary hint text and info boxes also share one set of styles across the console (knowledge base pages, the dashboard, confirmation dialogs, and form field hints), so spacing, color, and wrapping no longer differ from page to page.
+- 新建模型弹窗的提示改为说明“客户端调用的模型编码”与“在服务商映射里配置的上游编码”的分工，并改用统一的信息框样式。控制台的次要说明文字与信息框也统一为同一套样式（知识库各页、首页、确认弹窗、表单字段说明），各页之间的间距、配色与折行不再不一致。
+
+### Fixed / 修复
+
+- Granting a provider in the group dialog now requires at least one of its models to be selected. Migration `00079` in 1.7.0 backfilled every existing group with all providers, and such a grant routes nothing while no model under it is selected; these empty grants are revoked once the mappings load. Selecting a model while viewing a provider grants that provider automatically, clearing its last model revokes it again, and the "at least one provider" rule applies only when at least one model is selected — so a group whose models are all cleared can still be saved.
+- 分组弹窗里授权服务商现在以它名下至少勾选一个模型为前提。1.7.0 的迁移 `00079` 给历史分组回填了全部服务商，而名下一个模型都没勾时这条授权路由不到任何东西，这类空授权会在映射加载后撤销。在某家服务商的视图里勾选模型即自动补上它的授权，它的模型被取消到零则自动撤销；“至少勾选一个服务商”的校验只在勾了模型时才要求，模型全部取消的分组照样能保存。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. Only Admin Web changed in this release; there are no database migrations, API changes, or configuration changes.
+- 同时替换 Backend 与 Admin Web 即可。本版只有管理界面的改动，没有数据库迁移、接口变化或配置变化。
+
+## [1.7.0] - 2026-12-12
+
+### Added / 新增
+
+- A group now also decides which providers its members may route to. Provider access works like model access: denied by default, and a member in several groups gets the union of them. When the same model is mapped to several providers, different groups can therefore be sent to different upstreams — one group to the official provider, another to a relay. Group create and edit submit the whole provider set at once, and deleting a group or a provider revokes the matching grants in the same transaction. Knowledge base embedding, reranking, and page transcription run as the built-in system principal and are not filtered. `/me/upstream-quota` lists only the subscription accounts the caller can actually reach.
+- 分组现在还决定成员可以路由到哪些服务商。服务商授权与模型授权一样默认拒绝，成员在多个分组时取并集。同一个模型映射到多个服务商时，不同分组因此可以走不同的上游——一个分组走官方，另一个走中转。分组的创建与编辑按整组提交服务商，删除分组或服务商时在同一事务内撤销对应授权。知识库的向量化、重排序与页面转写以内置系统主体运行，不受该过滤影响。`/me/upstream-quota` 只列出调用方实际走得到的订阅账号。
+- Providers without a built-in catalog adapter can now sync models with an API Key credential: Zentrola reads `GET {base}/models` from the configured OpenAI endpoint, or `GET {base}/v1/models` from the Anthropic endpoint when no OpenAI endpoint is configured. Relay services and self-hosted gateways therefore no longer need every model created by hand on the **Models** page before it can be mapped. Private-network endpoints and provider proxies apply as configured; responses missing `object`, `owned_by`, or `has_more` are accepted, and entries with an invalid model code are skipped instead of failing the sync. Subscription credentials still work only for providers that have a built-in adapter.
+- 没有内置目录适配器的服务商现在可以用 API Key 凭据同步模型：Zentrola 读取已配置 OpenAI 协议地址的 `GET {base}/models`，没有配置 OpenAI 协议地址时读取 Anthropic 协议地址的 `GET {base}/v1/models`。中转站和自建网关不必再先在“模型”页逐个新建模型才能建立映射。私有网络地址与服务商代理按配置生效；响应缺少 `object`、`owned_by`、`has_more` 时照常解析，模型编码无效的条目跳过而不是让整次同步失败。订阅凭据仍只支持有内置适配器的服务商。
+
+### Changed / 变更
+
+- Model sync records a model's publisher provider only when syncing from an official provider. A relay or self-hosted gateway that resells other vendors' models is no longer recorded as the publisher, and no longer backfills the publisher of existing models.
+- 模型同步只在官方服务商的目录上记录模型发布方。转售其他厂商模型的中转站或自建网关不再被记成发布方，也不再回填已有模型的发布方。
+- A model catalog request answered with HTTP 404 or 405 now reports `MODEL_CATALOG_NOT_FOUND` instead of the generic upstream failure, telling the administrator that the provider exposes no model catalog endpoint and that the models have to be selected by hand.
+- 模型目录请求收到 HTTP 404 或 405 时返回 `MODEL_CATALOG_NOT_FOUND`，不再报笼统的上游不可用，直接说明该服务商没有模型目录接口、只能手工勾选模型。
+- The group dialog replaces the separate provider and model fields with one selector: enabled providers on the left (selecting one grants routing through it, and its badge counts the selected models against the models it serves), and clicking a provider's name narrows the model list on the right to the models it actually provides. A fixed **All models** row at the top of the left column is where models without any provider mapping can still be found and revoked. Knowledge base access moves above it. Disabled providers are no longer listed, and their existing grants are revoked when the group is saved. Model access stays global: selecting a model under one provider grants it everywhere, and which provider handles a call is decided by routing and failover among the selected providers.
+- 分组弹窗把原先分开的服务商和模型两块合成一个选择器：左栏列启用的服务商（勾选即授权经它路由，角标是“已选 / 该服务商提供的模型数”），点服务商名字时右栏只显示它实际提供的模型。左栏顶部固定的“全部模型”一行，用来查看和撤销没有任何服务商映射的模型。知识库授权移到了它前面。停用的服务商不再列出，保存分组时其已有授权一并撤销。模型授权仍是全局的：在某个服务商下勾选即在各处生效，实际由哪家处理取决于已授权服务商之间的路由与故障转移。
+
+### Fixed / 修复
+
+- Opening the group dialog no longer moves focus onto a field's help icon, whose bubble expanded and covered the form while the form controls were still loading and disabled.
+- 打开分组弹窗时，焦点不再落到字段说明图标上——此前表单控件仍在加载、处于禁用状态，该图标的气泡随即展开盖住整个表单。
+- The group create and edit dialogs share one loader for providers and for knowledge bases, and a stale response from the dialog opened first could overwrite the one opened after it. The edit dialog then showed nothing as granted while still reporting itself ready, so saving revoked that group's provider or knowledge base access.
+- 分组的创建与编辑弹窗共用同一个服务商、知识库加载器，先打开的那次的过期响应会覆盖后打开的结果：编辑弹窗显示成一个都没授权、却仍报告加载完成，保存就把该分组的服务商或知识库授权撤销了。
+- A disabled group whose granted providers had all been disabled could not be saved at all: no provider could be selected, yet saving still demanded at least one. Provider access is now left untouched when none can be selected, and the dialog says so.
+- 已停用的分组若已授权的服务商恰好全被停用，弹窗完全无法保存：一个服务商都勾不上，保存却仍要求至少勾一个。现在一个都勾不上时不再改动服务商授权，弹窗里也写明了这一点。
+
+### Security / 安全
+
+- Build with Go 1.26.12 to fix five standard library advisories reachable from Zentrola: GO-2026-7052 and GO-2026-7051 (excessive CPU use when `ReverseProxy` forwards many trailers, and in IDNA processing), GO-2026-7049 (an HTTPS proxy's HTTP/2 connection pooled under the target authority), GO-2026-7039 (small field names pinning large `Content-Disposition` headers in memory), and GO-2026-7037 (excessive allocations in media type parsing).
+- 使用 Go 1.26.12 构建，修复五条 Zentrola 会调用到的标准库公告：GO-2026-7052 与 GO-2026-7051（`ReverseProxy` 转发大量 trailer 以及 IDNA 处理时 CPU 消耗过高）、GO-2026-7049（HTTPS 代理的 HTTP/2 连接按目标 authority 复用连接池）、GO-2026-7039（短字段名使大的 `Content-Disposition` 头长期驻留内存）、GO-2026-7037（媒体类型解析分配过量）。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. Migration `00079` adds the group-to-provider permission table and backfills every existing group with all providers, including disabled ones, so routing behaves exactly as before the upgrade; review each group's providers afterwards if you want to narrow them. The group create API now requires `providerIds`; on edit, omitting it keeps the current grants and sending an empty array revokes them all. `/me/upstream-quota` returns only the subscription accounts the caller is allowed to route to. There are no configuration changes. Providers that already have an OpenAI or Anthropic endpoint start showing the model sync action in the provider list.
+- 同时替换 Backend 与 Admin Web。迁移 `00079` 新增分组到服务商的授权表，并给现有分组回填全部服务商（含已停用的），升级前后的路由行为完全一致；想收窄范围的，升级后再逐个分组调整。分组创建接口现在要求传 `providerIds`；编辑时不传表示保留现有授权，传空数组表示全部撤销。`/me/upstream-quota` 只返回调用方可路由到的订阅账号。没有配置变化。已填写 OpenAI 或 Anthropic 协议地址的服务商会在列表中出现同步模型的操作。
+
+## [1.6.2] - 2026-12-09
+
+### Release / 发布
+
+- Release bundles and container images now include the licenses of the PDFium WebAssembly module that the Backend embeds through `go-pdfium` for PDF text extraction: PDFium `chromium/8111` and the libraries compiled into it (such as FreeType, ICU, HarfBuzz, libjpeg-turbo, OpenJPEG, libpng, Little CMS, zlib, and Abseil), plus the Emscripten runtime libraries (musl, libc++, libc++abi, compiler-rt). `THIRD_PARTY_NOTICES.md` describes the module and carries the FreeType and Independent JPEG Group acknowledgements.
+- 发布包和容器镜像补充了 Backend 经 `go-pdfium` 内嵌、用于提取 PDF 文字的 PDFium WebAssembly 模块的许可证：PDFium `chromium/8111` 及编译进模块的依赖库（如 FreeType、ICU、HarfBuzz、libjpeg-turbo、OpenJPEG、libpng、Little CMS、zlib、Abseil），以及 Emscripten 运行库（musl、libc++、libc++abi、compiler-rt）。`THIRD_PARTY_NOTICES.md` 增加了该模块的说明及 FreeType 与 Independent JPEG Group 的致谢。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. There are no code, database migration, API, or configuration changes.
+- 同时替换 Backend 与 Admin Web 即可，没有代码改动、数据库迁移、接口变化或配置变化。
+
+## [1.6.1] - 2026-12-09
+
+### Security / 安全
+
+- Upgrade `vue-i18n` in Admin Web to 11.4.27 to fix GHSA-9qc3-h48f-7h96 (CVE-2026-144408), a `sanitizeTranslatedHtml` bypass through unterminated attribute values, and GHSA-786j-gfwp-vhm5 (CVE-2026-144406), where the `escapeParameter` sanitizer could leave elements open. Third-party license notices are updated accordingly.
+- 管理界面的 `vue-i18n` 升级至 11.4.27，修复 GHSA-9qc3-h48f-7h96（CVE-2026-144408）：属性值未闭合时可绕过 `sanitizeTranslatedHtml`；以及 GHSA-786j-gfwp-vhm5（CVE-2026-144406）：`escapeParameter` 处理后可能留下未闭合的元素。第三方许可证声明同步更新。
+
+### Fixed / 修复
+
+- The billing details table under **Cost Management** no longer scrolls horizontally in a 1440-pixel-wide window when the system uses a wider Chinese font.
+- “成本管理”中的计费明细表在 1440 宽的窗口里不再因系统中文字体较宽而出现横向滚动。
+
+### Release / 发布
+
+- CI checks pass again: Go formatting is consistent across Go versions, a data race in a gateway test is fixed, and browser tests no longer depend on the runner's locale or on scroll timing.
+- CI 检查恢复通过：Go 代码格式在各 Go 版本下保持一致，修复网关测试中的数据竞争，浏览器测试不再依赖运行环境的区域设置和滚动时机。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. There are no database migrations, API changes, or configuration changes.
+- 同时替换 Backend 与 Admin Web 即可，没有数据库迁移、接口变化或配置变化。
+
+## [1.6.0] - 2026-12-09
+
+### Added / 新增
+
+- PDF parsing now decides the text source page by page: pages with a usable text layer keep it, while scanned pages (mostly image with little text) and pages with garbled text are marked for transcription, and blank pages are skipped. Per-page results (source, status, failure reason, model, and token usage) are stored and can be viewed in **File Management**, and the file shows how many pages could not be read.
+- PDF 解析改为逐页判断文字来源：文字层可用的页面直接使用，扫描页（以图片为主、文字很少）和乱码页标记为需要转写，空白页跳过；逐页结果（来源、状态、失败原因、模型与 Token 用量）会保存下来，可在“文件管理”中查看，文件也会显示没能取得文字的页数。
+- A knowledge base can bind a vision model (a chat model that accepts image input). Pages that need transcription are rendered and sent to that model one at a time: body text and tables are transcribed verbatim, and charts become a `> [图表]` note listing only the labels and values printed on the chart. Calls go through the gateway's routing and failover and are recorded in usage under the system principal 知识库. Temporary model failures retry the whole file with backoff; rejected images, truncated or incomplete output (such as a table that stops midway), and refusals mark only that page as failed.
+- 知识库可以绑定视觉模型（支持图片输入的对话模型）。需要转写的页面逐页渲染后交给该模型：正文和表格逐字转写，图表改为以 `> [图表]` 开头的说明，只列出图上标注的文字和数值。调用沿用网关的路由与故障转移，用量记在系统主体“知识库”下。模型临时失败时整个文件按退避重试；图片被拒、输出被截断或不完整（如表格写到一半）、模型拒答时只把该页记为失败。
+- PDF files can be reparsed from the row's more-actions menu, either redoing every page or only the failed pages. Only-failed-pages reuses pages already transcribed by a model and sends no model calls when nothing has failed. Old chunks stay searchable until the new result replaces them.
+- PDF 文件可在列表的“更多操作”中重新解析，可选“全部重新解析”或“只重做失败的页面”：后者复用已由模型转写成功的页面，没有失败页时不会调用模型。旧切块在新结果写回前仍可检索。
+- The vision model and rerank model selectors in the knowledge base form support search.
+- 知识库表单中的视觉模型和重排序模型下拉框支持搜索。
+
+### Changed / 变更
+
+- A chat model used as a knowledge base's vision model cannot be deleted or disabled, and its code, type, or image input cannot be removed until no knowledge base uses it.
+- 被知识库用作视觉模型的对话模型，在仍被引用时不能删除、停用，也不能修改编码、类型或去掉图片输入。
+- When a provider's endpoint resolves to a non-public address, the diagnosis now shows the rejected IP, and addresses in `198.18.0.0/15` include a hint that a proxy's fake-IP mode is likely the cause.
+- 服务商地址解析到非公网地址时，诊断信息会给出被拒绝的 IP；属于 `198.18.0.0/15` 的地址还会提示可能是代理的 fake-IP 模式所致。
+
+### Release / 发布
+
+- GitHub Release notes are generated from the matching `CHANGELOG.md` section, and the release fails early when that section is missing. The notes list the published image tags.
+- GitHub Release 说明改为从 `CHANGELOG.md` 中对应版本的一节自动生成，缺少该节时发布会提前失败；说明中会列出发布的镜像标签。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. Two database migrations (`00077_knowledge_file_page`, `00078_knowledge_vision_model`) run automatically on startup unless `MIGRATIONS_AUTO_APPLY=false`, in which case run the Backend's `migrate` command first. They add a table, nullable columns, and a column with a default, and extend the allowed operation log types; existing data is kept.
+- 同时替换 Backend 与 Admin Web。本版有两个数据库迁移（`00077_knowledge_file_page`、`00078_knowledge_vision_model`），默认在启动时自动执行；设置了 `MIGRATIONS_AUTO_APPLY=false` 时请先执行 Backend 的 `migrate` 命令。迁移新增表、可空列和带默认值的列，并扩充操作日志的类型，不影响已有数据。
+- New optional settings: `KNOWLEDGE_PDF_VISION_MAX_PAGES` (default `50`), `KNOWLEDGE_PDF_VISION_PAGE_TIMEOUT` (default `2m`, must be shorter than the processing lock), and `KNOWLEDGE_PDF_VISION_MAX_EDGE` (default `2000`).
+- 新增可选配置：`KNOWLEDGE_PDF_VISION_MAX_PAGES`（默认 `50`）、`KNOWLEDGE_PDF_VISION_PAGE_TIMEOUT`（默认 `2m`，须小于处理锁有效期）、`KNOWLEDGE_PDF_VISION_MAX_EDGE`（默认 `2000`）。
+- Existing PDF files are not reparsed automatically. To transcribe their scanned pages, bind a vision model to the knowledge base and reparse those files.
+- 已有 PDF 文件不会自动重新解析；需要转写其中的扫描页时，先给知识库绑定视觉模型，再对这些文件执行重新解析。
+
+## [1.5.2] - 2026-12-07
+
+### Fixed / 修复
+
+- Chat Completions requests routed to Google's OpenAI-compatible endpoint (`generativelanguage.googleapis.com/v1beta/openai` or `/v1/openai`) no longer fail when the client sends `store: false` or `store: null`; the unsupported field is removed before forwarding. Requests with `store: true` are rejected as invalid instead of being sent upstream.
+- 转发到 Google OpenAI 兼容地址（`generativelanguage.googleapis.com/v1beta/openai` 或 `/v1/openai`）的 Chat Completions 请求在客户端携带 `store: false` 或 `store: null` 时不再失败：转发前会移除上游不支持的该字段；携带 `store: true` 的请求直接按参数错误拒绝，不会发往上游。
+
+### Release / 发布
+
+- The release workflow only moves the `latest` image tag when the version is the highest non-prerelease release tag, so patches to an older release line no longer move `latest` backwards.
+- 发布工作流只在当前版本是全部正式版 tag 中最高的版本时更新 `latest` 镜像标签，旧版本线的补丁不再让 `latest` 回退。
+
+### Documentation / 文档
+
+- The README now defaults to Chinese, with the English version in `README.en.md`, and each language shows its own console screenshot.
+- README 默认显示中文，英文版移至 `README.en.md`，并按语言展示对应的管理界面截图。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. There are no database migrations, API changes, or configuration changes.
+- 同时替换 Backend 与 Admin Web 即可，没有数据库迁移、接口变化或配置变化。
+
 ## [1.5.1] - 2026-11-30
 
 ### Fixed / 修复
@@ -469,6 +615,13 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - 支持协议转换、流式响应、工具调用和服务商故障切换的 OpenAI/Anthropic 兼容网关。
 - 中英文管理界面、独立发布包和 Docker Compose 部署方式。
 
+[1.7.1]: https://github.com/zentrola/zentrola/releases/tag/v1.7.1
+[1.7.0]: https://github.com/zentrola/zentrola/releases/tag/v1.7.0
+[1.6.2]: https://github.com/zentrola/zentrola/releases/tag/v1.6.2
+[1.6.1]: https://github.com/zentrola/zentrola/releases/tag/v1.6.1
+[1.6.0]: https://github.com/zentrola/zentrola/releases/tag/v1.6.0
+[1.5.2]: https://github.com/zentrola/zentrola/releases/tag/v1.5.2
+[1.5.1]: https://github.com/zentrola/zentrola/releases/tag/v1.5.1
 [1.5.0]: https://github.com/zentrola/zentrola/releases/tag/v1.5.0
 [1.4.1]: https://github.com/zentrola/zentrola/releases/tag/v1.4.1
 [1.4.0]: https://github.com/zentrola/zentrola/releases/tag/v1.4.0

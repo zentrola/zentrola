@@ -1,0 +1,108 @@
+version: "2"
+
+run:
+  timeout: 10m
+
+issues:
+  # 默认会把同类问题截断到 3 条，CI 里要看全。
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: standard
+  enable:
+    # 资源泄漏与连接池耗尽
+    - bodyclose
+    - sqlclosecheck
+    - rowserrcheck
+    # 上下文传递
+    # 不启用 noctx：它的 6 条报告全部落在 cmd/ 下的 CLI 代码（健康探测、本地控制通道、
+    # 后台子进程启动），这些调用都有显式超时且没有 ctx 可传，后台进程更是故意不随 ctx 结束；
+    # 业务代码一条都没有，说明 ctx 传递本就干净。
+    - contextcheck
+    # 错误处理
+    - errorlint
+    - nilnesserr
+    # 切片与性能
+    - makezero
+    - perfsprint
+    # 测试写法
+    - usetesting
+    # 分层依赖方向（见 AGENTS.md）
+    - depguard
+  settings:
+    depguard:
+      rules:
+        domain:
+          files:
+            - '**/internal/domain/**'
+          deny:
+            - pkg: github.com/zentrola/zentrola/internal/application
+              desc: domain 不得依赖 application
+            - pkg: github.com/zentrola/zentrola/internal/infrastructure
+              desc: domain 不得依赖 infrastructure
+            - pkg: github.com/zentrola/zentrola/internal/transport
+              desc: domain 不得依赖 transport
+        application:
+          files:
+            - '**/internal/application/**'
+            - '!**/internal/application/bootstrap/**'
+          deny:
+            - pkg: github.com/zentrola/zentrola/internal/transport
+              desc: application 不得依赖 transport
+            - pkg: github.com/zentrola/zentrola/internal/infrastructure
+              desc: application 只依赖自身定义的窄接口，不直接引入 infrastructure 适配器
+    errcheck:
+      # 不开 check-type-assertions：现有断言都是内部确定类型（container/list 的 Value、
+      # 自己的 load 回调结果），开了只会产生 20 条噪音。
+      exclude-functions:
+        # 提交成功后 Rollback 必然返回 ErrTxClosed，defer 里忽略是 pgx 的标准用法。
+        - (github.com/jackc/pgx/v5.Tx).Rollback
+        # defer Close 的返回值在 Go 里按惯例忽略；真正需要汇总关闭错误的地方单独处理。
+        - (io.Closer).Close
+        - (io.ReadCloser).Close
+        - (io.WriteCloser).Close
+        - (*os.File).Close
+        - (net.Listener).Close
+        - (net.Conn).Close
+    govet:
+      enable:
+        - nilness
+    staticcheck:
+      checks:
+        - all
+        # 把 !(a && b) 改写成 !a || !b 往往更难读，不强制。
+        - -QF1001
+        # 测试里显式写出嵌入字段（x.ProviderService.Foo）比省略更清楚。
+        - -QF1008
+  exclusions:
+    generated: lax
+    paths:
+      - internal/infrastructure/postgres/dbgen
+      - internal/transport/http/apidocs
+    rules:
+      # 测试里 Close / io.Copy 失败会被后续断言暴露，检查它们只增加噪音；
+      # 测试数据的字符串拼接也不需要按热路径优化。
+      - path: _test\.go
+        linters:
+          - bodyclose
+          - noctx
+          - contextcheck
+          - errcheck
+          - perfsprint
+
+# 不启用 gofumpt：它会在全部 408 个文件里强制插入函数间空行、合并相邻 type 声明，
+# 与项目现有风格冲突且会制造上千行无关 diff。格式仍由 CI 的 gofmt 检查把关。
+formatters:
+  enable:
+    - gci
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/zentrola/zentrola)
+  exclusions:
+    paths:
+      - internal/infrastructure/postgres/dbgen
+      - internal/transport/http/apidocs

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	redis "github.com/redis/go-redis/v9"
+
 	gw "github.com/zentrola/zentrola/internal/application/gateway"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/infrastructure/redisbreaker"
@@ -272,7 +274,7 @@ func (c *Cache) ActiveModels(ctx context.Context) ([]gw.ActiveModel, error) {
 	}
 	for attempt := 0; attempt < 2; attempt++ {
 		generation, err := c.client.Get(ctx, c.generationKey()).Result()
-		if err == redis.Nil {
+		if errors.Is(err, redis.Nil) {
 			return []gw.ActiveModel{}, nil
 		}
 		if err != nil {
@@ -289,7 +291,7 @@ func (c *Cache) ActiveModels(ctx context.Context) ([]gw.ActiveModel, error) {
 			_ = c.record(nil)
 			return models, nil
 		}
-		if err != nil && err != redis.Nil {
+		if err != nil && !errors.Is(err, redis.Nil) {
 			_ = c.recordFor(ctx, err)
 			return nil, gw.ErrUnavailable
 		}

@@ -174,6 +174,31 @@ func ensureRerankModelUnused(ctx context.Context, r KnowledgeModelReader, model 
 	return nil
 }
 
+// ensureVisionModelUnused 在知识库把对话模型用作视觉模型时阻止删除、停用、改编码或类型、去掉图片输入。
+// 与向量、重排序模型共用 KnowledgeBasesUsingModel 计数：对话模型只可能被用作视觉模型。
+func ensureVisionModelUnused(ctx context.Context, r KnowledgeModelReader, model Model) error {
+	if model.Type != catalog.ModelTypeChat {
+		return nil
+	}
+	count, err := r.KnowledgeBasesUsingModel(ctx, model.ID)
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return ErrVisionModelInUse
+	}
+	return nil
+}
+
+func acceptsImage(model Model) bool {
+	for _, modality := range model.InputModalities {
+		if modality == "IMAGE" {
+			return true
+		}
+	}
+	return false
+}
+
 // embeddingIdentityChanged 判断修改是否会改变向量模型生成的向量：编码（映射未填上游编码时即上游编码）、
 // 类型和向量规格。名称、说明、发布方和输入类型不影响向量。
 func embeddingIdentityChanged(before, after Model) bool {
@@ -263,6 +288,11 @@ func (s *ModelService) UpdateModel(ctx context.Context, actor admin.Identity, id
 				return err
 			}
 		}
+		if before.Code != model.Code || before.Type != model.Type || acceptsImage(before) && !acceptsImage(model) {
+			if err := ensureVisionModelUnused(ctx, w, before); err != nil {
+				return err
+			}
+		}
 		if model.Type == catalog.ModelTypeEmbedding {
 			mappings, err := w.ModelProviderMappings(ctx, id)
 			if err != nil {
@@ -296,6 +326,9 @@ func (s *ModelService) DeleteModel(ctx context.Context, actor admin.Identity, id
 			return err
 		}
 		if err := ensureRerankModelUnused(ctx, w, model); err != nil {
+			return err
+		}
+		if err := ensureVisionModelUnused(ctx, w, model); err != nil {
 			return err
 		}
 		if err := w.DeleteModel(ctx, id, businessTime(s.now)); err != nil {
@@ -412,6 +445,9 @@ func (s *ModelService) SetModelStatus(ctx context.Context, actor admin.Identity,
 				return err
 			}
 			if err := ensureRerankModelUnused(ctx, w, m); err != nil {
+				return err
+			}
+			if err := ensureVisionModelUnused(ctx, w, m); err != nil {
 				return err
 			}
 		}

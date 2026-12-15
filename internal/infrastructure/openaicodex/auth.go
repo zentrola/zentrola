@@ -35,7 +35,6 @@ var (
 	errInvalidCredential    = errors.New("invalid Codex ChatGPT credential")
 	errAppServerUnavailable = errors.New("codex app-server is unavailable")
 	errAppServerStopped     = errors.New("codex app-server stopped unexpectedly")
-	errSessionBusy          = errors.New("codex app-server session is busy")
 )
 
 // rpcError 是 app-server 返回的 JSON-RPC 错误。app-server 没有为认证失败定义专用错误码，
@@ -305,42 +304,12 @@ func (a *Adapter) Probe(ctx context.Context, raw []byte, proxy *catalog.Outbound
 	}, nil
 }
 
-// logSessionFailure 记录 app-server 会话失败的脱敏原因。额度检测只向调用方返回错误码，
-// 兜底码的具体原因只能从这里的 app-server 错误和标准错误摘要中排查。
-func (a *Adapter) logSessionFailure(ctx context.Context, operation, message, code string, err error) {
-	args := []any{
-		slog.String("operation", operation),
-		slog.String("auth_adapter", AdapterCode),
-		slog.String("error_code", code),
-		slog.String("error", errorForLog(err)),
-	}
-	var failure *sessionFailure
-	if errors.As(err, &failure) && failure.stderr != "" {
-		args = append(args, slog.String("app_server_stderr", failure.stderr))
-	}
-	a.logger.WarnContext(ctx, message, args...)
-}
-
-func subscriptionErrorCode(err error) string {
-	switch {
-	case errors.Is(err, errSessionBusy):
-		return "SUBSCRIPTION_CHECK_BUSY"
-	case errors.Is(err, errInvalidCredential):
-		return "CREDENTIAL_INVALID"
-	case errors.Is(err, context.DeadlineExceeded):
-		return "UPSTREAM_TIMEOUT"
-	case errors.Is(err, errAppServerUnavailable):
-		return "CODEX_APP_SERVER_UNAVAILABLE"
-	default:
-		return "SUBSCRIPTION_UNAVAILABLE"
-	}
-}
-
 func (a *Adapter) runAccountSession(ctx context.Context, raw []byte, proxy *catalog.OutboundProxy, action func(accountRPC) error) ([]byte, mgmt.SubscriptionInspection, error) {
 	directory, err := os.MkdirTemp("", "zentrola-codex-auth-")
 	if err != nil {
 		return nil, mgmt.SubscriptionInspection{}, fmt.Errorf("%w: cannot create isolated credential directory", errAppServerUnavailable)
 	}
+	//nolint:errcheck // 隔离凭据目录清理，失败无可处理
 	defer os.RemoveAll(directory)
 	authPath := filepath.Join(directory, "auth.json")
 	normalized, err := ensureLastRefresh(raw)
@@ -372,7 +341,7 @@ func (a *Adapter) runAccountSession(ctx context.Context, raw []byte, proxy *cata
 			// 超时或取消时保留 context 错误，使调用方归类为超时，而不是 app-server 不可用。
 			return nil, mgmt.SubscriptionInspection{}, failed(fmt.Errorf("codex app-server initialization interrupted: %w", err))
 		}
-		return nil, mgmt.SubscriptionInspection{}, failed(fmt.Errorf("%w: initialization failed: %v", errAppServerUnavailable, err))
+		return nil, mgmt.SubscriptionInspection{}, failed(fmt.Errorf("%w: initialization failed: %w", errAppServerUnavailable, err))
 	}
 	if err := action(client); err != nil {
 		return nil, mgmt.SubscriptionInspection{}, failed(err)
@@ -408,19 +377,6 @@ func (a *Adapter) runIsolatedSession(ctx context.Context, raw []byte, proxy *cat
 		defer func() { <-a.sessionSlot }()
 	case <-ctx.Done():
 		return nil, mgmt.SubscriptionInspection{}, ctx.Err()
-	}
-	return a.runSession(ctx, raw, proxy, action)
-}
-
-func (a *Adapter) tryRunIsolatedSession(ctx context.Context, raw []byte, proxy *catalog.OutboundProxy, action func(accountRPC) error) ([]byte, mgmt.SubscriptionInspection, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, mgmt.SubscriptionInspection{}, err
-	}
-	select {
-	case a.sessionSlot <- struct{}{}:
-		defer func() { <-a.sessionSlot }()
-	default:
-		return nil, mgmt.SubscriptionInspection{}, errSessionBusy
 	}
 	return a.runSession(ctx, raw, proxy, action)
 }

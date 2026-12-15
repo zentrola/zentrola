@@ -141,7 +141,7 @@ func (s *gatewayStoreStub) AnthropicModels(context.Context, appsec.PrincipalIden
 
 type internalRouteStoreStub struct {
 	gatewayStoreStub
-	embeddingModelID, rerankModelID int64
+	embeddingModelID, rerankModelID, visionModelID int64
 }
 
 func (s *internalRouteStoreStub) ResolveEmbeddingRoutes(_ context.Context, modelID int64) (gw.EmbeddingTarget, error) {
@@ -158,6 +158,11 @@ func (s *internalRouteStoreStub) ResolveRerankRoutes(_ context.Context, modelID 
 	return gw.RerankTarget{ModelCode: "rerank"}, nil
 }
 
+func (s *internalRouteStoreStub) ResolveVisionRoutes(_ context.Context, modelID int64) (gw.VisionTarget, error) {
+	s.visionModelID = modelID
+	return gw.VisionTarget{ModelCode: "vision"}, nil
+}
+
 func TestGatewayStoreForwardsInternalRoutes(t *testing.T) {
 	next := &internalRouteStoreStub{}
 	store := NewGatewayStore(next, &cacheStub{})
@@ -167,6 +172,9 @@ func TestGatewayStoreForwardsInternalRoutes(t *testing.T) {
 	if target, err := store.ResolveRerankRoutes(context.Background(), 9); err != nil || target.ModelCode != "rerank" || next.rerankModelID != 9 {
 		t.Fatalf("rerank routes = %+v, %v", target, err)
 	}
+	if target, err := store.ResolveVisionRoutes(context.Background(), 11); err != nil || target.ModelCode != "vision" || next.visionModelID != 11 {
+		t.Fatalf("vision routes = %+v, %v", target, err)
+	}
 	if quota, err := store.ResolveKnowledgeQuota(context.Background(), 41, 88); err != nil || len(quota.GroupIDs) != 2 || quota.GroupIDs[1] != 88 {
 		t.Fatalf("knowledge quota = %+v, %v", quota, err)
 	}
@@ -174,6 +182,9 @@ func TestGatewayStoreForwardsInternalRoutes(t *testing.T) {
 	plain := NewGatewayStore(&gatewayStoreStub{}, &cacheStub{})
 	if _, err := plain.ResolveRerankRoutes(context.Background(), 9); !errors.Is(err, gw.ErrUnavailable) {
 		t.Fatalf("unsupported rerank error = %v", err)
+	}
+	if _, err := plain.ResolveVisionRoutes(context.Background(), 11); !errors.Is(err, gw.ErrUnavailable) {
+		t.Fatalf("unsupported vision error = %v", err)
 	}
 }
 

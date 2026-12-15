@@ -103,7 +103,7 @@ function createRoot() {
 <template>
   <nav class="kb-tree" :aria-label="t('knowledge.base.picker')">
     <h2 class="kb-tree-heading">{{ t('knowledge.base.picker') }}</h2>
-    <p v-if="!bases.length" class="kb-hint">
+    <p v-if="!bases.length" class="hint">
       {{ t(basesLoading ? 'common.loading' : 'knowledge.base.none') }}
     </p>
     <ul v-else class="kb-tree-libraries" role="list">
@@ -151,8 +151,8 @@ function createRoot() {
           </button>
         </div>
         <div v-if="base.id === selectedBaseId" v-show="libraryOpen" class="kb-tree-branch">
-          <p v-if="showLoading" class="kb-hint">{{ t('common.loading') }}</p>
-          <p v-else-if="!roots.length" class="kb-hint">{{ t('knowledge.category.empty') }}</p>
+          <p v-if="showLoading" class="hint">{{ t('common.loading') }}</p>
+          <p v-else-if="!roots.length" class="hint">{{ t('knowledge.category.empty') }}</p>
           <ul v-else role="list">
             <KnowledgeCategoryNode v-for="node in roots" :key="node.category.id" :node="node" />
           </ul>

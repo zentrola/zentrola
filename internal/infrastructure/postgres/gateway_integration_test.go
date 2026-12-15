@@ -255,6 +255,10 @@ func TestStage4Integration(t *testing.T) {
 		if err := management.SetGroupModel(ctx, actor, group.ID, modelID, true, appsec.RequestMeta{}); err != nil {
 			t.Fatal(err)
 		}
+		// 分组服务商授权同样 Default Deny：不授权就没有候选服务商，拿不到下面要验证的 RESOURCE_UNAVAILABLE。
+		if err := management.SetGroupProvider(ctx, actor, group.ID, provider.ID, true, appsec.RequestMeta{}); err != nil {
+			t.Fatal(err)
+		}
 		// 单个订阅账号明确耗尽时给出额度错误；停用账号混入时不能误报。
 		if _, err := pool.Exec(ctx, `UPDATE provider_credential SET auth_type='SUBSCRIPTION',
 			auth_adapter='ANTHROPIC_CLAUDE_CODE',subscription_type='PERSONAL',

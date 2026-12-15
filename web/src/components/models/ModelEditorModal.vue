@@ -29,7 +29,7 @@ const emit = defineEmits<{ close: []; submit: [] }>()
     medium
     @close="emit('close')"
   >
-    <p v-if="!editTarget" class="model-form-hint">{{ t('models.createHint') }}</p>
+    <p v-if="!editTarget" class="alert">{{ t('models.createHint') }}</p>
     <form id="model-form" class="model-form" @submit.prevent="emit('submit')">
       <div class="form-row">
         <label class="form-row-label required-label" for="model-code-input">{{
@@ -194,10 +194,6 @@ const emit = defineEmits<{ close: []; submit: [] }>()
 }
 .model-form label {
   margin-bottom: 0;
-}
-.model-form-hint {
-  margin: 0 0 20px;
-  color: var(--muted);
 }
 .modality-options {
   display: flex;

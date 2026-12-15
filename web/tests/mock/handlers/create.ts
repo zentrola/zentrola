@@ -19,7 +19,14 @@ export function handleCreate(ctx: MockContext): MockResult {
   } = ctx.state
   if (method === 'POST' && segments.length === 1) {
     const id = next()
-    const { modelIds = [], groupIds = [], mappings = [], knowledgeBaseIds, ...fields } = body
+    const {
+      modelIds = [],
+      groupIds = [],
+      mappings = [],
+      knowledgeBaseIds,
+      providerIds,
+      ...fields
+    } = body
     const subscriptionAccountRef =
       path === '/resources' &&
       body.authType === 'SUBSCRIPTION' &&
@@ -47,7 +54,13 @@ export function handleCreate(ctx: MockContext): MockResult {
       lastErrorAt: null,
       lastHttpStatus: null,
       lastErrorCode: null,
-      modelSyncSupported: path === '/providers' ? false : undefined,
+      // 后端对没有专有目录适配器的服务商按协议地址判断能否同步，新建的服务商填了协议地址即支持。
+      modelSyncSupported:
+        path === '/providers'
+          ? (fields.endpoints ?? []).some((endpoint: { protocolType?: string }) =>
+              ['OPENAI', 'ANTHROPIC'].includes(endpoint.protocolType ?? ''),
+            )
+          : undefined,
       authAdapters: path === '/providers' ? ['API_KEY'] : undefined,
       publisherProviderName:
         path === '/models'
@@ -96,6 +109,7 @@ export function handleCreate(ctx: MockContext): MockResult {
     if (path === '/groups') {
       relationships.set(`groups/${id}/models`, new Set(modelIds))
       relationships.set(`groups/${id}/knowledge-bases`, new Set(knowledgeBaseIds ?? []))
+      relationships.set(`groups/${id}/providers`, new Set(providerIds ?? []))
     }
     if (path === '/providers') {
       providerInputs.push(structuredClone(body))
