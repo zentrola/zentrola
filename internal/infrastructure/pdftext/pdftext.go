@@ -121,6 +121,7 @@ func extractPages(instance pdfium.Pdfium, data []byte, maxPages int) ([]domain.P
 	if err != nil {
 		return nil, translateError(err)
 	}
+	//nolint:errcheck // pdfium 句柄释放失败无可处理
 	defer instance.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: document.Document})
 	count, err := instance.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: document.Document})
 	if err != nil {
@@ -143,6 +144,7 @@ func extractPage(instance pdfium.Pdfium, document references.FPDF_DOCUMENT, inde
 	if err != nil {
 		return domain.PDFPageInput{}, err
 	}
+	//nolint:errcheck // pdfium 句柄释放失败无可处理
 	defer instance.FPDF_ClosePage(&requests.FPDF_ClosePage{Page: loaded.Page})
 	page := requests.Page{ByReference: &loaded.Page}
 	text, err := instance.GetPageText(&requests.GetPageText{Page: page})
@@ -273,7 +275,7 @@ func translateError(err error) error {
 	case errors.Is(err, pdfiumerrors.ErrPassword), errors.Is(err, pdfiumerrors.ErrSecurity):
 		return kb.ErrPDFEncrypted
 	default:
-		return fmt.Errorf("%w: %v", kb.ErrPDFInvalid, err)
+		return fmt.Errorf("%w: %w", kb.ErrPDFInvalid, err)
 	}
 }
 

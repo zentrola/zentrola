@@ -178,6 +178,7 @@ func (c *GatewayClient) Open(ctx context.Context, route gw.Route, input gw.Reque
 	}
 	logFields := provider.UpstreamRequestLog{RequestID: input.RequestID, ProviderID: route.ProviderID, ResourceID: route.ResourceID, Protocol: input.Protocol}
 	instrumented, sentHeaders := provider.TracedClient(client)
+	//nolint:bodyclose // 响应体包进 provider.NewTrackedBody 交给调用方，由其负责关闭
 	resp, err := instrumented.Do(req)
 	if err != nil {
 		requestHeaders := provider.HeadersForLog(req.Header)

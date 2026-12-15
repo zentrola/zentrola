@@ -5,14 +5,15 @@ import (
 	"crypto/aes"
 	stdcipher "crypto/cipher"
 	"encoding/base64"
+	"io/fs"
+	"strings"
+	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+
 	cryptosec "github.com/zentrola/zentrola/internal/infrastructure/security"
-	"io/fs"
-	"strings"
-	"testing"
 )
 
 func TestModelModalitiesDatabaseConstraints(t *testing.T) {

@@ -95,6 +95,7 @@ func writeProcessState(dir string, state processState) error {
 	if err != nil {
 		return errors.New("cannot create the background server state file")
 	}
+	//nolint:errcheck // 临时状态文件清理，失败无可处理
 	defer os.Remove(file.Name())
 	defer file.Close()
 	if _, err := file.Write(data); err != nil {
@@ -461,6 +462,7 @@ func launchManaged(dir string, selection configSelection, workdir string, cfg co
 	deadline := time.Now().Add(cfg.StartupTimeout + 5*time.Second)
 	for time.Now().Before(deadline) {
 		select {
+		//nolint:errcheck // 只关心子进程已退出，退出原因从启动日志里报告
 		case <-exited:
 			return fmt.Errorf("background server failed to start; log: %s\n%s", logPath, startupLog(logPath, info.Size()))
 		default:

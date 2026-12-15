@@ -361,6 +361,7 @@ func (g *GatewayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		traceID, spanID := traceIDs(r.Context())
 		trace = &usage.Event{PrincipalID: identity.ID, AccessKeyID: identity.AccessKeyID, RequestID: requestIDFromContext(r.Context()), TraceID: traceID, SpanID: spanID, RequestAt: time.Now().UTC(), Status: usage.Failed, ErrorType: "INVALID_REQUEST"}
 		trace.ClientProtocol = protocol
+		//nolint:contextcheck // 闭包内通过 r.Context() 取请求上下文，contextcheck 识别不了 defer 闭包
 		defer func() {
 			trace.CompletedAt = time.Now().UTC()
 			if a := trace.Attempt; a != nil {
@@ -435,6 +436,7 @@ func (g *GatewayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			drainTimeout = openAICompletionDrainLimit
 		}
 		var drainOnce sync.Once
+		//nolint:contextcheck // 回调内用 r.Context() 记录诊断日志
 		startCompletionDrain = func(reason string) {
 			drainOnce.Do(func() {
 				completionDrainStarted.Store(true)
@@ -447,6 +449,7 @@ func (g *GatewayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				time.AfterFunc(drainTimeout, cancel)
 			})
 		}
+		//nolint:contextcheck // AfterFunc 回调本身就挂在 r.Context() 上
 		stopClientCancellation := context.AfterFunc(r.Context(), func() {
 			if upstreamOpened.Load() {
 				startCompletionDrain("request_context_cancelled")
@@ -549,7 +552,7 @@ func (g *GatewayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		cancel: cancel, retainCompletion: retainOpenAICompletion,
 		completionDrainStarted: &completionDrainStarted, startCompletionDrain: startCompletionDrain,
 		interrupted: interrupted,
-	}).run()
+	}).run() //nolint:contextcheck // pump 持有 request 与 upstreamContext，内部各步骤都用 p.request.Context()
 }
 
 func (g *GatewayHandler) logOpenAIResponsesDiagnostic(ctx context.Context, level slog.Level, stage string, observer *gw.UsageObserver, fields ...any) {

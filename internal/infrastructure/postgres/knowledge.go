@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/admin"
@@ -54,7 +55,7 @@ func (s *KnowledgeStore) run(ctx context.Context, actor admin.Identity, write bo
 	if err != nil {
 		return s.knowledgeError(ctx, "begin_transaction", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	ctx = idgen.WithQuerier(ctx, tx)
 	q := dbgen.New(tx)
 	if write {
@@ -81,7 +82,7 @@ func (s *KnowledgeStore) LockStorageKey(ctx context.Context, key string, fn func
 	if err != nil {
 		return s.knowledgeError(ctx, "begin_transaction", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1, hashtext($2))", knowledgeStorageLockClass, key); err != nil {
 		return s.knowledgeError(ctx, "acquire_storage_key_lock", err)
 	}

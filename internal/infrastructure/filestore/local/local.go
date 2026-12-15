@@ -73,6 +73,7 @@ func (s *Store) Check(ctx context.Context) error {
 	if err := s.writeAtomic(ctx, probe, strings.NewReader(content), int64(len(content))); err != nil {
 		return err
 	}
+	//nolint:errcheck // 探测文件清理，失败无可处理
 	defer os.Remove(probe)
 	data, err := os.ReadFile(probe)
 	if err != nil {

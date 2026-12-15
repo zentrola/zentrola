@@ -74,6 +74,7 @@ func renderPage(instance pdfium.Pdfium, data []byte, index int, maxEdge int) (kb
 	if err != nil {
 		return kb.PageImage{}, translateError(err)
 	}
+	//nolint:errcheck // pdfium 句柄释放失败无可处理
 	defer instance.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: document.Document})
 	count, err := instance.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: document.Document})
 	if err != nil {

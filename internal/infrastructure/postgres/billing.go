@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	app "github.com/zentrola/zentrola/internal/application/billing"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/admin"
@@ -127,7 +128,7 @@ func (s *BillingStore) insertDocument(ctx context.Context, document app.Document
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	if document.BillingType == "SUBSCRIPTION" && document.DocumentType == "CHARGE" {
 		// 先于插入获取重叠检查触发器使用的 advisory lock：来源校验触发器会对订阅价格加行锁，
@@ -278,7 +279,7 @@ func (s *BillingStore) confirmAPIKeyRatings(ctx context.Context, confirmation ap
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	period := confirmation.Period
 	unchanged, err := lockUnchangedOriginal(ctx, q, app.Document{
@@ -414,7 +415,7 @@ func (s *BillingStore) apiKeyCurrent(ctx context.Context, period app.APIKeyPerio
 	if err != nil {
 		return app.APIKeyCurrent{}, err
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	params := dbgen.BillingAPIKeyCurrentDocumentParams{
 		ProviderCredentialID: period.CredentialID, PeriodStart: priceTime(period.PeriodStart),
@@ -512,7 +513,7 @@ func (s *BillingStore) BillingDocument(ctx context.Context, id int64) (app.Docum
 	if err != nil {
 		return app.DocumentDetail{}, err
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	row, err := q.BillingDocument(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {

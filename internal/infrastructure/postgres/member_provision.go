@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	mgmt "github.com/zentrola/zentrola/internal/application/management"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/operation"
@@ -142,7 +143,7 @@ func (s *MemberProvisionStore) write(ctx context.Context, actor appsec.Principal
 	if err != nil {
 		return diagnosePostgresError(ctx, s.log, "member_provision", "begin", err, appsec.ErrUnavailable)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	ctx = idgen.WithQuerier(ctx, tx)
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(829314004)`); err != nil {
 		return diagnosePostgresError(ctx, s.log, "member_provision", "lock", err, appsec.ErrUnavailable)
@@ -174,7 +175,7 @@ func (s *MemberProvisionStore) ActiveGroups(ctx context.Context, actor appsec.Pr
 	if err != nil {
 		return nil, 0, diagnosePostgresError(ctx, s.log, "member_provision", "begin_read", err, appsec.ErrUnavailable)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	if err := authorizeManager(ctx, tx, actor, false); err != nil {
 		if errors.Is(err, appsec.ErrForbidden) {
 			return nil, 0, err

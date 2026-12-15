@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	gw "github.com/zentrola/zentrola/internal/application/gateway"
 	mgmt "github.com/zentrola/zentrola/internal/application/management"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
@@ -64,7 +65,7 @@ func (s *GatewayStore) ResolveCandidates(ctx context.Context, identity appsec.Pr
 	if err != nil {
 		return nil, s.gatewayError(ctx, "begin_resolve_candidates", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	active, err := q.GatewayIdentityActive(ctx, dbgen.GatewayIdentityActiveParams{AccessKeyID: identity.AccessKeyID, PrincipalID: identity.ID})
 	if err != nil {
@@ -158,7 +159,7 @@ func (s *GatewayStore) ResolveEmbeddingRoutes(ctx context.Context, modelID int64
 	if err != nil {
 		return gw.EmbeddingTarget{}, s.gatewayError(ctx, "begin_resolve_embedding", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	systemID, err := q.GatewaySystemPrincipal(ctx)
 	if err != nil {
@@ -216,7 +217,7 @@ func (s *GatewayStore) ResolveRerankRoutes(ctx context.Context, modelID int64) (
 	if err != nil {
 		return gw.RerankTarget{}, s.gatewayError(ctx, "begin_resolve_rerank", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	systemID, err := q.GatewaySystemPrincipal(ctx)
 	if err != nil {
@@ -239,7 +240,7 @@ func (s *GatewayStore) ResolveRerankRoutes(ctx context.Context, modelID int64) (
 	if err != nil {
 		return gw.RerankTarget{}, s.gatewayError(ctx, "query_rerank_candidates", err)
 	}
-	model := dbgen.GatewayModelRow{ID: m.ID, ModelCode: m.ModelCode, DisplayName: m.DisplayName, Status: m.Status, ModelType: m.ModelType}
+	model := dbgen.GatewayModelRow(m)
 	routes := gatewayRoutes(rows, model, m.ModelCode, gw.OpenAIRerankProtocol, nil, nil)
 	if err := tx.Commit(ctx); err != nil {
 		return gw.RerankTarget{}, s.gatewayError(ctx, "commit_resolve_rerank", err)
@@ -260,7 +261,7 @@ func (s *GatewayStore) ResolveVisionRoutes(ctx context.Context, modelID int64) (
 	if err != nil {
 		return gw.VisionTarget{}, s.gatewayError(ctx, "begin_resolve_vision", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	systemID, err := q.GatewaySystemPrincipal(ctx)
 	if err != nil {
@@ -550,7 +551,7 @@ func (s *GatewayStore) Models(ctx context.Context, identity appsec.PrincipalIden
 	if err != nil {
 		return nil, s.gatewayError(ctx, "begin_list_models", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	active, err := q.GatewayIdentityActive(ctx, dbgen.GatewayIdentityActiveParams{AccessKeyID: identity.AccessKeyID, PrincipalID: identity.ID})
 	if err != nil {
@@ -578,7 +579,7 @@ func (s *GatewayStore) AnthropicModels(ctx context.Context, identity appsec.Prin
 	if err != nil {
 		return nil, s.gatewayError(ctx, "begin_list_anthropic_models", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	active, err := q.GatewayIdentityActive(ctx, dbgen.GatewayIdentityActiveParams{AccessKeyID: identity.AccessKeyID, PrincipalID: identity.ID})
 	if err != nil {

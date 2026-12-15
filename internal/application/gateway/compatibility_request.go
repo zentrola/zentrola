@@ -477,9 +477,10 @@ func convertOpenAITools(target, source map[string]any) {
 	choice := source["tool_choice"]
 	switch value := choice.(type) {
 	case string:
-		if value == "required" {
+		switch value {
+		case "required":
 			target["tool_choice"] = map[string]any{"type": "any"}
-		} else if value == "auto" || value == "none" {
+		case "auto", "none":
 			target["tool_choice"] = map[string]any{"type": value}
 		}
 	case map[string]any:

@@ -559,7 +559,7 @@ func subscriptionAnchor(group []SubscriptionPrice) time.Time {
 
 func addBillingPeriod(start time.Time, period string, anchorDay int) (time.Time, error) {
 	start = start.UTC()
-	year, month, day := start.Date()
+	year, month, _ := start.Date()
 	switch period {
 	case "MONTH":
 		month++
@@ -573,7 +573,7 @@ func addBillingPeriod(start time.Time, period string, anchorDay int) (time.Time,
 		return time.Time{}, errors.New("invalid subscription billing period")
 	}
 	lastDay := time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
-	day = anchorDay
+	day := anchorDay
 	if day > lastDay {
 		day = lastDay
 	}
