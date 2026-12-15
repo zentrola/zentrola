@@ -282,6 +282,7 @@ type Resource struct {
 	LastErrorAt           *time.Time                `json:"lastErrorAt"`
 	LastHTTPStatus        *int32                    `json:"lastHttpStatus"`
 	LastErrorCode         *string                   `json:"lastErrorCode"`
+	LastSuccessAt         *time.Time                `json:"lastSuccessAt"`
 	CredentialConfigured  bool                      `json:"credentialConfigured"`
 	SubscriptionPrice     *SubscriptionPriceSummary `json:"subscriptionPrice"`
 	CreatedAt             time.Time                 `json:"createdAt"`

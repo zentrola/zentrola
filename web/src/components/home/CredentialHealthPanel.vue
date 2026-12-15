@@ -33,34 +33,68 @@ function health(resource: Resource): {
   state: HealthState
   reason: string
   checkedAt: string | null
+  timeLabel: string
 } {
   const check = props.checks[resource.id]
   if (!resource.isEnabled)
-    return { state: 'unavailable', reason: t('home.credentialDisabled'), checkedAt: null }
-  if (!resource.credentialConfigured)
-    return { state: 'unavailable', reason: t('home.credentialNotConfigured'), checkedAt: null }
-  if (resource.effectiveAt && Date.parse(resource.effectiveAt) > Date.now())
-    return { state: 'unavailable', reason: t('home.credentialNotEffective'), checkedAt: null }
-  if (resource.expiresAt && Date.parse(resource.expiresAt) <= Date.now())
-    return { state: 'unavailable', reason: t('home.credentialExpired'), checkedAt: null }
-  if (check)
     return {
-      state: check.result.ok ? 'available' : 'unavailable',
-      reason: connectionResultMessage(check.result, resource),
-      checkedAt: check.checkedAt,
+      state: 'unavailable',
+      reason: t('home.credentialDisabled'),
+      checkedAt: null,
+      timeLabel: '',
+    }
+  if (!resource.credentialConfigured)
+    return {
+      state: 'unavailable',
+      reason: t('home.credentialNotConfigured'),
+      checkedAt: null,
+      timeLabel: '',
+    }
+  if (resource.effectiveAt && Date.parse(resource.effectiveAt) > Date.now())
+    return {
+      state: 'unavailable',
+      reason: t('home.credentialNotEffective'),
+      checkedAt: null,
+      timeLabel: '',
+    }
+  if (resource.expiresAt && Date.parse(resource.expiresAt) <= Date.now())
+    return {
+      state: 'unavailable',
+      reason: t('home.credentialExpired'),
+      checkedAt: null,
+      timeLabel: '',
     }
   if (resource.runtimeStatus === 'BLOCKED')
     return {
       state: 'unavailable',
       reason: blockedResourceReason(resource),
       checkedAt: resource.lastErrorAt,
+      timeLabel: t('home.credentialLastFailure'),
     }
   if (resourceQuotaExhausted(resource))
     return {
       state: 'unavailable',
       reason: t('home.credentialQuotaExhausted'),
       checkedAt: resource.quotaCheckedAt,
+      timeLabel: t('home.credentialLastQuotaCheck'),
     }
+  if (check)
+    return {
+      state: check.result.ok ? 'available' : 'unavailable',
+      reason: connectionResultMessage(check.result, resource),
+      checkedAt: check.checkedAt,
+      timeLabel: t('home.credentialLastManualCheck'),
+    }
+  if (resource.lastSuccessAt) {
+    const age = Date.now() - Date.parse(resource.lastSuccessAt)
+    if (age >= 0 && age < 24 * 60 * 60 * 1000)
+      return {
+        state: 'available',
+        reason: t('home.credentialRecentSuccess'),
+        checkedAt: resource.lastSuccessAt,
+        timeLabel: t('home.credentialLastSuccess'),
+      }
+  }
   if (
     resource.authType === 'SUBSCRIPTION' &&
     resource.quotaCheckedAt &&
@@ -68,14 +102,25 @@ function health(resource: Resource): {
   ) {
     const age = Date.now() - Date.parse(resource.quotaCheckedAt)
     if (age >= 0 && age < 24 * 60 * 60 * 1000)
-      return { state: 'available', reason: '', checkedAt: resource.quotaCheckedAt }
+      return {
+        state: 'available',
+        reason: t('home.credentialRecentQuotaCheck'),
+        checkedAt: resource.quotaCheckedAt,
+        timeLabel: t('home.credentialLastQuotaCheck'),
+      }
     return {
       state: 'unknown',
       reason: t('home.credentialCheckExpired'),
       checkedAt: resource.quotaCheckedAt,
+      timeLabel: t('home.credentialLastQuotaCheck'),
     }
   }
-  return { state: 'unknown', reason: t('home.credentialUnverifiedHint'), checkedAt: null }
+  return {
+    state: 'unknown',
+    reason: t('home.credentialUnverifiedHint'),
+    checkedAt: null,
+    timeLabel: '',
+  }
 }
 
 function canCheck(provider: Provider, resource: Resource) {
@@ -161,10 +206,9 @@ function checkLabel(resource: Resource) {
                   >
                     {{ resource.lastErrorCode }}
                   </code>
-                  <small
-                    >{{ t('home.credentialLastChecked') }}
-                    {{ date(health(resource).checkedAt) }}</small
-                  >
+                  <small v-if="health(resource).checkedAt">
+                    {{ health(resource).timeLabel }} {{ date(health(resource).checkedAt) }}
+                  </small>
                   <small
                     v-if="checkErrors[resource.id]"
                     class="credential-check-error"

@@ -151,10 +151,10 @@ test.describe('首页', () => {
     await expect(page.getByText('用户 Token 消耗排行')).toBeVisible()
     await expect(page.getByText('模型请求排行')).toBeVisible()
     await expect(page.getByText('服务商调用排行')).toBeVisible()
-    const health = page.getByRole('region', { name: '服务健康度' })
+    const health = page.getByRole('region', { name: '服务账号状态' })
     await expect(health.locator('.credential-health-head .credential-health-legend')).toBeVisible()
     await expect(health.getByText('DeepSeek Key')).toBeVisible()
-    await expect(health.getByText('待验证', { exact: true }).first()).toBeVisible()
+    await expect(health.getByText('待确认', { exact: true }).first()).toBeVisible()
     await expect(health.locator('.credential-health-dot-button')).toHaveClass(/is-unknown/)
     await expect(page.getByRole('region', { name: '当前模型服务商' })).toHaveCount(0)
     await expect(page.locator('.access-panel').getByText('OpenAI', { exact: true })).toBeVisible()
@@ -271,8 +271,91 @@ test.describe('首页', () => {
     const state = await fixture(page)
     state.providers.forEach((provider) => (provider.status = 'DISABLED'))
     await signIn(page, 'home')
-    await expect(page.getByRole('region', { name: '服务健康度' })).toContainText('暂无已启用服务商')
+    await expect(page.getByRole('region', { name: '服务账号状态' })).toContainText(
+      '暂无已启用服务商',
+    )
     await expect(page.getByRole('heading', { name: '用户 Token 消耗排行' })).toBeVisible()
+  })
+
+  test('首页根据近期成功请求展示账号状态及依据，不自动探测上游', async ({ page }) => {
+    const state = await fixture(page)
+    const recent = new Date(Date.now() - 5 * 60 * 1000).toISOString()
+    const old = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()
+    for (const [id, name, lastSuccessAt, runtimeStatus] of [
+      ['88', '近期调用账号', recent, 'HEALTHY'],
+      ['89', '久未调用账号', old, 'HEALTHY'],
+      ['90', '已阻断账号', recent, 'BLOCKED'],
+    ]) {
+      state.resources.push({
+        id,
+        name,
+        providerId: '81',
+        authType: 'API_KEY',
+        authAdapter: 'API_KEY',
+        priority: Number(id),
+        isEnabled: true,
+        credentialConfigured: true,
+        quotaStatus: 'UNKNOWN',
+        quotaCheckedAt: null,
+        lastSuccessAt,
+        runtimeStatus,
+        blockedReason: runtimeStatus === 'BLOCKED' ? 'AUTH' : null,
+        lastErrorAt: runtimeStatus === 'BLOCKED' ? recent : null,
+        createdAt: stamp,
+        updatedAt: stamp,
+      })
+    }
+    const probes: string[] = []
+    const pageErrors: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('/test-connection')) probes.push(request.url())
+    })
+    page.on('pageerror', (error) => pageErrors.push(error.message))
+    const resourcesResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/resources'),
+    )
+    await signIn(page, 'home')
+    expect((await resourcesResponse).status()).toBe(200)
+
+    const health = page.getByRole('region', { name: '服务账号状态' })
+    const legend = health.locator('.credential-health-legend')
+    await expect(legend).toContainText('近期可用')
+    await expect(legend).toContainText('已知不可用')
+    await expect(legend).toContainText('待确认')
+    const recentAccount = health
+      .locator('.credential-health-item')
+      .filter({ hasText: '近期调用账号' })
+    const oldAccount = health.locator('.credential-health-item').filter({ hasText: '久未调用账号' })
+    const blockedAccount = health
+      .locator('.credential-health-item')
+      .filter({ hasText: '已阻断账号' })
+    await expect(recentAccount.locator('.credential-health-dot-button')).toHaveClass(/is-available/)
+    await expect(oldAccount.locator('.credential-health-dot-button')).toHaveClass(/is-unknown/)
+    await expect(blockedAccount.locator('.credential-health-dot-button')).toHaveClass(
+      /is-unavailable/,
+    )
+    await recentAccount.locator('.credential-health-dot-button').hover()
+    await expect(recentAccount.getByRole('tooltip')).toContainText('近 24 小时有成功业务请求')
+    await expect(recentAccount.getByRole('tooltip')).toContainText('最近成功请求：')
+    await oldAccount.locator('.credential-health-dot-button').hover()
+    await expect(oldAccount.getByRole('tooltip')).toContainText('近 24 小时没有成功请求')
+    expect(probes).toEqual([])
+    expect(pageErrors).toEqual([])
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true)
+    await page.setViewportSize({ width: 375, height: 812 })
+    await recentAccount.locator('.credential-health-dot-button').hover()
+    await expect(recentAccount.getByRole('tooltip')).toBeVisible()
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true)
+    await mkdir('../.cache/web-visual', { recursive: true })
+    await page.screenshot({
+      path: '../.cache/web-visual/home-account-status-mobile.png',
+      fullPage: true,
+    })
   })
 
   test('凭据状态加载失败时提示并允许重试', async ({ page }) => {
@@ -285,15 +368,15 @@ test.describe('首页', () => {
       else await route.fallback()
     })
     await signIn(page, 'home')
-    const alert = page.getByRole('region', { name: '服务健康度' }).getByRole('alert')
+    const alert = page.getByRole('region', { name: '服务账号状态' }).getByRole('alert')
     await expect(alert).toBeVisible()
     await alert.getByRole('button', { name: '重试' }).click()
-    await expect(page.getByRole('region', { name: '服务健康度' })).toContainText('DeepSeek')
+    await expect(page.getByRole('region', { name: '服务账号状态' })).toContainText('DeepSeek')
     await expect(alert).toHaveCount(0)
     expect(attempts).toBe(2)
   })
 
-  test('服务健康度按凭据展示失败原因并可逐项检查', async ({ page }) => {
+  test('服务账号状态按凭据展示失败原因并可逐项检查', async ({ page }) => {
     const state = await fixture(page)
     state.resources.push(
       {
@@ -332,7 +415,7 @@ test.describe('首页', () => {
       },
     )
     await signIn(page, 'home')
-    const health = page.getByRole('region', { name: '服务健康度' })
+    const health = page.getByRole('region', { name: '服务账号状态' })
     await expect(health.locator('.credential-health-head .credential-health-legend')).toBeVisible()
     await expect(health.getByText('订阅号 A')).toBeVisible()
     await expect(health.getByText('API Key B')).toBeVisible()
@@ -368,7 +451,7 @@ test.describe('首页', () => {
     })
     await apiKey.getByRole('button', { name: '检查 API Key B 的连通性' }).click()
     await expect(apiKey.locator('.credential-health-dot-button')).toHaveClass(/is-available/)
-    await expect(apiKey.getByRole('tooltip')).toContainText('可用')
+    await expect(apiKey.getByRole('tooltip')).toContainText('近期可用')
     await page.setViewportSize({ width: 390, height: 844 })
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -400,7 +483,7 @@ test.describe('首页', () => {
     })
     await signIn(page, 'home')
 
-    const health = page.getByRole('region', { name: '服务健康度' })
+    const health = page.getByRole('region', { name: '服务账号状态' })
     const provider = health.locator('.credential-health-group h3')
     const item = health.locator('.credential-health-item')
     const name = item.locator('.credential-health-name')

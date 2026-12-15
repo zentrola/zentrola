@@ -73,6 +73,14 @@ export function handleResources(ctx: MockContext): MockResult {
   }
   if (segments[2] === 'test-connection') {
     const resource = resources.find((candidate) => candidate.id === segments[1])
+    if (resource && !flags.failedTest) {
+      resource.runtimeStatus = 'HEALTHY'
+      resource.blockedReason = null
+      resource.blockedAt = null
+      resource.lastErrorAt = null
+      resource.lastHttpStatus = null
+      resource.lastErrorCode = null
+    }
     const providerModelMappingId = url.searchParams.get('providerModelMappingId')
     const testedMapping = [...providerMappings.values()]
       .flat()
