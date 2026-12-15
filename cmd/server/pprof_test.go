@@ -80,6 +80,20 @@ func TestStartPprofStopReleasesPort(t *testing.T) {
 		t.Fatalf("startPprof: %v", err)
 	}
 	stop(t.Context())
+	// 停止后不应再响应请求。
+	client := &http.Client{Timeout: 2 * time.Second}
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/debug/pprof/", nil)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	if response, err := client.Do(request); err == nil {
+		if closeErr := response.Body.Close(); closeErr != nil {
+			t.Errorf("cannot close the response body: %v", closeErr)
+		}
+		t.Fatal("pprof server is still serving after stop")
+	}
+	// stop 返回时监听器必须已经关闭：Serve 在它自己的 goroutine 里才关监听器，
+	// 不等它退出就返回会让端口仍被占用。
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Fatalf("port %s was not released after stop: %v", addr, err)

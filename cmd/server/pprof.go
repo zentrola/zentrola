@@ -49,7 +49,9 @@ func startPprof(addr string, logger *slog.Logger) (func(context.Context), error)
 		// 不设 WriteTimeout：CPU profile 与 trace 要按 seconds 参数持续采样，写超时会截断结果。
 		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
+	served := make(chan struct{})
 	go func() {
+		defer close(served)
 		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("pprof server stopped", "error", err)
 		}
@@ -59,6 +61,12 @@ func startPprof(addr string, logger *slog.Logger) (func(context.Context), error)
 	return func(ctx context.Context) {
 		if err := server.Shutdown(ctx); err != nil {
 			_ = server.Close()
+		}
+		// Serve 在返回前才关闭监听器，而它跑在上面的 goroutine 里：不等它退出就返回，
+		// 调用方以为端口已释放，实际可能还占着。
+		select {
+		case <-served:
+		case <-ctx.Done():
 		}
 	}, nil
 }
