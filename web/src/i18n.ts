@@ -1365,6 +1365,8 @@ export const i18n = createI18n({
         SUBSCRIPTION_ADAPTER_UNAVAILABLE: '当前服务商不支持该订阅认证方式。',
         UPSTREAM_MODEL_UNAVAILABLE: '上游模型不存在或当前账号无权使用。',
         UPSTREAM_REQUEST_REJECTED: '上游拒绝了请求，请检查模型和请求参数。',
+        MODEL_CATALOG_REQUEST_REJECTED:
+          '上游拒绝了模型目录请求（HTTP 400）。请检查凭证、代理或接口配置。',
         UPSTREAM_TIMEOUT: '上游连接超时。',
         UPSTREAM_UNAVAILABLE: '上游服务暂不可用。',
         CODEX_APP_SERVER_UNAVAILABLE:
