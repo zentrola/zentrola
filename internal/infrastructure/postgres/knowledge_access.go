@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	gw "github.com/zentrola/zentrola/internal/application/gateway"
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"
 	mgmt "github.com/zentrola/zentrola/internal/application/management"
@@ -25,7 +26,7 @@ func (s *KnowledgeStore) ReadAsCaller(ctx context.Context, fn func(kb.CallerRead
 	if err != nil {
 		return s.knowledgeError(ctx, "begin_caller_transaction", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	session := knowledgeCallerSession{&knowledgeSession{q: dbgen.New(tx), actor: admin.Identity{}, store: s}}
 	if err := fn(session); err != nil {
 		return s.knowledgeError(ctx, "execute_caller_callback", err)

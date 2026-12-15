@@ -24,6 +24,12 @@ AND EXISTS(
             AND (r.quota_status IN ('AVAILABLE','NEAR_LIMIT')
                 OR (r.quota_status='EXHAUSTED' AND r.quota_resets_at IS NOT NULL AND r.quota_resets_at<=now()))))
     WHERE pm.model_id=m.id AND NOT pm.is_deleted
+      -- 只列出调用方所属分组授权了服务商的模型，与实际可路由一致。
+      AND EXISTS(SELECT 1 FROM principal_group_membership pgm JOIN principal_group pgg ON pgg.id=pgm.group_id
+          JOIN principal_group_provider_permission ppp ON ppp.group_id=pgg.id
+          WHERE pgm.principal_id=$1
+            AND NOT pgm.is_deleted AND NOT pgg.is_deleted AND pgg.status='ACTIVE'
+            AND NOT ppp.is_deleted AND ppp.provider_id=p.id)
 )
 AND EXISTS(SELECT 1 FROM principal_group_membership pg JOIN principal_group g ON g.id=pg.group_id
 JOIN principal_group_model_permission gp ON gp.group_id=g.id
@@ -90,6 +96,15 @@ func (q *Queries) BlockGatewayResource(ctx context.Context, arg BlockGatewayReso
 }
 
 const gatewayCandidates = `-- name: GatewayCandidates :many
+WITH allowed_provider AS (
+    SELECT DISTINCT permission.provider_id
+    FROM principal_group_membership membership
+    JOIN principal_group g
+        ON g.id=membership.group_id AND NOT g.is_deleted AND g.status='ACTIVE'
+    JOIN principal_group_provider_permission permission
+        ON permission.group_id=g.id AND NOT permission.is_deleted
+    WHERE membership.principal_id=$2 AND NOT membership.is_deleted
+)
 SELECT pm.id AS provider_model_id,pm.provider_id,p.provider_name,pm.upstream_model_code,pe.base_url,pe.protocol_type,pe.network_scope,
        p.proxy_enabled,p.proxy_url_ciphertext,p.proxy_url_nonce,p.proxy_url_key_version,
        p.proxy_headers_ciphertext,p.proxy_headers_nonce,p.proxy_headers_key_version,
@@ -107,14 +122,16 @@ JOIN provider_credential r ON r.provider_id=p.id
          OR (r.quota_status='EXHAUSTED' AND r.quota_resets_at IS NOT NULL AND r.quota_resets_at<=now()))
 WHERE pm.model_id=$1 AND NOT pm.is_deleted
   AND NOT p.is_deleted AND p.status='ACTIVE'
+  AND ($2::bigint=0 OR pm.provider_id IN (SELECT provider_id FROM allowed_provider))
 ORDER BY pm.priority,pm.provider_id,
-    CASE WHEN pe.protocol_type=$2 THEN 0 ELSE 1 END,
+    CASE WHEN pe.protocol_type=$3 THEN 0 ELSE 1 END,
     CASE WHEN r.auth_type='SUBSCRIPTION' THEN 0 ELSE 1 END,
     r.priority,pm.id,r.id
 `
 
 type GatewayCandidatesParams struct {
 	ModelID           int64
+	PrincipalID       int64
 	PreferredProtocol string
 }
 
@@ -149,8 +166,11 @@ type GatewayCandidatesRow struct {
 	KeyVersion             int32
 }
 
+// 按调用方所属分组筛选候选服务商：Default Deny，多组取并集。
+// principal_id 传 0 表示知识库向量化、重排序与视觉转写等内部调用，这些调用走内置 SYSTEM 主体、
+// 不属于任何分组，不做分组服务商过滤。
 func (q *Queries) GatewayCandidates(ctx context.Context, arg GatewayCandidatesParams) ([]GatewayCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, gatewayCandidates, arg.ModelID, arg.PreferredProtocol)
+	rows, err := q.db.Query(ctx, gatewayCandidates, arg.ModelID, arg.PrincipalID, arg.PreferredProtocol)
 	if err != nil {
 		return nil, err
 	}
@@ -310,6 +330,30 @@ func (q *Queries) GatewayModel(ctx context.Context, modelCode string) (GatewayMo
 	return i, err
 }
 
+const gatewayProviderQuotaExhausted = `-- name: GatewayProviderQuotaExhausted :one
+SELECT COUNT(*) > 0 AND COALESCE(BOOL_AND(
+    r.is_enabled AND r.runtime_status='HEALTHY'
+    AND (r.effective_at IS NULL OR r.effective_at<=now())
+    AND (r.expires_at IS NULL OR r.expires_at>now())
+    AND r.auth_type='SUBSCRIPTION' AND r.quota_status='EXHAUSTED'
+    AND (r.quota_resets_at IS NULL OR r.quota_resets_at>now())
+), false)
+FROM provider_model pm
+JOIN provider p ON p.id=pm.provider_id AND NOT p.is_deleted AND p.status='ACTIVE'
+JOIN provider_endpoint pe ON pe.provider_id=p.id AND pe.protocol_type IN ('OPENAI','ANTHROPIC')
+JOIN provider_credential r ON r.provider_id=p.id AND NOT r.is_deleted
+WHERE pm.model_id=$1 AND NOT pm.is_deleted
+`
+
+// 只有该模型关联的非删除账号全部因订阅额度耗尽而不可用时，才返回明确的额度错误。
+// 停用、过期、被封锁或 API Key 账号混在其中时，保留通用不可用错误，避免误报。
+func (q *Queries) GatewayProviderQuotaExhausted(ctx context.Context, modelID int64) (*bool, error) {
+	row := q.db.QueryRow(ctx, gatewayProviderQuotaExhausted, modelID)
+	var column_1 *bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const gatewayRerankModel = `-- name: GatewayRerankModel :one
 SELECT id,model_code,display_name,status,model_type
 FROM model WHERE id=$1 AND NOT is_deleted
@@ -369,11 +413,26 @@ SELECT EXISTS(
     JOIN provider_endpoint pe ON pe.provider_id=p.id AND pe.protocol_type IN ('OPENAI','ANTHROPIC')
     WHERE pm.model_id=$1 AND NOT pm.is_deleted
       AND NOT p.is_deleted AND p.status='ACTIVE'
+      AND ($2::bigint=0 OR EXISTS(
+          SELECT 1
+          FROM principal_group_membership membership
+          JOIN principal_group g
+              ON g.id=membership.group_id AND NOT g.is_deleted AND g.status='ACTIVE'
+          JOIN principal_group_provider_permission permission
+              ON permission.group_id=g.id AND NOT permission.is_deleted
+          WHERE membership.principal_id=$2 AND NOT membership.is_deleted
+            AND permission.provider_id=pm.provider_id))
 )
 `
 
-func (q *Queries) GatewayRouteExists(ctx context.Context, modelID int64) (bool, error) {
-	row := q.db.QueryRow(ctx, gatewayRouteExists, modelID)
+type GatewayRouteExistsParams struct {
+	ModelID     int64
+	PrincipalID int64
+}
+
+// 与 GatewayCandidates 用同一套分组服务商过滤，否则调用方会拿到与实际不符的错误码。
+func (q *Queries) GatewayRouteExists(ctx context.Context, arg GatewayRouteExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, gatewayRouteExists, arg.ModelID, arg.PrincipalID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -422,6 +481,34 @@ func (q *Queries) GatewayTokenQuotaConfiguration(ctx context.Context, arg Gatewa
 	row := q.db.QueryRow(ctx, gatewayTokenQuotaConfiguration, arg.ModelID, arg.PrincipalID)
 	var i GatewayTokenQuotaConfigurationRow
 	err := row.Scan(&i.MonthlyTokenLimit, &i.GroupQuotas)
+	return i, err
+}
+
+const gatewayVisionModel = `-- name: GatewayVisionModel :one
+SELECT id,model_code,display_name,status,model_type,(input_modalities @> '["IMAGE"]'::jsonb)::boolean AS supports_image
+FROM model WHERE id=$1 AND NOT is_deleted
+`
+
+type GatewayVisionModelRow struct {
+	ID            int64
+	ModelCode     string
+	DisplayName   string
+	Status        string
+	ModelType     string
+	SupportsImage bool
+}
+
+func (q *Queries) GatewayVisionModel(ctx context.Context, id int64) (GatewayVisionModelRow, error) {
+	row := q.db.QueryRow(ctx, gatewayVisionModel, id)
+	var i GatewayVisionModelRow
+	err := row.Scan(
+		&i.ID,
+		&i.ModelCode,
+		&i.DisplayName,
+		&i.Status,
+		&i.ModelType,
+		&i.SupportsImage,
+	)
 	return i, err
 }
 
@@ -528,6 +615,10 @@ AND EXISTS(SELECT 1 FROM principal_group_membership pg JOIN principal_group g ON
 JOIN principal_group_model_permission gp ON gp.group_id=g.id
 WHERE pg.principal_id=$1
 AND NOT pg.is_deleted AND NOT g.is_deleted AND g.status='ACTIVE' AND NOT gp.is_deleted AND gp.model_id=m.id)
+AND EXISTS(SELECT 1 FROM principal_group_membership pgm JOIN principal_group pgg ON pgg.id=pgm.group_id
+JOIN principal_group_provider_permission ppp ON ppp.group_id=pgg.id
+WHERE pgm.principal_id=$1
+AND NOT pgm.is_deleted AND NOT pgg.is_deleted AND pgg.status='ACTIVE' AND NOT ppp.is_deleted AND ppp.provider_id=p.id)
 ORDER BY m.model_code,pm.priority,p.id,CASE pe.protocol_type WHEN 'OPENAI' THEN 0 ELSE 1 END,pm.id
 `
 
@@ -537,6 +628,7 @@ type OpenAIModelsRow struct {
 	ProviderCode string
 }
 
+// 只列出调用方所属分组授权了服务商的模型，与实际可路由一致。
 func (q *Queries) OpenAIModels(ctx context.Context, principalID int64) ([]OpenAIModelsRow, error) {
 	rows, err := q.db.Query(ctx, openAIModels, principalID)
 	if err != nil {

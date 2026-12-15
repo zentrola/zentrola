@@ -116,6 +116,20 @@ func (q *Queries) CountManageGroupModels(ctx context.Context, groupID int64) (in
 	return column_1, err
 }
 
+const countManageGroupProviders = `-- name: CountManageGroupProviders :one
+SELECT COUNT(*)::bigint
+FROM provider p
+JOIN principal_group_provider_permission g ON g.provider_id=p.id
+WHERE g.group_id=$1 AND NOT g.is_deleted AND NOT p.is_deleted
+`
+
+func (q *Queries) CountManageGroupProviders(ctx context.Context, groupID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countManageGroupProviders, groupID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countManageGroups = `-- name: CountManageGroups :one
 SELECT COUNT(*)::bigint FROM principal_group
 WHERE is_deleted=false
@@ -619,7 +633,7 @@ func (q *Queries) ManageClearPrincipalTokenQuota(ctx context.Context, arg Manage
 }
 
 const manageCountKnowledgeBasesUsingModel = `-- name: ManageCountKnowledgeBasesUsingModel :one
-SELECT count(*) FROM knowledge_base WHERE (embedding_model_id=$1 OR rerank_model_id=$1) AND NOT is_deleted
+SELECT count(*) FROM knowledge_base WHERE (embedding_model_id=$1 OR rerank_model_id=$1 OR vision_model_id=$1) AND NOT is_deleted
 `
 
 func (q *Queries) ManageCountKnowledgeBasesUsingModel(ctx context.Context, embeddingModelID int64) (int64, error) {
@@ -1002,6 +1016,22 @@ func (q *Queries) ManageDeleteGroupModels(ctx context.Context, arg ManageDeleteG
 	return err
 }
 
+const manageDeleteGroupProviders = `-- name: ManageDeleteGroupProviders :exec
+UPDATE principal_group_provider_permission SET is_deleted=true,updated_by=$2,updated_at=$3
+WHERE group_id=$1 AND NOT is_deleted
+`
+
+type ManageDeleteGroupProvidersParams struct {
+	GroupID   int64
+	UpdatedBy string
+	UpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) ManageDeleteGroupProviders(ctx context.Context, arg ManageDeleteGroupProvidersParams) error {
+	_, err := q.db.Exec(ctx, manageDeleteGroupProviders, arg.GroupID, arg.UpdatedBy, arg.UpdatedAt)
+	return err
+}
+
 const manageDeleteMember = `-- name: ManageDeleteMember :exec
 UPDATE principal SET is_deleted=true,status='DISABLED',updated_by=$2,updated_at=$3
 WHERE id=$1 AND is_deleted=false AND principal_type='MEMBER'
@@ -1156,6 +1186,22 @@ func (q *Queries) ManageDeleteProviderMappings(ctx context.Context, arg ManageDe
 	return err
 }
 
+const manageDeleteProviderPermissions = `-- name: ManageDeleteProviderPermissions :exec
+UPDATE principal_group_provider_permission SET is_deleted=true,updated_by=$2,updated_at=$3
+WHERE provider_id=$1 AND NOT is_deleted
+`
+
+type ManageDeleteProviderPermissionsParams struct {
+	ProviderID int64
+	UpdatedBy  string
+	UpdatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) ManageDeleteProviderPermissions(ctx context.Context, arg ManageDeleteProviderPermissionsParams) error {
+	_, err := q.db.Exec(ctx, manageDeleteProviderPermissions, arg.ProviderID, arg.UpdatedBy, arg.UpdatedAt)
+	return err
+}
+
 const manageDeleteProviderResources = `-- name: ManageDeleteProviderResources :exec
 UPDATE provider_credential
 SET is_deleted=true,updated_by=$2,updated_at=$3
@@ -1244,6 +1290,30 @@ func (q *Queries) ManageGrantModel(ctx context.Context, arg ManageGrantModelPara
 		arg.ID,
 		arg.GroupID,
 		arg.ModelID,
+		arg.CreatedBy,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const manageGrantProvider = `-- name: ManageGrantProvider :exec
+INSERT INTO principal_group_provider_permission(id,group_id,provider_id,created_by,updated_by,created_at,updated_at)
+VALUES($1,$2,$3,$4,$4,$5,$5)
+`
+
+type ManageGrantProviderParams struct {
+	ID         int64
+	GroupID    int64
+	ProviderID int64
+	CreatedBy  string
+	CreatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) ManageGrantProvider(ctx context.Context, arg ManageGrantProviderParams) error {
+	_, err := q.db.Exec(ctx, manageGrantProvider,
+		arg.ID,
+		arg.GroupID,
+		arg.ProviderID,
 		arg.CreatedBy,
 		arg.CreatedAt,
 	)
@@ -1466,6 +1536,52 @@ func (q *Queries) ManageGroupModels(ctx context.Context, arg ManageGroupModelsPa
 			&i.SupportsCustomDimensions,
 			&i.MaxInputTokens,
 			&i.PublisherProviderName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const manageGroupProviders = `-- name: ManageGroupProviders :many
+SELECT p.id,p.provider_code,p.provider_name,p.status
+FROM provider p
+JOIN principal_group_provider_permission g ON g.provider_id=p.id
+WHERE g.group_id=$1 AND NOT g.is_deleted AND NOT p.is_deleted AND (p.id<$2 OR $2=0)
+ORDER BY p.id DESC LIMIT $3
+`
+
+type ManageGroupProvidersParams struct {
+	GroupID int64
+	ID      int64
+	Limit   int32
+}
+
+type ManageGroupProvidersRow struct {
+	ID           int64
+	ProviderCode string
+	ProviderName string
+	Status       string
+}
+
+func (q *Queries) ManageGroupProviders(ctx context.Context, arg ManageGroupProvidersParams) ([]ManageGroupProvidersRow, error) {
+	rows, err := q.db.Query(ctx, manageGroupProviders, arg.GroupID, arg.ID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ManageGroupProvidersRow{}
+	for rows.Next() {
+		var i ManageGroupProvidersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProviderCode,
+			&i.ProviderName,
+			&i.Status,
 		); err != nil {
 			return nil, err
 		}
@@ -2382,6 +2498,22 @@ func (q *Queries) ManageProviderModelCounts(ctx context.Context, providerIds []i
 	return items, nil
 }
 
+const manageProviderPermissionExists = `-- name: ManageProviderPermissionExists :one
+SELECT EXISTS(SELECT 1 FROM principal_group_provider_permission WHERE group_id=$1 AND provider_id=$2 AND NOT is_deleted)
+`
+
+type ManageProviderPermissionExistsParams struct {
+	GroupID    int64
+	ProviderID int64
+}
+
+func (q *Queries) ManageProviderPermissionExists(ctx context.Context, arg ManageProviderPermissionExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, manageProviderPermissionExists, arg.GroupID, arg.ProviderID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const manageProviderStatus = `-- name: ManageProviderStatus :exec
 UPDATE provider SET status=$2,updated_by=$3,updated_at=$4 WHERE id=$1 AND is_deleted=false
 `
@@ -2401,6 +2533,29 @@ func (q *Queries) ManageProviderStatus(ctx context.Context, arg ManageProviderSt
 		arg.UpdatedAt,
 	)
 	return err
+}
+
+const manageProviderSummary = `-- name: ManageProviderSummary :one
+SELECT id,provider_code,provider_name,status FROM provider WHERE id=$1 AND NOT is_deleted
+`
+
+type ManageProviderSummaryRow struct {
+	ID           int64
+	ProviderCode string
+	ProviderName string
+	Status       string
+}
+
+func (q *Queries) ManageProviderSummary(ctx context.Context, id int64) (ManageProviderSummaryRow, error) {
+	row := q.db.QueryRow(ctx, manageProviderSummary, id)
+	var i ManageProviderSummaryRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProviderCode,
+		&i.ProviderName,
+		&i.Status,
+	)
+	return i, err
 }
 
 const manageProviders = `-- name: ManageProviders :many
@@ -2622,7 +2777,8 @@ SELECT r.id,r.provider_id,r.resource_name,r.is_enabled,r.auth_type,r.auth_adapte
        COALESCE(price.currency,'') AS subscription_price_currency,
        price.period_amount AS subscription_period_amount,
        COALESCE(price.billing_period,'') AS subscription_billing_period,
-       price.effective_at AS subscription_price_effective_at
+       price.effective_at AS subscription_price_effective_at,
+       recent_success.completed_at AS last_success_at
 FROM provider_credential r
 LEFT JOIN LATERAL (
     SELECT currency,period_amount,billing_period,effective_at
@@ -2631,12 +2787,21 @@ LEFT JOIN LATERAL (
     ORDER BY effective_at DESC,id DESC
     LIMIT 1
 ) price ON r.auth_type='SUBSCRIPTION'
+LEFT JOIN LATERAL (
+    SELECT u.completed_at
+    FROM usage_record u
+    WHERE u.provider_credential_id=r.id AND u.usage_scene='MODEL_GATEWAY'
+      AND u.status='SUCCESS' AND u.started_at>=$3::timestamptz
+    ORDER BY u.started_at DESC,u.completed_at DESC
+    LIMIT 1
+) recent_success ON true
 WHERE r.is_deleted=false AND (r.id<$1 OR $1=0) ORDER BY r.id DESC LIMIT $2
 `
 
 type ManageResourcesParams struct {
-	ID    int64
-	Limit int32
+	ID          int64
+	Limit       int32
+	RecentSince pgtype.Timestamptz
 }
 
 type ManageResourcesRow struct {
@@ -2670,10 +2835,11 @@ type ManageResourcesRow struct {
 	SubscriptionPeriodAmount     pgtype.Numeric
 	SubscriptionBillingPeriod    string
 	SubscriptionPriceEffectiveAt pgtype.Timestamptz
+	LastSuccessAt                pgtype.Timestamptz
 }
 
 func (q *Queries) ManageResources(ctx context.Context, arg ManageResourcesParams) ([]ManageResourcesRow, error) {
-	rows, err := q.db.Query(ctx, manageResources, arg.ID, arg.Limit)
+	rows, err := q.db.Query(ctx, manageResources, arg.ID, arg.Limit, arg.RecentSince)
 	if err != nil {
 		return nil, err
 	}
@@ -2712,6 +2878,7 @@ func (q *Queries) ManageResources(ctx context.Context, arg ManageResourcesParams
 			&i.SubscriptionPeriodAmount,
 			&i.SubscriptionBillingPeriod,
 			&i.SubscriptionPriceEffectiveAt,
+			&i.LastSuccessAt,
 		); err != nil {
 			return nil, err
 		}
@@ -2807,6 +2974,28 @@ func (q *Queries) ManageRevokeModel(ctx context.Context, arg ManageRevokeModelPa
 	_, err := q.db.Exec(ctx, manageRevokeModel,
 		arg.GroupID,
 		arg.ModelID,
+		arg.UpdatedBy,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const manageRevokeProvider = `-- name: ManageRevokeProvider :exec
+UPDATE principal_group_provider_permission SET is_deleted=true,updated_by=$3,updated_at=$4
+WHERE group_id=$1 AND provider_id=$2 AND NOT is_deleted
+`
+
+type ManageRevokeProviderParams struct {
+	GroupID    int64
+	ProviderID int64
+	UpdatedBy  string
+	UpdatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) ManageRevokeProvider(ctx context.Context, arg ManageRevokeProviderParams) error {
+	_, err := q.db.Exec(ctx, manageRevokeProvider,
+		arg.GroupID,
+		arg.ProviderID,
 		arg.UpdatedBy,
 		arg.UpdatedAt,
 	)

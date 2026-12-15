@@ -26,7 +26,7 @@ const nodes = computed(() => flattenCategories(props.categories))
     wide
     @close="emit('close')"
   >
-    <p v-if="loading" class="kb-hint">{{ t('common.loading') }}</p>
+    <p v-if="loading" class="hint">{{ t('common.loading') }}</p>
     <form
       v-else
       id="kb-article-form"
@@ -81,7 +81,7 @@ const nodes = computed(() => flattenCategories(props.categories))
               spellcheck="false"
               :disabled="busy"
             />
-            <p id="kb-article-content-hint" class="kb-hint">
+            <p id="kb-article-content-hint" class="hint">
               {{ t('knowledge.article.contentHint') }}
             </p>
           </div>

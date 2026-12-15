@@ -12,6 +12,7 @@ import (
 	"time"
 
 	redis "github.com/redis/go-redis/v9"
+
 	"github.com/zentrola/zentrola/internal/application/gateway"
 	"github.com/zentrola/zentrola/internal/infrastructure/redisbreaker"
 )
@@ -173,7 +174,7 @@ func (s *State) acquireLock(ctx context.Context, key string, ttl time.Duration) 
 		return nil, false, nil
 	}
 	return func() {
-		releaseCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
 		_ = releaseLockScript.Run(releaseCtx, s.client, []string{key}, owner).Err()
 	}, true, nil

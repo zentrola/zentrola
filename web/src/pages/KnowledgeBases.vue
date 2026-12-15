@@ -6,6 +6,7 @@ import { t } from '../i18n'
 import {
   knowledgeApi,
   type KnowledgeBase,
+  type ParsingConfig,
   type ReindexEstimate,
   type RetrievalConfig,
   type VectorConfig,
@@ -56,6 +57,8 @@ const { busy, run } = useAction()
 
 const models = ref<Model[]>([])
 const rerankModels = ref<Model[]>([])
+// 视觉模型：支持图片输入的对话模型，用于转写 PDF 的扫描页和乱码页。
+const visionModels = ref<Model[]>([])
 const modelsLoading = ref(false)
 async function loadModels() {
   modelsLoading.value = true
@@ -66,6 +69,12 @@ async function loadModels() {
     )
     rerankModels.value = list.filter(
       (model) => model.status === 'ACTIVE' && model.modelType === 'RERANK',
+    )
+    visionModels.value = list.filter(
+      (model) =>
+        model.status === 'ACTIVE' &&
+        model.modelType === 'CHAT' &&
+        model.inputModalities.includes('IMAGE'),
     )
     // 打开新建弹窗时模型列表还没加载完：加载后再按第一个模型套用默认配置。
     if (editing.value && !editTarget.value && !config.embeddingModelId && models.value[0])
@@ -83,12 +92,14 @@ const editReview = ref<{
   estimate: ReindexEstimate
   info: { name: string; description: string }
   config: VectorConfig
-  // 检索设置没有变化时为 undefined，不随请求提交。
+  // 检索、解析设置没有变化时为 undefined，不随请求提交。
   retrieval?: RetrievalConfig
+  parsing?: ParsingConfig
 } | null>(null)
 const info = reactive({ name: '', description: '' })
 const config = reactive<BaseConfigForm>(configForm(null))
 const retrieval = reactive({ modelId: '', maxVectorDistance: '' })
+const parsing = reactive({ visionModelId: '' })
 function openEdit(base: KnowledgeBase | null = null) {
   editTarget.value = base
   editReview.value = null
@@ -97,6 +108,7 @@ function openEdit(base: KnowledgeBase | null = null) {
   Object.assign(config, configForm(base, models.value[0]))
   retrieval.modelId = base?.rerankModelId ?? ''
   retrieval.maxVectorDistance = String(base?.maxVectorDistance ?? defaultMaxVectorDistance)
+  parsing.visionModelId = base?.visionModelId ?? ''
   editing.value = true
   if (!models.value.length && !modelsLoading.value) void loadModels()
 }
@@ -117,6 +129,15 @@ function save() {
     !rerankModels.value.some((model) => model.id === rerankModelId)
   )
     return showErrorToast(t('knowledge.errors.rerankModel'))
+  const visionModelId = parsing.visionModelId || null
+  const visionChanged = Boolean(target && visionModelId !== target.visionModelId)
+  if (
+    visionModelId &&
+    (!target || visionChanged) &&
+    !visionModels.value.some((model) => model.id === visionModelId)
+  )
+    return showErrorToast(t('knowledge.errors.visionModel'))
+  const changedParsing: ParsingConfig | undefined = visionChanged ? { visionModelId } : undefined
   const maxVectorDistance = parseMaxVectorDistance(retrieval.maxVectorDistance)
   if (maxVectorDistance === null) return showErrorToast(t('knowledge.errors.maxVectorDistance'))
   const nextRetrieval: RetrievalConfig = { rerankModelId, maxVectorDistance }
@@ -144,13 +165,26 @@ function save() {
           info: { name, description },
           config: nextConfig,
           retrieval: changedRetrieval,
+          parsing: changedParsing,
         }
         return
       }
     }
     if (target)
-      await knowledgeApi.updateBase(target.id, { name, description, retrieval: changedRetrieval })
-    else await knowledgeApi.createBase({ name, description, ...nextRetrieval, ...nextConfig })
+      await knowledgeApi.updateBase(target.id, {
+        name,
+        description,
+        retrieval: changedRetrieval,
+        parsing: changedParsing,
+      })
+    else
+      await knowledgeApi.createBase({
+        name,
+        description,
+        ...nextRetrieval,
+        visionModelId,
+        ...nextConfig,
+      })
     editing.value = false
     // 新建的知识库默认没有任何分组授权，提醒管理员去分组页授权。
     showSuccessToast(t(target ? 'common.saved' : 'knowledge.base.createdGrantHint'))
@@ -162,7 +196,13 @@ function confirmEdit() {
   const review = editReview.value
   if (!target || !review) return
   void run(async () => {
-    await knowledgeApi.reconfigure(target.id, review.config, review.info, review.retrieval)
+    await knowledgeApi.reconfigure(
+      target.id,
+      review.config,
+      review.info,
+      review.retrieval,
+      review.parsing,
+    )
     editing.value = false
     editReview.value = null
     showSuccessToast(t('knowledge.config.started'))
@@ -304,6 +344,8 @@ onMounted(() => {
     :models="models"
     :retrieval="retrieval"
     :rerank-models="rerankModels"
+    :parsing="parsing"
+    :vision-models="visionModels"
     :models-loading="modelsLoading"
     :busy="busy"
     :estimate="editReview?.estimate"

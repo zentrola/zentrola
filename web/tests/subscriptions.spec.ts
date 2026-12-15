@@ -772,7 +772,7 @@ test.describe('个人订阅', () => {
     )
   })
 
-  test('凭据运行状态与服务健康度一致展示额度耗尽，过了重置时间后恢复正常', async ({ page }) => {
+  test('凭据运行状态与服务账号状态一致展示额度耗尽，过了重置时间后恢复正常', async ({ page }) => {
     const state = await fixture(page)
     state.providers.push({
       id: '82',
@@ -835,7 +835,7 @@ test.describe('个人订阅', () => {
     )
     await signIn(page, 'home')
 
-    const health = page.getByRole('region', { name: '服务健康度' })
+    const health = page.getByRole('region', { name: '服务账号状态' })
     await expect(
       health
         .locator('.credential-health-item')

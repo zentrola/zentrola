@@ -1,0 +1,124 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [9 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<<  /Length 933 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Garbled def
+/CMapType 2 def
+1 begincodespacerange
+<00> <FF>
+endcodespacerange
+52 beginbfchar
+<41> <E000>
+<42> <E001>
+<43> <E002>
+<44> <E003>
+<45> <E004>
+<46> <E005>
+<47> <E006>
+<48> <E007>
+<49> <E008>
+<4A> <E009>
+<4B> <E00A>
+<4C> <E00B>
+<4D> <E00C>
+<4E> <E00D>
+<4F> <E00E>
+<50> <E00F>
+<51> <E010>
+<52> <E011>
+<53> <E012>
+<54> <E013>
+<55> <E014>
+<56> <E015>
+<57> <E016>
+<58> <E017>
+<59> <E018>
+<5A> <E019>
+<61> <FFFD>
+<62> <FFFD>
+<63> <FFFD>
+<64> <FFFD>
+<65> <FFFD>
+<66> <FFFD>
+<67> <FFFD>
+<68> <FFFD>
+<69> <FFFD>
+<6A> <FFFD>
+<6B> <FFFD>
+<6C> <FFFD>
+<6D> <FFFD>
+<6E> <FFFD>
+<6F> <FFFD>
+<70> <FFFD>
+<71> <FFFD>
+<72> <FFFD>
+<73> <FFFD>
+<74> <FFFD>
+<75> <FFFD>
+<76> <FFFD>
+<77> <FFFD>
+<78> <FFFD>
+<79> <FFFD>
+<7A> <FFFD>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 4 0 R >>
+endobj
+6 0 obj
+<< /Type /XObject /Subtype /Image /Width 32 /Height 32 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1024 >>
+stream
+0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行00000000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行00000000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行00000000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000行行0000
+endstream
+endobj
+7 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /Im1 6 0 R >> >> /Length 26 >>
+stream
+q 1 0 0 1 0 0 cm /Im1 Do Q
+endstream
+endobj
+8 0 obj
+<<  /Length 31 >>
+stream
+q 612 0 0 792 0 0 cm /Fm1 Do Q
+
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 5 0 R >> /XObject << /Im1 6 0 R /Fm1 7 0 R >> >> /Contents 8 0 R >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000212 00000 n 
+0000001197 00000 n 
+0000001284 00000 n 
+0000002456 00000 n 
+0000002621 00000 n 
+0000002703 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+2876
+%%EOF

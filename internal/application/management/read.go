@@ -146,6 +146,17 @@ func (s *QueryService) GroupKnowledgeBases(ctx context.Context, a admin.Identity
 		return r.GroupKnowledgeBases(ctx, id, p)
 	}, func(r Reader) (int64, error) { return r.CountGroupKnowledgeBases(ctx, id) })
 }
+func (s *QueryService) GroupProviders(ctx context.Context, a admin.Identity, id int64, p Page) (PageData[ProviderSummary], error) {
+	if id <= 0 || !validPage(p) {
+		return PageData[ProviderSummary]{}, appsec.ErrInvalidArgument
+	}
+	return readPage(ctx, s, a, func(r Reader) ([]ProviderSummary, error) {
+		if _, err := r.Group(ctx, id); err != nil {
+			return nil, err
+		}
+		return r.GroupProviders(ctx, id, p)
+	}, func(r Reader) (int64, error) { return r.CountGroupProviders(ctx, id) })
+}
 func keyExpiryIncludesExpired(expiry string) (bool, error) {
 	switch expiry {
 	case "", "all":

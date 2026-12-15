@@ -6,8 +6,9 @@ import (
 	"encoding/base64"
 	"errors"
 
-	"github.com/zentrola/zentrola/internal/domain/admin"
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/zentrola/zentrola/internal/domain/admin"
 )
 
 type Passwords struct {

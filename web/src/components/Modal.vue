@@ -27,6 +27,11 @@ function close() {
 onMounted(() => {
   previous = document.activeElement as HTMLElement
   dialog.value?.showModal()
+  // showModal 会把初始焦点交给弹窗里第一个可聚焦元素。弹窗在加载授权数据期间表单控件
+  // 都是 disabled，焦点于是落到字段说明图标（FieldHelp，tabindex="0"）上，它的气泡随即
+  // 展开并盖住表单。作者用 autofocus 指定了可用控件时照常由它接管，否则把焦点留在弹窗本身。
+  if (dialog.value && !dialog.value.querySelector('[autofocus]:not(:disabled)'))
+    dialog.value.focus()
 })
 onBeforeUnmount(() => {
   dialog.value?.close()
@@ -41,6 +46,7 @@ onBeforeUnmount(() => {
       :class="[{ wide, medium, confirm }, toneClass]"
       :aria-labelledby="label"
       :aria-describedby="descriptionId"
+      tabindex="-1"
       @cancel.prevent="close"
     >
       <header class="modal-head">

@@ -9,9 +9,10 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/zentrola/zentrola/internal/domain/admin"
 	"github.com/zentrola/zentrola/internal/domain/catalog"
-	"golang.org/x/crypto/bcrypt"
 )
 
 func TestLoadMasterKey(t *testing.T) {

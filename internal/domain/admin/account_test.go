@@ -1,9 +1,10 @@
 package admin
 
 import (
-	"github.com/zentrola/zentrola/internal/domain/operation"
 	"testing"
 	"time"
+
+	"github.com/zentrola/zentrola/internal/domain/operation"
 )
 
 func TestLockoutTransitions(t *testing.T) {

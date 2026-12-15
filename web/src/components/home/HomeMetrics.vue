@@ -127,8 +127,8 @@ const providerHealthAlertDetail = computed(() =>
     </dl>
     <div
       v-if="providerHealthIssues.length && !healthLoading && !healthError"
-      class="provider-health-alert"
-      :class="{ critical: availableProviderCount === 0 }"
+      class="alert provider-health-alert"
+      :class="availableProviderCount === 0 ? 'error' : 'warning'"
       role="alert"
     >
       <Icon name="alert" :size="17" />

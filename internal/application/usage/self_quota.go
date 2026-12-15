@@ -9,9 +9,10 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/quota"
-	"golang.org/x/sync/singleflight"
 )
 
 var ErrUpstreamQuotaForbidden = errors.New("upstream quota access forbidden")

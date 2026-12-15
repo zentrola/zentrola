@@ -8,6 +8,24 @@ import (
 	"testing"
 )
 
+func TestDiagnoseDisallowedAddress(t *testing.T) {
+	for _, test := range []struct {
+		address  string
+		fakeHint bool
+	}{
+		{"198.18.8.246", true},
+		{"198.19.255.1", true},
+		{"10.0.0.8", false},
+	} {
+		err := &url.Error{Op: "Post", URL: "https://api.example.com/v1", Err: &DisallowedAddressError{Address: test.address}}
+		diagnostic := DiagnoseNetworkError(err)
+		if diagnostic.Kind != "disallowed_address" || !strings.Contains(diagnostic.Detail, test.address) ||
+			strings.Contains(diagnostic.Detail, "fake-IP") != test.fakeHint {
+			t.Fatalf("%s: diagnostic = %+v", test.address, diagnostic)
+		}
+	}
+}
+
 func TestProviderDiagnosticsRedactSecrets(t *testing.T) {
 
 	raw := "https://user:password@example.com/redirect?token=redirect-secret"

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/admin"
@@ -54,7 +55,7 @@ func (s *KnowledgeStore) run(ctx context.Context, actor admin.Identity, write bo
 	if err != nil {
 		return s.knowledgeError(ctx, "begin_transaction", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	ctx = idgen.WithQuerier(ctx, tx)
 	q := dbgen.New(tx)
 	if write {
@@ -81,7 +82,7 @@ func (s *KnowledgeStore) LockStorageKey(ctx context.Context, key string, fn func
 	if err != nil {
 		return s.knowledgeError(ctx, "begin_transaction", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1, hashtext($2))", knowledgeStorageLockClass, key); err != nil {
 		return s.knowledgeError(ctx, "acquire_storage_key_lock", err)
 	}
@@ -182,6 +183,7 @@ func (s *knowledgeSession) KnowledgeBases(ctx context.Context, page kb.Page, fil
 		if err != nil {
 			return nil, err
 		}
+		view.VisionModelID, view.VisionModelCode, view.VisionModelName = r.VisionModelID, r.VisionModelCode, r.VisionModelName
 		result = append(result, view)
 	}
 	return result, nil
@@ -198,11 +200,13 @@ func (s *knowledgeSession) KnowledgeBase(ctx context.Context, id int64) (kb.Know
 	if err != nil {
 		return kb.KnowledgeBase{}, err
 	}
-	return knowledgeBaseView(r.ID, r.Status, r.Name, r.Description, r.EmbeddingModelID, r.EmbeddingModelCode,
+	view, err := knowledgeBaseView(r.ID, r.Status, r.Name, r.Description, r.EmbeddingModelID, r.EmbeddingModelCode,
 		r.EmbeddingModelName, r.RerankModelID, r.RerankModelCode, r.RerankModelName, r.MaxVectorDistance,
 		r.EmbeddingDimensions, r.EmbeddingVersion, r.ChunkTargetTokens, r.ChunkMaxTokens,
 		r.ChunkOverlapTokens, r.ChunkConfigVersion, r.ReindexStartedAt.Time, r.CreatedAt.Time, r.UpdatedAt.Time,
 		r.ReindexStartedAt.Valid, r.ArticleCount, r.FileCount, r.ChunkCount, r.PendingCount, r.FailedCount, r.AuthorizedGroups)
+	view.VisionModelID, view.VisionModelCode, view.VisionModelName = r.VisionModelID, r.VisionModelCode, r.VisionModelName
+	return view, err
 }
 
 func (s *knowledgeSession) EmbeddingModel(ctx context.Context, id int64) (kb.EmbeddingModel, error) {
@@ -224,6 +228,14 @@ func (s *knowledgeSession) RerankModel(ctx context.Context, id int64) (kb.Rerank
 	return kb.RerankModel{ID: r.ID, Status: r.Status, Type: r.ModelType, MappingCount: r.MappingCount}, nil
 }
 
+func (s *knowledgeSession) VisionModel(ctx context.Context, id int64) (kb.VisionModel, error) {
+	r, err := s.q.KnowledgeVisionModel(ctx, id)
+	if err != nil {
+		return kb.VisionModel{}, err
+	}
+	return kb.VisionModel{ID: r.ID, Status: r.Status, Type: r.ModelType, SupportsImage: r.SupportsImage, MappingCount: r.MappingCount}, nil
+}
+
 func (s *knowledgeSession) ReindexEstimate(ctx context.Context, id int64) (kb.ReindexEstimate, error) {
 	r, err := s.q.KnowledgeReindexEstimate(ctx, id)
 	if err != nil {
@@ -239,7 +251,7 @@ func (s *knowledgeSession) LockKnowledgeBase(ctx context.Context, id int64) (kb.
 	}
 	return kb.KnowledgeBaseRecord{
 		ID: r.ID, Status: r.Status, Name: r.Name, Description: r.Description,
-		RerankModelID: r.RerankModelID, MaxVectorDistance: r.MaxVectorDistance,
+		RerankModelID: r.RerankModelID, MaxVectorDistance: r.MaxVectorDistance, VisionModelID: r.VisionModelID,
 		EmbeddingModelID: r.EmbeddingModelID, EmbeddingDimensions: int(r.EmbeddingDimensions), EmbeddingVersion: int(r.EmbeddingVersion),
 		ChunkTargetTokens: int(r.ChunkTargetTokens), ChunkMaxTokens: int(r.ChunkMaxTokens),
 		ChunkOverlapTokens: int(r.ChunkOverlapTokens), ChunkConfigVersion: int(r.ChunkConfigVersion),
@@ -249,7 +261,7 @@ func (s *knowledgeSession) LockKnowledgeBase(ctx context.Context, id int64) (kb.
 func (s *knowledgeSession) CreateKnowledgeBase(ctx context.Context, r kb.KnowledgeBaseRecord, at time.Time) error {
 	return s.q.CreateKnowledgeBase(ctx, dbgen.CreateKnowledgeBaseParams{
 		ID: r.ID, Name: r.Name, Description: r.Description, EmbeddingModelID: r.EmbeddingModelID,
-		RerankModelID: r.RerankModelID, MaxVectorDistance: r.MaxVectorDistance,
+		RerankModelID: r.RerankModelID, MaxVectorDistance: r.MaxVectorDistance, VisionModelID: r.VisionModelID,
 		EmbeddingDimensions: int32(r.EmbeddingDimensions), ChunkTargetTokens: int32(r.ChunkTargetTokens),
 		ChunkMaxTokens: int32(r.ChunkMaxTokens), ChunkOverlapTokens: int32(r.ChunkOverlapTokens),
 		CreatedBy: actorRef(s.actor.ID), CreatedAt: pgTime(at),
@@ -260,6 +272,12 @@ func (s *knowledgeSession) UpdateKnowledgeBaseRetrieval(ctx context.Context, id 
 	return s.q.UpdateKnowledgeBaseRetrieval(ctx, dbgen.UpdateKnowledgeBaseRetrievalParams{
 		ID: id, RerankModelID: c.RerankModelID, MaxVectorDistance: c.MaxVectorDistance,
 		UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(at),
+	})
+}
+
+func (s *knowledgeSession) UpdateKnowledgeBaseVision(ctx context.Context, id int64, modelID *int64, at time.Time) error {
+	return s.q.UpdateKnowledgeBaseVision(ctx, dbgen.UpdateKnowledgeBaseVisionParams{
+		ID: id, VisionModelID: modelID, UpdatedBy: actorRef(s.actor.ID), UpdatedAt: pgTime(at),
 	})
 }
 

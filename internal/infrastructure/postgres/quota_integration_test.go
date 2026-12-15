@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/zentrola/zentrola/internal/infrastructure/postgres/dbgen"
 )
 

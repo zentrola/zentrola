@@ -28,7 +28,7 @@ func TestNativeOpenAIForwarding(t *testing.T) {
 	c := NewGatewayClient(time.Second)
 	calls := 0
 	var headers http.Header
-	const body = `{"model":"deepseek-v4-flash","tools":[{"function":{"parameters":{"const":9007199254740993}}}],"messages":[{"role":"tool","tool_call_id":"call_a","content":"answer"}]}`
+	const body = `{"model":"deepseek-v4-flash","store":false,"tools":[{"function":{"parameters":{"const":9007199254740993}}}],"messages":[{"role":"tool","tool_call_id":"call_a","content":"answer"}]}`
 	c.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls++
 		headers = r.Header
@@ -59,6 +59,75 @@ func TestNativeOpenAIForwarding(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatal("rejected URL reached transport")
+	}
+}
+
+func TestGoogleOpenAIChatOmitsDisabledStore(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		base      string
+		body      string
+		unchanged bool
+	}{
+		{"v1beta false", "https://generativelanguage.googleapis.com/v1beta/openai", `{"model":"gemini-test","store":false,"messages":[{"role":"user","content":"store"}],"extra":{"store":true},"large":9007199254740993}`, false},
+		{"v1 null", "https://generativelanguage.googleapis.com/v1/openai", `{"model":"gemini-test","store":null,"messages":[{"role":"user","content":"hi"}]}`, false},
+		{"v1beta absent", "https://generativelanguage.googleapis.com/v1beta/openai", `{"model":"gemini-test","messages":[{"role":"user","content":"hi"}]}`, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := NewGatewayClient(time.Second)
+			client.client.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
+				if request.URL.String() != tt.base+"/chat/completions" {
+					t.Fatalf("unexpected Google endpoint: %s", request.URL)
+				}
+				body, err := io.ReadAll(request.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var payload map[string]json.RawMessage
+				if err := json.Unmarshal(body, &payload); err != nil {
+					t.Fatal(err)
+				}
+				if _, exists := payload["store"]; exists {
+					t.Fatalf("unsupported store field reached Google: %s", body)
+				}
+				if tt.unchanged && string(body) != tt.body {
+					t.Fatalf("Google request without store changed: %s", body)
+				}
+				if tt.name == "v1beta false" && (!bytes.Contains(body, []byte(`"extra":{"store":true}`)) ||
+					!bytes.Contains(body, []byte("9007199254740993"))) {
+					t.Fatalf("other request content changed: %s", body)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+			})
+			response, err := client.Open(context.Background(), gw.Route{BaseURL: tt.base}, gw.Request{
+				Protocol: gw.OpenAIProtocol, Path: "/v1/chat/completions", Body: []byte(tt.body),
+			}, []byte("upstream-key"))
+			if err != nil || response == nil || response.Status != http.StatusOK {
+				t.Fatalf("Google request failed: response=%+v err=%v", response, err)
+			}
+			_ = response.Body.Close()
+		})
+	}
+}
+
+func TestGoogleOpenAIChatRejectsEnabledStore(t *testing.T) {
+	for _, store := range []string{"true", `"false"`} {
+		t.Run(store, func(t *testing.T) {
+			client := NewGatewayClient(time.Second)
+			client.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+				t.Fatal("unsupported store value reached Google")
+				return nil, nil
+			})
+			_, err := client.Open(context.Background(), gw.Route{
+				BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+			}, gw.Request{
+				Protocol: gw.OpenAIProtocol, Path: "/v1/chat/completions",
+				Body: []byte(`{"model":"gemini-test","store":` + store + `,"messages":[{"role":"user","content":"hi"}]}`),
+			}, []byte("upstream-key"))
+			if !errors.Is(err, gw.ErrInvalid) {
+				t.Fatalf("unsupported store value %s error=%v", store, err)
+			}
+		})
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/infrastructure/postgres/dbgen"
@@ -63,7 +64,7 @@ SELECT id, distance FROM candidates ORDER BY distance, id`,
 	if err != nil {
 		return nil, s.searchError(ctx, "begin_transaction", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	if _, err := tx.Exec(ctx, "SET LOCAL hnsw.ef_search = 100; SET LOCAL hnsw.iterative_scan = relaxed_order"); err != nil {
 		return nil, s.searchError(ctx, "configure_vector_scan", err)
 	}

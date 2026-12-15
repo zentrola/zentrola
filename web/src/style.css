@@ -319,6 +319,11 @@ label textarea {
   color: #047857;
   border-color: #a7f3d0;
 }
+.alert.warning {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning-border);
+  color: var(--color-warning-text);
+}
 .alert .text-button {
   margin-left: 12px;
 }
@@ -406,11 +411,15 @@ label textarea {
   color: #20714f;
   font-size: 13px;
 }
-.field-hint {
+/* 次要说明文字：字段补充说明、加载中与空列表提示。
+   间距不同的地方用修饰类覆盖 margin（如知识库的 .kb-form-note）。 */
+.hint {
+  display: block;
+  margin: 6px 0 0;
   color: var(--muted);
   font-size: var(--font-size-small);
-  line-height: 1.6;
-  margin: 6px 0 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 /* 左右结构表单：标签在左、右对齐，控件在右；窄屏改为上下排列。
    结构：.form-rows > .form-row > (.form-row-label + .form-row-control)。 */
@@ -1385,13 +1394,6 @@ tbody tr:hover {
   line-height: 20px;
   overflow-wrap: anywhere;
 }
-.modal.confirm .confirm-hint {
-  margin: 6px 0 0;
-  color: #606266;
-  font-size: var(--font-size-small);
-  line-height: 20px;
-  overflow-wrap: anywhere;
-}
 .modal.confirm .modal-footer {
   gap: 8px;
   padding: 0 20px 18px;
@@ -1902,6 +1904,12 @@ tbody tr:hover {
 }
 .usage-cost-table {
   min-width: 1120px;
+}
+/* 九列都不换行，按默认 16px 内边距在 1440 宽下只剩几像素余量，换用较宽的中文字体就会横向滚动。 */
+.usage-cost-table th,
+.usage-cost-table td {
+  padding-left: 12px;
+  padding-right: 12px;
 }
 .subscription-cost-note {
   margin: 0 0 22px;
@@ -2744,22 +2752,13 @@ tbody tr:hover {
 .provider-health-badge.is-unavailable {
   color: var(--color-danger);
 }
+/* 配色来自 .alert 的 warning / error 变体，这里只负责布局。 */
 .provider-health-alert {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 18px;
-  padding: 10px 12px;
-  border: 1px solid var(--color-warning-border);
-  border-radius: var(--radius-control);
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-  font-size: 12px;
-}
-.provider-health-alert.critical {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: #b91c1c;
+  margin: 18px 0 0;
+  font-size: var(--font-size-small);
 }
 .provider-health-alert > svg {
   flex: none;
@@ -2781,7 +2780,7 @@ tbody tr:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.provider-health-alert.critical span {
+.provider-health-alert.error span {
   color: #97656a;
 }
 .provider-health-alert a {
