@@ -70,3 +70,31 @@ func TestGatewayModelErrorsIncludeRequestedModel(t *testing.T) {
 		t.Fatal("shared gateway failures were modified")
 	}
 }
+
+func TestOpenAIProviderQuotaError(t *testing.T) {
+	store := &selfProviderStore{err: gw.ErrProviderQuota}
+	service := gw.New(store, nil, nil)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := NewOpenAIGatewayHandler(service, GatewayOptions{
+		MaxBodyBytes: 1 << 20, BodyReadTimeout: time.Second, RequestTimeout: time.Second,
+	}, logger, nil)
+	request := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"test-model","stream":true}`))
+	request.Header.Set("Content-Type", "application/json")
+	request = request.WithContext(context.WithValue(request.Context(), principalIdentityKey{}, appsec.PrincipalIdentity{ID: 42, AccessKeyID: 7}))
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	var response struct {
+		Error struct {
+			Message string `json:"message"`
+			Code    string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if recorder.Code != http.StatusServiceUnavailable || response.Error.Code != gw.ErrProviderQuota.Code ||
+		response.Error.Message != gw.ErrProviderQuota.Message || recorder.Header().Get("X-Zentrola-Error-Code") != gw.ErrProviderQuota.Code {
+		t.Fatalf("unexpected quota error: status=%d header=%q body=%s", recorder.Code, recorder.Header().Get("X-Zentrola-Error-Code"), recorder.Body.String())
+	}
+}

@@ -259,6 +259,24 @@ func TestStage4Integration(t *testing.T) {
 		if err := management.SetGroupProvider(ctx, actor, group.ID, provider.ID, true, appsec.RequestMeta{}); err != nil {
 			t.Fatal(err)
 		}
+		// 单个订阅账号明确耗尽时给出额度错误；停用账号混入时不能误报。
+		if _, err := pool.Exec(ctx, `UPDATE provider_credential SET auth_type='SUBSCRIPTION',
+			auth_adapter='ANTHROPIC_CLAUDE_CODE',subscription_type='PERSONAL',
+			quota_status='EXHAUSTED',quota_resets_at=now()+interval '1 hour' WHERE id=$1`, resource.ID); err != nil {
+			t.Fatal(err)
+		}
+		checkFailure(503, "PROVIDER_QUOTA_EXHAUSTED")
+		other, err := management.CreateResource(ctx, actor, provider.ID, "停用的网关资源", providerKey, appsec.RequestMeta{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, "UPDATE provider_credential SET is_enabled=false WHERE id=$1", other.ID); err != nil {
+			t.Fatal(err)
+		}
+		checkFailure(503, "RESOURCE_UNAVAILABLE")
+		if err := management.DeleteResource(ctx, actor, other.ID, appsec.RequestMeta{}); err != nil {
+			t.Fatal(err)
+		}
 		if err := management.DeleteResource(ctx, actor, resource.ID, appsec.RequestMeta{}); err != nil {
 			t.Fatal(err)
 		}

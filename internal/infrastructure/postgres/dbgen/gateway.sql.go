@@ -330,6 +330,30 @@ func (q *Queries) GatewayModel(ctx context.Context, modelCode string) (GatewayMo
 	return i, err
 }
 
+const gatewayProviderQuotaExhausted = `-- name: GatewayProviderQuotaExhausted :one
+SELECT COUNT(*) > 0 AND COALESCE(BOOL_AND(
+    r.is_enabled AND r.runtime_status='HEALTHY'
+    AND (r.effective_at IS NULL OR r.effective_at<=now())
+    AND (r.expires_at IS NULL OR r.expires_at>now())
+    AND r.auth_type='SUBSCRIPTION' AND r.quota_status='EXHAUSTED'
+    AND (r.quota_resets_at IS NULL OR r.quota_resets_at>now())
+), false)
+FROM provider_model pm
+JOIN provider p ON p.id=pm.provider_id AND NOT p.is_deleted AND p.status='ACTIVE'
+JOIN provider_endpoint pe ON pe.provider_id=p.id AND pe.protocol_type IN ('OPENAI','ANTHROPIC')
+JOIN provider_credential r ON r.provider_id=p.id AND NOT r.is_deleted
+WHERE pm.model_id=$1 AND NOT pm.is_deleted
+`
+
+// 只有该模型关联的非删除账号全部因订阅额度耗尽而不可用时，才返回明确的额度错误。
+// 停用、过期、被封锁或 API Key 账号混在其中时，保留通用不可用错误，避免误报。
+func (q *Queries) GatewayProviderQuotaExhausted(ctx context.Context, modelID int64) (*bool, error) {
+	row := q.db.QueryRow(ctx, gatewayProviderQuotaExhausted, modelID)
+	var column_1 *bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const gatewayRerankModel = `-- name: GatewayRerankModel :one
 SELECT id,model_code,display_name,status,model_type
 FROM model WHERE id=$1 AND NOT is_deleted

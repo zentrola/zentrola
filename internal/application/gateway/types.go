@@ -45,7 +45,8 @@ var (
 	ErrRoute          = &Failure{"MODEL_ROUTE_UNAVAILABLE", "api_error", "No active provider route is available for the requested model. Enable a provider and configure its endpoint and model mapping.", 503}
 	ErrRouteCooldown  = &Failure{"MODEL_ROUTE_COOLDOWN", "api_error", "All configured provider routes for the requested model are temporarily cooling down after upstream failures. Retry later.", 503}
 	ErrSessionRoute   = &Failure{"SESSION_ROUTE_UNAVAILABLE", "api_error", "The original provider account for this conversation cannot be verified or is unavailable. Retry later or start a new conversation.", 503}
-	ErrResource       = &Failure{"RESOURCE_UNAVAILABLE", "api_error", "No active provider API key is available. Configure or enable the provider API key.", 503}
+	ErrResource       = &Failure{"RESOURCE_UNAVAILABLE", "api_error", "No provider account is currently available for this model. Check the account status, validity, and quota.", 503}
+	ErrProviderQuota  = &Failure{"PROVIDER_QUOTA_EXHAUSTED", "api_error", "The provider quota for this model has been exhausted. Retry after the quota resets or contact the administrator.", 503}
 	ErrCredential     = &Failure{"CREDENTIAL_UNRECOVERABLE", "api_error", "The provider API key cannot be decrypted. Reconfigure the provider API key.", 503}
 	ErrSubscription   = &Failure{"SUBSCRIPTION_REFRESH_FAILED", "api_error", "The provider subscription could not be refreshed. Retry later or reconfigure the subscription.", 503}
 	ErrProxy          = &Failure{"PROXY_CONFIGURATION_UNRECOVERABLE", "api_error", "The provider proxy configuration cannot be decrypted or parsed. Reconfigure the provider proxy.", 503}

@@ -28,7 +28,8 @@ func TestAnthropicGatewayErrorIncludesActionableReasonAndStableCode(t *testing.T
 	}{
 		{gw.ErrRoute, "configure its endpoint and model mapping"},
 		{gw.ErrRouteCooldown, "temporarily cooling down"},
-		{gw.ErrResource, "Configure or enable the provider API key"},
+		{gw.ErrResource, "Check the account status, validity, and quota"},
+		{gw.ErrProviderQuota, "provider quota for this model has been exhausted"},
 		{gw.ErrCredential, "Reconfigure the provider API key"},
 		{gw.ErrProxy, "Reconfigure the provider proxy"},
 		{gw.ErrProxyServer, "proxy server"},

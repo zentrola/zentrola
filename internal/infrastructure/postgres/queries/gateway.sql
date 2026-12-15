@@ -81,6 +81,22 @@ SELECT EXISTS(
             AND permission.provider_id=pm.provider_id))
 );
 
+-- name: GatewayProviderQuotaExhausted :one
+-- 只有该模型关联的非删除账号全部因订阅额度耗尽而不可用时，才返回明确的额度错误。
+-- 停用、过期、被封锁或 API Key 账号混在其中时，保留通用不可用错误，避免误报。
+SELECT COUNT(*) > 0 AND COALESCE(BOOL_AND(
+    r.is_enabled AND r.runtime_status='HEALTHY'
+    AND (r.effective_at IS NULL OR r.effective_at<=now())
+    AND (r.expires_at IS NULL OR r.expires_at>now())
+    AND r.auth_type='SUBSCRIPTION' AND r.quota_status='EXHAUSTED'
+    AND (r.quota_resets_at IS NULL OR r.quota_resets_at>now())
+), false)
+FROM provider_model pm
+JOIN provider p ON p.id=pm.provider_id AND NOT p.is_deleted AND p.status='ACTIVE'
+JOIN provider_endpoint pe ON pe.provider_id=p.id AND pe.protocol_type IN ('OPENAI','ANTHROPIC')
+JOIN provider_credential r ON r.provider_id=p.id AND NOT r.is_deleted
+WHERE pm.model_id=sqlc.arg(model_id) AND NOT pm.is_deleted;
+
 -- name: BlockGatewayResource :execrows
 UPDATE provider_credential
 SET runtime_status='BLOCKED',blocked_reason=sqlc.arg(blocked_reason),blocked_at=sqlc.arg(blocked_at),
