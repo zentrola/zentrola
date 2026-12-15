@@ -5,13 +5,12 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"log/slog"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"log/slog"
 
 	"github.com/zentrola/zentrola/internal/application/health"
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"

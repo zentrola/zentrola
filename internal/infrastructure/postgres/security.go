@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/admin"
 	"github.com/zentrola/zentrola/internal/domain/operation"
@@ -56,7 +57,7 @@ func (s *SecurityStore) createInitial(ctx context.Context, username string, hash
 	if err != nil {
 		return s.securityError(ctx, "begin_create_initial", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	ctx = idgen.WithQuerier(ctx, tx)
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(829314003)"); err != nil {
 		return s.securityError(ctx, "lock_create_initial", err)
@@ -113,7 +114,7 @@ func (s *SecurityStore) Attempt(ctx context.Context, username string, meta appse
 	if err != nil {
 		return admin.Identity{}, s.securityError(ctx, "begin_login_attempt", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	ctx = idgen.WithQuerier(ctx, tx)
 	q := dbgen.New(tx)
 	row, err := q.GetAdminForLogin(ctx, username)
@@ -161,7 +162,7 @@ func (s *SecurityStore) Create(ctx context.Context, actor admin.Identity, key ap
 	if err != nil {
 		return s.securityError(ctx, "begin_create_access_key", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	ctx = idgen.WithQuerier(ctx, tx)
 	q := dbgen.New(tx)
 	if err := validateActor(ctx, q, actor); err != nil {
@@ -199,7 +200,7 @@ func (s *SecurityStore) Revoke(ctx context.Context, actor admin.Identity, keyID 
 	if err != nil {
 		return s.securityError(ctx, "begin_revoke_access_key", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	ctx = idgen.WithQuerier(ctx, tx)
 	q := dbgen.New(tx)
 	if err := validateActor(ctx, q, actor); err != nil {
@@ -241,7 +242,7 @@ func (s *SecurityStore) SetManagementPermission(ctx context.Context, actor admin
 	if err != nil {
 		return false, s.securityError(ctx, "begin_key_management_permission", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	ctx = idgen.WithQuerier(ctx, tx)
 	q := dbgen.New(tx)
 	if err := validateActor(ctx, q, actor); err != nil {

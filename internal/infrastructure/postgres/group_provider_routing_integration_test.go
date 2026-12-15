@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/zentrola/zentrola/internal/infrastructure/postgres/dbgen"
 )
 

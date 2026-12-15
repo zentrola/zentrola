@@ -19,9 +19,21 @@ import (
 // clientVersionPattern 只接受 x.y.z 形式，与 anthropicclaude.ValidClaudeCodeVersion 保持一致。
 var clientVersionPattern = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$`)
 
+// loopbackHost 判断 host 是否只对本机可达。空 host（如 ":6060"）表示监听所有接口，必须拒绝。
+func loopbackHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 type Config struct {
-	Environment          string
-	HTTPAddr             string
+	Environment string
+	HTTPAddr    string
+	// PprofAddr 是 net/http/pprof 调试端点的监听地址，空表示不启用。端点会暴露堆内存与
+	// goroutine 栈（其中可能含凭据），因此只允许回环地址，且不挂在主 HTTP 端口上。
+	PprofAddr            string
 	ReadHeaderTimeout    time.Duration
 	BodyReadTimeout      time.Duration
 	IdleTimeout          time.Duration
@@ -300,6 +312,7 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 	cfg := Config{
 		Environment:          get("APP_ENV", "dev"),
 		HTTPAddr:             get("HTTP_ADDR", ":9527"),
+		PprofAddr:            strings.TrimSpace(get("PPROF_ADDR", "")),
 		ReadHeaderTimeout:    duration("HTTP_READ_HEADER_TIMEOUT", "5s"),
 		BodyReadTimeout:      duration("HTTP_BODY_READ_TIMEOUT", "30s"),
 		IdleTimeout:          duration("HTTP_IDLE_TIMEOUT", "120s"),
@@ -405,6 +418,20 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		problems = append(problems, errors.New("HTTP_ADDR must be host:port"))
 	} else if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
 		problems = append(problems, errors.New("HTTP_ADDR port is invalid"))
+	}
+	if cfg.PprofAddr != "" {
+		host, port, err := net.SplitHostPort(cfg.PprofAddr)
+		switch {
+		case err != nil:
+			problems = append(problems, errors.New("PPROF_ADDR must be host:port"))
+		case !loopbackHost(host):
+			// pprof 暴露堆内存与 goroutine 栈，其中可能含 Key、Token 等凭据，只允许本机访问。
+			problems = append(problems, errors.New("PPROF_ADDR host must be a loopback address such as 127.0.0.1, [::1] or localhost"))
+		default:
+			if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+				problems = append(problems, errors.New("PPROF_ADDR port is invalid"))
+			}
+		}
 	}
 	for key, value := range map[string]string{
 		"POSTGRES_HOST": cfg.Postgres.Host, "POSTGRES_DB": cfg.Postgres.Database,

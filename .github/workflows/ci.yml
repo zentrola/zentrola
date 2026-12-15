@@ -37,6 +37,10 @@ jobs:
         run: |
           files="$(gofmt -l $(git ls-files '*.go'))"
           test -z "$files" || { echo "$files"; exit 1; }
+      - name: Lint Go code
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.16.0
       - name: Test, vet, and build Go components
         run: |
           go test -coverprofile=coverage.out ./...

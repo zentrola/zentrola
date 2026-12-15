@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	mgmt "github.com/zentrola/zentrola/internal/application/management"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/admin"
@@ -54,7 +55,7 @@ func (s *ManagementStore) run(ctx context.Context, a admin.Identity, write bool,
 	if err != nil {
 		return s.managementError(ctx, "begin_transaction", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	ctx = idgen.WithQuerier(ctx, tx)
 	q := dbgen.New(tx)
 	if write {

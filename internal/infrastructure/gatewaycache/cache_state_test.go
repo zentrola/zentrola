@@ -9,6 +9,7 @@ import (
 	"time"
 
 	redis "github.com/redis/go-redis/v9"
+
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 )
 

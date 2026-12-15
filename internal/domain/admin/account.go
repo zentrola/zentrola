@@ -2,8 +2,9 @@
 package admin
 
 import (
-	"github.com/zentrola/zentrola/internal/domain/operation"
 	"time"
+
+	"github.com/zentrola/zentrola/internal/domain/operation"
 )
 
 type Identity struct {

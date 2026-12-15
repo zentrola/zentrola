@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"
 	domain "github.com/zentrola/zentrola/internal/domain/knowledge"
 	"github.com/zentrola/zentrola/internal/infrastructure/postgres/dbgen"
@@ -52,7 +53,7 @@ func (s *KnowledgeWorkerStore) inTx(ctx context.Context, operation string, fn fu
 	if err != nil {
 		return s.storeError(ctx, "begin_transaction", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	if err := fn(tx, dbgen.New(tx)); err != nil {
 		return s.storeError(ctx, operation, err)
 	}
