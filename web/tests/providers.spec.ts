@@ -188,7 +188,7 @@ test.describe('服务商', () => {
     await page
       .getByRole('row')
       .filter({ hasText: 'DeepSeek' })
-      .getByRole('button', { name: '同步 DeepSeek 的官方模型' })
+      .getByRole('button', { name: '同步 DeepSeek 的模型' })
       .click()
     const dialog = page.getByRole('dialog', { name: 'DeepSeek / 模型同步结果' })
     await expect(dialog.getByRole('status')).toContainText('上游拒绝了模型目录请求（HTTP 400）')
