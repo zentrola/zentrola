@@ -193,6 +193,22 @@ test.describe('服务商', () => {
     const dialog = page.getByRole('dialog', { name: 'DeepSeek / 模型同步结果' })
     await expect(dialog.getByRole('status')).toContainText('上游拒绝了模型目录请求（HTTP 400）')
     await expect(dialog.getByRole('status')).not.toContainText('上游服务暂不可用')
+
+    // 英文提示要与中文列出同样的排查方向：凭据、代理、接口配置。
+    await dialog.getByText('关闭', { exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await page.getByRole('button', { name: '界面语言' }).click()
+    await page.getByRole('menuitemradio', { name: 'English' }).click()
+    await page
+      .getByRole('row')
+      .filter({ hasText: 'DeepSeek' })
+      .getByRole('button', { name: 'Sync models for DeepSeek' })
+      .click()
+    await expect(
+      page.getByRole('dialog', { name: 'DeepSeek / Model sync result' }).getByRole('status'),
+    ).toContainText(
+      'The upstream rejected the model catalog request (HTTP 400). Check the credential, proxy, or endpoint configuration.',
+    )
   })
 
   test('服务商协议地址可显式选择私有网络', async ({ page }) => {
