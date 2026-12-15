@@ -4,6 +4,29 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [1.7.2] - 2026-12-15
+
+### Added / 新增
+
+- The Backend can serve Go's `net/http/pprof` debug endpoints on a separate listener for diagnosing CPU, heap, and goroutine problems: set `PPROF_ADDR`, for example `127.0.0.1:6060`. It is off by default and is never mounted on the main HTTP port. These endpoints reveal heap contents and goroutine stacks that may contain Keys, Tokens, and upstream credentials, so only loopback addresses (`127.0.0.1`, `[::1]`, `localhost`) are accepted and any other address makes startup fail. Turn it on for an investigation and off again afterwards.
+- Backend 可以在独立的监听地址上提供 Go 的 `net/http/pprof` 调试端点，用于排查 CPU、堆内存与 goroutine 问题：设置 `PPROF_ADDR`，例如 `127.0.0.1:6060`。默认关闭，也不会挂到主 HTTP 端口上。这些端点会暴露堆内存内容与 goroutine 栈，其中可能含 Key、Token 与上游凭据，因此只接受回环地址（`127.0.0.1`、`[::1]`、`localhost`），填其他地址会导致启动失败。排查时临时开启，用完关闭。
+
+### Changed / 变更
+
+- When every account behind the requested model is a subscription account that has reached its upstream quota, the gateway now returns `503 PROVIDER_QUOTA_EXHAUSTED` instead of the generic `RESOURCE_UNAVAILABLE`, so callers can tell a quota limit from a misconfigured account. If any of those accounts is unavailable for another reason — disabled, expired, blocked — or is an API Key account, the response stays `RESOURCE_UNAVAILABLE`. The message of `RESOURCE_UNAVAILABLE` now points at account status, validity, and quota rather than at a missing API Key.
+- 请求的模型关联的账号全部是订阅账号、且都已达到上游额度上限时，网关返回 `503 PROVIDER_QUOTA_EXHAUSTED`，不再报笼统的 `RESOURCE_UNAVAILABLE`，调用方可以分清是额度用完还是账号配置有问题。其中只要有账号是因其他原因不可用（停用、过期、被封锁），或是 API Key 账号，仍返回 `RESOURCE_UNAVAILABLE`。`RESOURCE_UNAVAILABLE` 的提示文字改为指向账号状态、有效期与额度，不再只说缺少 API Key。
+- The **Service health** panel on the home page is now **Service account status**, and its three states read **Recently available**, **Known unavailable**, and **Unconfirmed**, saying what each one is based on. An account that served a successful gateway request in the last 24 hours shows as recently available without a manual check. A blocked or quota-exhausted account is reported as unavailable ahead of a manual connectivity check result. The time beside each account is labeled as the last successful request, last failure, quota check, or manual check instead of a generic "last checked", and is hidden when there is none.
+- 首页的“服务健康度”面板改名为“服务账号状态”，三种状态改为“近期可用”“已知不可用”“待确认”，并写明各自的判定依据。近 24 小时内有成功网关请求的账号直接显示为近期可用，不必手动检查；被封锁或订阅额度已耗尽的账号优先显示为不可用，不被手动连通性检查的结果盖过。账号旁的时间标明是最近成功请求、最近失败、额度检查还是手动检查，不再统一写“最近检查”，没有时间时不显示。
+- A model catalog request answered with HTTP 400 now reports `MODEL_CATALOG_REQUEST_REJECTED` instead of the generic upstream failure, telling the administrator that the upstream rejected the request itself and that the credential and proxy configuration should be checked.
+- 模型目录请求收到 HTTP 400 时返回 `MODEL_CATALOG_REQUEST_REJECTED`，不再报笼统的上游不可用，直接说明是上游拒绝了这次请求，应检查凭据与代理配置。
+- The Backend now exits with a non-zero status when closing its Redis connections or the PDF engine fails during shutdown. These errors used to be ignored.
+- Backend 关停时，关闭 Redis 连接或 PDF 引擎失败现在会以非零状态码退出，此前这类错误被忽略。
+
+### Upgrade / 升级
+
+- Replace the Backend and Admin Web together. There are no database migrations. The resource list API (`GET /api/v1/resources`) adds a `lastSuccessAt` field. Gateway clients that branch on error codes should handle the new `PROVIDER_QUOTA_EXHAUSTED`, which keeps HTTP status 503. `PPROF_ADDR` is a new optional setting; leaving it unset keeps the previous behavior.
+- 同时替换 Backend 与 Admin Web。没有数据库迁移。服务账号列表接口（`GET /api/v1/resources`）新增 `lastSuccessAt` 字段。按错误码做判断的网关客户端需要处理新的 `PROVIDER_QUOTA_EXHAUSTED`，HTTP 状态码仍是 503。`PPROF_ADDR` 是新增的可选配置，不设置时行为与此前一致。
+
 ## [1.7.1] - 2026-12-13
 
 ### Changed / 变更
@@ -615,6 +638,7 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - 支持协议转换、流式响应、工具调用和服务商故障切换的 OpenAI/Anthropic 兼容网关。
 - 中英文管理界面、独立发布包和 Docker Compose 部署方式。
 
+[1.7.2]: https://github.com/zentrola/zentrola/releases/tag/v1.7.2
 [1.7.1]: https://github.com/zentrola/zentrola/releases/tag/v1.7.1
 [1.7.0]: https://github.com/zentrola/zentrola/releases/tag/v1.7.0
 [1.6.2]: https://github.com/zentrola/zentrola/releases/tag/v1.6.2
