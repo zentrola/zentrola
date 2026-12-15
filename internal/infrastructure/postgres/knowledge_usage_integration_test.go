@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+
 	app "github.com/zentrola/zentrola/internal/application/billing"
 	"github.com/zentrola/zentrola/internal/domain/usage"
 	"github.com/zentrola/zentrola/internal/infrastructure/idgen"

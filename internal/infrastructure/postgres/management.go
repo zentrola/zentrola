@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	mgmt "github.com/zentrola/zentrola/internal/application/management"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/admin"
@@ -54,7 +55,7 @@ func (s *ManagementStore) run(ctx context.Context, a admin.Identity, write bool,
 	if err != nil {
 		return s.managementError(ctx, "begin_transaction", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	ctx = idgen.WithQuerier(ctx, tx)
 	q := dbgen.New(tx)
 	if write {
@@ -267,7 +268,9 @@ func (s *managementSession) ProviderActivationResourceIDs(ctx context.Context, p
 	return s.q.ManageProviderActivationResourceIDs(ctx, dbgen.ManageProviderActivationResourceIDsParams{ProviderID: providerID, At: pgTime(at)})
 }
 func (s *managementSession) Resources(ctx context.Context, p mgmt.Page) ([]mgmt.Resource, error) {
-	rows, err := s.q.ManageResources(ctx, dbgen.ManageResourcesParams{ID: p.After, Limit: managementPageLimit(p)})
+	rows, err := s.q.ManageResources(ctx, dbgen.ManageResourcesParams{
+		ID: p.After, Limit: managementPageLimit(p), RecentSince: pgTime(s.readAt.Add(-24 * time.Hour)),
+	})
 	if err != nil {
 		return nil, err
 	}

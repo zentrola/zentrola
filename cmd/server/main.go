@@ -151,6 +151,7 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		if err := os.Chdir(filepath.Dir(selection.path)); err != nil {
 			return errors.New("cannot enter the config file directory")
 		}
+		//nolint:errcheck // 恢复工作目录，失败时进程已在退出路径上
 		defer os.Chdir(previous)
 	}
 	var master *cryptosec.MasterKey
@@ -296,7 +297,11 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		IdentityTTL: cfg.Gateway.IdentityCacheTTL, RouteTTL: cfg.Gateway.RouteCacheTTL,
 		Logger: logger,
 	})
-	defer gatewayCache.Close()
+	defer func() {
+		if err := gatewayCache.Close(); err != nil {
+			runErr = errors.Join(runErr, err)
+		}
+	}()
 	cacheProbe, cacheProbeCancel := context.WithTimeout(startup, time.Second)
 	if err := gatewayCache.Ping(cacheProbe); err != nil {
 		logger.Warn("Gateway Redis cache unavailable; requests will use PostgreSQL", "error_code", "REDIS_UNAVAILABLE")
@@ -322,7 +327,11 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 	defer openaiClient.CloseIdleConnections()
 	compatibleUpstream := gateway.NewCompatibleUpstream(anthropicClient, openaiClient)
 	routeState := redisstate.New(cfg.Redis.Host, cfg.Redis.Port, cfg.Redis.Database, cfg.Redis.Password)
-	defer routeState.Close()
+	defer func() {
+		if err := routeState.Close(); err != nil {
+			runErr = errors.Join(runErr, err)
+		}
+	}()
 	redisProbe, redisProbeCancel := context.WithTimeout(startup, time.Second)
 	if err := routeState.Ping(redisProbe); err != nil {
 		logger.Warn("route state Redis unavailable; cooldown state will fail open", "error_code", "REDIS_UNAVAILABLE")
@@ -413,7 +422,11 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 	}()
 	// PDF 引擎在第一次解析时加载；实例数与每轮领取数一致。处理任务先关闭，引擎后关闭。
 	pdfExtractor := pdftext.New(cfg.Knowledge.WorkerBatch, logger)
-	defer pdfExtractor.Close()
+	defer func() {
+		if err := pdfExtractor.Close(); err != nil {
+			runErr = errors.Join(runErr, err)
+		}
+	}()
 	knowledgeProcessor, err := knowledgeapp.NewProcessor(
 		postgres.NewKnowledgeWorkerStore(pool, logger), knowledgeEmbedder{gatewayService}, postgres.NewKnowledgeVectorIndexes(pool, logger),
 		logger, knowledgeapp.ProcessorOptions{
@@ -513,6 +526,15 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 		// 不设全局 WriteTimeout，避免截断后续的长 SSE 请求。
 		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
+	stopPprof, err := startPprof(cfg.PprofAddr, logger)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
+		defer cancel()
+		stopPprof(stopCtx)
+	}()
 	logger.Info("zentrola listening", "address", listener.Addr().String(), "environment", cfg.Environment)
 	serveResult := make(chan error, 1)
 	go func() { serveResult <- server.Serve(listener) }()

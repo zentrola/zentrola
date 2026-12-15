@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	gw "github.com/zentrola/zentrola/internal/application/gateway"
 )
 

@@ -16924,6 +16924,9 @@
                 "lastHttpStatus": {
                     "type": "integer"
                 },
+                "lastSuccessAt": {
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
                 },

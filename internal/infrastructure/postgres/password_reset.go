@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/admin"
 	"github.com/zentrola/zentrola/internal/domain/operation"
@@ -18,7 +19,7 @@ func (s *SecurityStore) ResetPassword(ctx context.Context, username, hash string
 	if err != nil {
 		return s.securityError(ctx, "begin_reset_password", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	// 与登录共用行锁；登录得到的版本始终对应其验证过的密码。
 	row, err := q.GetAdminForLogin(ctx, username)

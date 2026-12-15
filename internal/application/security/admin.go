@@ -3,12 +3,13 @@ package security
 import (
 	"context"
 	"errors"
-	"github.com/zentrola/zentrola/internal/application/health"
-	"github.com/zentrola/zentrola/internal/domain/admin"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/zentrola/zentrola/internal/application/health"
+	"github.com/zentrola/zentrola/internal/domain/admin"
 )
 
 type AdminService struct {

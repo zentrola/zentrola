@@ -75,7 +75,7 @@ func (b *trackedBody) expire() {
 	if b.options.Cancel != nil {
 		b.options.Cancel()
 	}
-	b.closeBody()
+	_ = b.closeBody()
 }
 
 func (b *trackedBody) closeBody() error {

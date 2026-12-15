@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -31,7 +32,7 @@ func TestForwardRejectsReachedMonthlyTokenQuotaBeforeOpeningUpstream(t *testing.
 	})))
 
 	result, err := testForward(t, service, &usage.Event{})
-	if result != nil || err != ErrBudgetExceeded || opened {
+	if result != nil || !errors.Is(err, ErrBudgetExceeded) || opened {
 		t.Fatalf("quota rejection must happen before upstream: result=%v err=%v opened=%v", result, err, opened)
 	}
 }

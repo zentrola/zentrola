@@ -134,6 +134,7 @@ export interface Resource {
   lastErrorAt: string | null
   lastHttpStatus: number | null
   lastErrorCode: string | null
+  lastSuccessAt: string | null
   credentialConfigured: boolean
   subscriptionPrice: SubscriptionPriceSummary | null
   createdAt: string

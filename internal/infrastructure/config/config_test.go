@@ -54,6 +54,14 @@ func TestConfigValidation(t *testing.T) {
 		{"api key rating disabled", "BILLING_API_KEY_RATING_INTERVAL", "0s", "BILLING_API_KEY_RATING_INTERVAL"},
 		{"api key rating timeout disabled", "BILLING_API_KEY_RATING_TIMEOUT", "0s", "BILLING_API_KEY_RATING_TIMEOUT"},
 		{"api key rating page too large", "BILLING_API_KEY_RATING_PAGE_SIZE", "5001", "BILLING_API_KEY_RATING_PAGE_SIZE"},
+		// pprof 暴露堆内存与 goroutine 栈，只允许绑定回环地址。
+		{"pprof on all interfaces", "PPROF_ADDR", ":6060", "PPROF_ADDR"},
+		{"pprof on wildcard IPv4", "PPROF_ADDR", "0.0.0.0:6060", "PPROF_ADDR"},
+		{"pprof on wildcard IPv6", "PPROF_ADDR", "[::]:6060", "PPROF_ADDR"},
+		{"pprof on routable address", "PPROF_ADDR", "192.168.1.10:6060", "PPROF_ADDR"},
+		{"pprof on external host", "PPROF_ADDR", "example.com:6060", "PPROF_ADDR"},
+		{"pprof without port", "PPROF_ADDR", "127.0.0.1", "PPROF_ADDR"},
+		{"pprof invalid port", "PPROF_ADDR", "127.0.0.1:99999", "PPROF_ADDR"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -429,6 +437,32 @@ func TestGatewayStreamIdleTimeoutConfiguration(t *testing.T) {
 }
 
 func stringPointer(value string) *string { return &value }
+
+func TestPprofAddrConfiguration(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		value *string
+		want  string
+	}{
+		{name: "disabled by default", want: ""},
+		{name: "explicitly empty", value: stringPointer(""), want: ""},
+		{name: "blank is treated as disabled", value: stringPointer("   "), want: ""},
+		{name: "IPv4 loopback", value: stringPointer("127.0.0.1:6060"), want: "127.0.0.1:6060"},
+		{name: "IPv6 loopback", value: stringPointer("[::1]:6060"), want: "[::1]:6060"},
+		{name: "localhost", value: stringPointer("localhost:6060"), want: "localhost:6060"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			values := map[string]string{"POSTGRES_PASSWORD": "test-only"}
+			if tt.value != nil {
+				values["PPROF_ADDR"] = *tt.value
+			}
+			cfg, err := parse(func(key string) (string, bool) { value, ok := values[key]; return value, ok })
+			if err != nil || cfg.PprofAddr != tt.want {
+				t.Fatalf("PprofAddr = %q, err=%v; want %q", cfg.PprofAddr, err, tt.want)
+			}
+		})
+	}
+}
 
 func TestCodexClientVersionConfiguration(t *testing.T) {
 	for _, tt := range []struct{ name, value, want string }{

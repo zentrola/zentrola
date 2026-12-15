@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/text/encoding/simplifiedchinese"
+
 	"github.com/zentrola/zentrola/internal/application/health"
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
@@ -25,7 +27,6 @@ import (
 	"github.com/zentrola/zentrola/internal/infrastructure/logging"
 	cryptosec "github.com/zentrola/zentrola/internal/infrastructure/security"
 	httptransport "github.com/zentrola/zentrola/internal/transport/http"
-	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 type uploadPart struct {

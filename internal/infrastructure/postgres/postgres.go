@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/zentrola/zentrola/internal/infrastructure/config"
 )
 

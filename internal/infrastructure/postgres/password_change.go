@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/admin"
 	"github.com/zentrola/zentrola/internal/domain/operation"
@@ -17,7 +18,7 @@ func (s *SecurityStore) ChangePassword(ctx context.Context, actor admin.Identity
 	if err != nil {
 		return s.securityError(ctx, "begin_change_password", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	row, err := q.GetAdminForLogin(ctx, actor.Username)
 	if errors.Is(err, pgx.ErrNoRows) {

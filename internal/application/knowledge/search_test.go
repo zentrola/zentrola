@@ -197,7 +197,7 @@ func TestSearchReranksCandidatesAndFallsBack(t *testing.T) {
 
 func TestSearchDegradesAndValidates(t *testing.T) {
 	// 向量化失败：只用关键词。
-	service, store, search, kbID := searchService(t, &fakeEmbedder{err: &EmbedError{Message: "向量化失败：UPSTREAM_TIMEOUT"}})
+	service, _, search, kbID := searchService(t, &fakeEmbedder{err: &EmbedError{Message: "向量化失败：UPSTREAM_TIMEOUT"}})
 	search.keyword = []int64{12}
 	result, err := service.Search(context.Background(), actor, kbID, SearchInput{Query: "Zentrola 介绍"})
 	if err != nil || result.Mode != SearchKeywordOnly || len(result.Results) != 1 || result.Results[0].PageStart == nil || result.Results[0].VectorRank != nil {
@@ -208,6 +208,7 @@ func TestSearchDegradesAndValidates(t *testing.T) {
 		t.Fatalf("unavailable error = %v", err)
 	}
 	// 拆不出关键词：只用向量。
+	var store *fakeStore
 	service, store, search, kbID = searchService(t, &fakeEmbedder{})
 	search.vector = []VectorMatch{{ID: 13, Distance: 0.3}}
 	result, err = service.Search(context.Background(), actor, kbID, SearchInput{Query: "是什么"})
