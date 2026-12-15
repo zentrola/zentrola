@@ -357,7 +357,7 @@ func TestPreviousResponseIDRequiresExistingBinding(t *testing.T) {
 		Path: "/v1/responses", Protocol: OpenAIResponsesProtocol, ClientSessionID: "new-session",
 		Body: []byte(`{"model":"gpt-test","previous_response_id":"resp_123","input":"hi"}`),
 	})
-	if err != ErrSessionRoute || called {
+	if !errors.Is(err, ErrSessionRoute) || called {
 		t.Fatalf("unbound continuation was sent upstream: err=%v called=%v", err, called)
 	}
 }

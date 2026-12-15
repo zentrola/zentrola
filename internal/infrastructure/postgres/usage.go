@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	app "github.com/zentrola/zentrola/internal/application/usage"
 	"github.com/zentrola/zentrola/internal/domain/admin"
@@ -76,7 +77,7 @@ func (s *UsageStore) WriteBatch(ctx context.Context, events []domain.Event) erro
 	if err != nil {
 		return diagnosePostgresError(ctx, s.logger, "usage", "begin_write_batch", err, errors.New("usage database unavailable"))
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	if err = q.InsertUsageAttempts(ctx, rawAttempts); err != nil {
 		return diagnosePostgresError(ctx, s.logger, "usage", "insert_usage_attempts", err, errors.New("usage attempt insert failed"))
@@ -91,7 +92,7 @@ func (s *UsageStore) Query(ctx context.Context, actor admin.Identity, f app.Filt
 	if err != nil {
 		return app.Page{}, s.usageError(ctx, "begin_usage_query", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	if err = validateActor(ctx, q, actor); err != nil {
 		mapped := managementError(err)
@@ -141,7 +142,7 @@ func (s *UsageStore) Statistics(ctx context.Context, actor admin.Identity, f app
 	if err != nil {
 		return app.StatisticPage{}, s.usageError(ctx, "begin_usage_statistics", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	if err = validateActor(ctx, q, actor); err != nil {
 		mapped := managementError(err)
@@ -209,7 +210,7 @@ func (s *UsageStore) Dashboard(ctx context.Context, actor admin.Identity, from, 
 	if err != nil {
 		return app.Dashboard{}, s.usageError(ctx, "begin_usage_dashboard", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	if err = validateActor(ctx, q, actor); err != nil {
 		mapped := managementError(err)

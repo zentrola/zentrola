@@ -116,11 +116,47 @@ test.describe('模型', () => {
       .toBeGreaterThan(0)
   })
 
+  test('模型厂商下拉只列启用的服务商并保留已停用的原厂商', async ({ page }) => {
+    const state = await fixture(page)
+    state.providers.push(
+      {
+        ...state.providers[0],
+        id: '902',
+        code: 'kimi-official',
+        name: '月之暗面',
+        status: 'DISABLED',
+      },
+      { ...state.providers[0], id: '903', code: 'cc-vibe', name: 'CC Vibe', type: 'CUSTOM' },
+    )
+    await signIn(page)
+    await navigateTo(page, '模型管理')
+    const publisherFilter = page.getByRole('combobox', { name: '模型厂商', exact: true })
+    // 停用的服务商不出现，启用的非官方服务商也要出现。
+    await expect(publisherFilter.locator('option')).toHaveText(['全部', 'DeepSeek', 'CC Vibe'])
+
+    // 原厂商停用后筛选项随之消失，编辑已归属它的模型时仍保留该选项，保存不会把厂商清空。
+    state.providers[0].status = 'DISABLED'
+    await page.reload()
+    await expect(publisherFilter.locator('option')).toHaveText(['全部', 'CC Vibe'])
+    await page
+      .getByRole('row')
+      .filter({ hasText: 'DeepSeek V4 Flash' })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const publisherField = modal(page).getByLabel('模型厂商', { exact: true })
+    await expect(publisherField).toHaveValue('81')
+    await expect(publisherField.locator('option')).toHaveText([
+      '请选择模型厂商（可选）',
+      'CC Vibe',
+      'DeepSeek',
+    ])
+  })
+
   test('模型新增编辑、模态校验、冲突恢复和窄屏表单', async ({ page }) => {
     const state = await fixture(page)
     await signIn(page)
     await navigateTo(page, '模型管理')
-    await expect.poll(() => state.providerQueries.at(-1)?.get('type')).toBe('OFFICIAL')
+    await expect.poll(() => state.providerQueries.at(-1)?.get('type')).toBeNull()
     await expect(page.getByRole('columnheader')).toHaveText([
       'ID',
       '模型名称',

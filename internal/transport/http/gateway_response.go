@@ -42,6 +42,7 @@ type gatewayResponsePump struct {
 }
 
 func (p *gatewayResponsePump) run() {
+	//nolint:errcheck // 清除写截止时间，失败不影响后续响应处理
 	defer p.controller.SetWriteDeadline(time.Time{})
 	p.decodeUpstreamBody()
 	responseStream, contentType, mediaType, streamInferred := p.configureObserver()
@@ -283,7 +284,7 @@ func (p *gatewayResponsePump) rejectInvalidStream(observer *gw.UsageObserver) {
 
 func (p *gatewayResponsePump) finish(readErr error) {
 	observer := *p.observer
-	if readErr != io.EOF {
+	if !errors.Is(readErr, io.EOF) {
 		if p.retainCompletion && p.completionDrainStarted.Load() && errors.Is(p.upstreamContext.Err(), context.Canceled) {
 			if p.request.Context().Err() != nil {
 				p.interrupted("UPSTREAM_STREAM_INTERRUPTED")

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+
 	gw "github.com/zentrola/zentrola/internal/application/gateway"
 	mgmt "github.com/zentrola/zentrola/internal/application/management"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
@@ -16,6 +17,10 @@ import (
 	domainquota "github.com/zentrola/zentrola/internal/domain/quota"
 	"github.com/zentrola/zentrola/internal/infrastructure/postgres/dbgen"
 )
+
+// internalCaller 是知识库向量化、重排序与视觉转写等内部调用传给候选查询的主体 ID：
+// 这些调用走内置 SYSTEM 主体、不属于任何分组，分组服务商授权对它们不生效。
+const internalCaller int64 = 0
 
 type GatewayStore struct {
 	pool   *pgxpool.Pool
@@ -60,7 +65,7 @@ func (s *GatewayStore) ResolveCandidates(ctx context.Context, identity appsec.Pr
 	if err != nil {
 		return nil, s.gatewayError(ctx, "begin_resolve_candidates", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	active, err := q.GatewayIdentityActive(ctx, dbgen.GatewayIdentityActiveParams{AccessKeyID: identity.AccessKeyID, PrincipalID: identity.ID})
 	if err != nil {
@@ -101,17 +106,24 @@ func (s *GatewayStore) ResolveCandidates(ctx context.Context, identity appsec.Pr
 		return nil, s.gatewayError(ctx, "decode_gateway_token_quota", err)
 	}
 	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{
-		ModelID: m.ID, PreferredProtocol: preferredProtocol,
+		ModelID: m.ID, PrincipalID: identity.ID, PreferredProtocol: preferredProtocol,
 	})
 	if err != nil {
 		return nil, s.gatewayError(ctx, "query_gateway_candidates", err)
 	}
 	if len(rows) == 0 {
-		routeExists, availabilityErr := q.GatewayRouteExists(ctx, m.ID)
+		routeExists, availabilityErr := q.GatewayRouteExists(ctx, dbgen.GatewayRouteExistsParams{ModelID: m.ID, PrincipalID: identity.ID})
 		if availabilityErr != nil {
 			return nil, s.gatewayError(ctx, "check_gateway_route", availabilityErr)
 		}
 		if routeExists {
+			quotaExhausted, quotaErr := q.GatewayProviderQuotaExhausted(ctx, m.ID)
+			if quotaErr != nil {
+				return nil, s.gatewayError(ctx, "check_gateway_provider_quota", quotaErr)
+			}
+			if quotaExhausted != nil && *quotaExhausted {
+				return nil, gw.ErrProviderQuota
+			}
 			return nil, gw.ErrResource
 		}
 		return nil, gw.ErrRoute
@@ -154,7 +166,7 @@ func (s *GatewayStore) ResolveEmbeddingRoutes(ctx context.Context, modelID int64
 	if err != nil {
 		return gw.EmbeddingTarget{}, s.gatewayError(ctx, "begin_resolve_embedding", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	systemID, err := q.GatewaySystemPrincipal(ctx)
 	if err != nil {
@@ -174,12 +186,12 @@ func (s *GatewayStore) ResolveEmbeddingRoutes(ctx context.Context, modelID int64
 	if m.ModelType != catalog.ModelTypeEmbedding || m.EmbeddingDimensions == nil {
 		return gw.EmbeddingTarget{}, gw.ErrModelType
 	}
-	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PreferredProtocol: gw.OpenAIEndpoint})
+	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PrincipalID: internalCaller, PreferredProtocol: gw.OpenAIEndpoint})
 	if err != nil {
 		return gw.EmbeddingTarget{}, s.gatewayError(ctx, "query_embedding_candidates", err)
 	}
 	if len(rows) == 0 {
-		routeExists, availabilityErr := q.GatewayRouteExists(ctx, m.ID)
+		routeExists, availabilityErr := q.GatewayRouteExists(ctx, dbgen.GatewayRouteExistsParams{ModelID: m.ID, PrincipalID: internalCaller})
 		if availabilityErr != nil {
 			return gw.EmbeddingTarget{}, s.gatewayError(ctx, "check_embedding_route", availabilityErr)
 		}
@@ -212,7 +224,7 @@ func (s *GatewayStore) ResolveRerankRoutes(ctx context.Context, modelID int64) (
 	if err != nil {
 		return gw.RerankTarget{}, s.gatewayError(ctx, "begin_resolve_rerank", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	systemID, err := q.GatewaySystemPrincipal(ctx)
 	if err != nil {
@@ -231,11 +243,11 @@ func (s *GatewayStore) ResolveRerankRoutes(ctx context.Context, modelID int64) (
 	if m.ModelType != catalog.ModelTypeRerank {
 		return gw.RerankTarget{}, gw.ErrModelType
 	}
-	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PreferredProtocol: gw.OpenAIEndpoint})
+	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PrincipalID: internalCaller, PreferredProtocol: gw.OpenAIEndpoint})
 	if err != nil {
 		return gw.RerankTarget{}, s.gatewayError(ctx, "query_rerank_candidates", err)
 	}
-	model := dbgen.GatewayModelRow{ID: m.ID, ModelCode: m.ModelCode, DisplayName: m.DisplayName, Status: m.Status, ModelType: m.ModelType}
+	model := dbgen.GatewayModelRow(m)
 	routes := gatewayRoutes(rows, model, m.ModelCode, gw.OpenAIRerankProtocol, nil, nil)
 	if err := tx.Commit(ctx); err != nil {
 		return gw.RerankTarget{}, s.gatewayError(ctx, "commit_resolve_rerank", err)
@@ -244,6 +256,50 @@ func (s *GatewayStore) ResolveRerankRoutes(ctx context.Context, modelID int64) (
 		return gw.RerankTarget{}, gw.ErrRoute
 	}
 	return gw.RerankTarget{SystemPrincipalID: systemID, ModelCode: m.ModelCode, Routes: routes}, nil
+}
+
+// ResolveVisionRoutes 解析知识库转写 PDF 页面用的看图路由：模型必须是支持图片输入的对话模型。
+// 按 OpenAI Chat 协议筛选候选，Anthropic 端点和 Codex 订阅由协议兼容层转换；允许不同服务商故障转移。
+func (s *GatewayStore) ResolveVisionRoutes(ctx context.Context, modelID int64) (gw.VisionTarget, error) {
+	if modelID <= 0 {
+		return gw.VisionTarget{}, gw.ErrInvalid
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return gw.VisionTarget{}, s.gatewayError(ctx, "begin_resolve_vision", err)
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	q := dbgen.New(tx)
+	systemID, err := q.GatewaySystemPrincipal(ctx)
+	if err != nil {
+		return gw.VisionTarget{}, s.gatewayError(ctx, "get_system_principal", err)
+	}
+	m, err := q.GatewayVisionModel(ctx, modelID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return gw.VisionTarget{}, gw.ErrModelUnknown
+	}
+	if err != nil {
+		return gw.VisionTarget{}, s.gatewayError(ctx, "get_vision_model", err)
+	}
+	if m.Status != "ACTIVE" {
+		return gw.VisionTarget{}, gw.ErrModelDisabled
+	}
+	if m.ModelType != catalog.ModelTypeChat || !m.SupportsImage {
+		return gw.VisionTarget{}, gw.ErrModelType
+	}
+	rows, err := q.GatewayCandidates(ctx, dbgen.GatewayCandidatesParams{ModelID: m.ID, PrincipalID: internalCaller, PreferredProtocol: gw.OpenAIEndpoint})
+	if err != nil {
+		return gw.VisionTarget{}, s.gatewayError(ctx, "query_vision_candidates", err)
+	}
+	model := dbgen.GatewayModelRow{ID: m.ID, ModelCode: m.ModelCode, DisplayName: m.DisplayName, Status: m.Status, ModelType: m.ModelType}
+	routes := preferExistingChatRoutes(gatewayRoutes(rows, model, m.ModelCode, gw.OpenAIProtocol, nil, nil))
+	if err := tx.Commit(ctx); err != nil {
+		return gw.VisionTarget{}, s.gatewayError(ctx, "commit_resolve_vision", err)
+	}
+	if len(routes) == 0 {
+		return gw.VisionTarget{}, gw.ErrRoute
+	}
+	return gw.VisionTarget{SystemPrincipalID: systemID, ModelCode: m.ModelCode, Routes: routes}, nil
 }
 
 // gatewayRoutes 把候选行转换为路由：按协议过滤端点与订阅凭证，每个映射与凭证组合只保留排序靠前的首选协议。
@@ -502,7 +558,7 @@ func (s *GatewayStore) Models(ctx context.Context, identity appsec.PrincipalIden
 	if err != nil {
 		return nil, s.gatewayError(ctx, "begin_list_models", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	active, err := q.GatewayIdentityActive(ctx, dbgen.GatewayIdentityActiveParams{AccessKeyID: identity.AccessKeyID, PrincipalID: identity.ID})
 	if err != nil {
@@ -530,7 +586,7 @@ func (s *GatewayStore) AnthropicModels(ctx context.Context, identity appsec.Prin
 	if err != nil {
 		return nil, s.gatewayError(ctx, "begin_list_anthropic_models", err)
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	active, err := q.GatewayIdentityActive(ctx, dbgen.GatewayIdentityActiveParams{AccessKeyID: identity.AccessKeyID, PrincipalID: identity.ID})
 	if err != nil {

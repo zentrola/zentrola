@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"slices"
@@ -57,12 +58,17 @@ func checkRequiredExtensions(ctx context.Context, pool *pgxpool.Pool) error {
 }
 
 // Migrate 使用独立 Provider 避免全局注册状态，迁移随二进制交付。
-func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+func Migrate(ctx context.Context, pool *pgxpool.Pool) (migrateErr error) {
 	if err := checkRequiredExtensions(ctx, pool); err != nil {
 		return err
 	}
+	// db 只是 pool 的 database/sql 包装，关闭它会把借出的连接归还给 pool，不影响 pool 本身。
 	db := stdlib.OpenDBFromPool(pool)
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			migrateErr = errors.Join(migrateErr, err)
+		}
+	}()
 	// 首发版本的新数据库直接使用当前结构基线，并把 Goose 版本记为 41；
 	// 已经存在迁移记录的数据库继续使用历史迁移链，保证升级兼容。
 	var hasMigrationTable bool

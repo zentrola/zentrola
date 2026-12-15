@@ -20,6 +20,7 @@ const emit = defineEmits<{
   edit: [file: KnowledgeFile]
   chunks: [file: KnowledgeFile]
   retry: [file: KnowledgeFile]
+  reparse: [file: KnowledgeFile]
   delete: [file: KnowledgeFile]
 }>()
 const allSelected = computed(
@@ -125,6 +126,16 @@ function toggleAll() {
                   @click="emit('retry', file)"
                 >
                   {{ t('knowledge.retry') }}
+                </button>
+                <button
+                  v-if="
+                    file.fileType === 'PDF' && (file.status === 'READY' || file.status === 'FAILED')
+                  "
+                  class="text-button"
+                  :disabled="busy"
+                  @click="emit('reparse', file)"
+                >
+                  {{ t('knowledge.file.reparse') }}
                 </button>
                 <button class="text-button danger" :disabled="busy" @click="emit('delete', file)">
                   {{ t('knowledge.file.delete') }}

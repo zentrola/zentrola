@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 )

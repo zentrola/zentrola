@@ -15,8 +15,9 @@ import (
 	"time"
 
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
-	gw "github.com/zentrola/zentrola/internal/application/gateway"
 	"go.opentelemetry.io/otel/trace"
+
+	gw "github.com/zentrola/zentrola/internal/application/gateway"
 )
 
 func requestID(next http.Handler) http.Handler {
@@ -210,6 +211,7 @@ func accessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 				requestBody = &countingReadCloser{ReadCloser: r.Body}
 				r.Body = requestBody
 			}
+			//nolint:contextcheck // 闭包内用 r.Context() 写访问日志
 			defer func() {
 				status := wrapped.Status()
 				if status == 0 {
@@ -250,8 +252,10 @@ func accessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 func recoverPanic(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			//nolint:contextcheck // 闭包内用 r.Context() 记录 panic
 			defer func() {
 				if value := recover(); value != nil {
+					//nolint:errorlint // 比较的是 recover() 的 panic 值，不是错误链
 					if value == http.ErrAbortHandler {
 						panic(value)
 					}

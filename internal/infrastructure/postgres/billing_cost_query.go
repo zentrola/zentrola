@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+
 	app "github.com/zentrola/zentrola/internal/application/billing"
 	appsec "github.com/zentrola/zentrola/internal/application/security"
 	"github.com/zentrola/zentrola/internal/domain/admin"
@@ -28,7 +29,7 @@ func (s *BillingStore) UsageCostSummary(ctx context.Context, actor admin.Identit
 	if err != nil {
 		return app.UsageCostSummary{}, err
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	if err := validateActor(ctx, q, actor); err != nil {
 		return app.UsageCostSummary{}, managementError(err)
@@ -64,7 +65,7 @@ func (s *BillingStore) UsageCosts(ctx context.Context, actor admin.Identity, fil
 	if err != nil {
 		return app.UsageCostPage{}, err
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	if err := validateActor(ctx, q, actor); err != nil {
 		return app.UsageCostPage{}, managementError(err)
@@ -104,7 +105,7 @@ func (s *BillingStore) UsageCost(ctx context.Context, actor admin.Identity, id i
 	if err != nil {
 		return app.UsageCostDetail{}, err
 	}
-	defer tx.Rollback(context.Background())
+	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := dbgen.New(tx)
 	if err := validateActor(ctx, q, actor); err != nil {
 		return app.UsageCostDetail{}, managementError(err)

@@ -126,7 +126,7 @@ func (s *Service) Embed(ctx context.Context, request EmbedRequest) (EmbedResult,
 		return EmbedResult{}, err
 	}
 	if request.RequestID == "" {
-		request.RequestID = newInternalRequestID()
+		request.RequestID = NewInternalRequestID()
 	}
 	event := &usage.Event{
 		RequestID: request.RequestID, ClientProtocol: OpenAIEmbeddingsProtocol,
@@ -246,8 +246,8 @@ func decodeEmbeddings(data []byte, count, dimensions int) ([][]float32, *int64, 
 
 var errInvalidEmbeddings = errors.New("invalid embeddings response")
 
-// newInternalRequestID 为未带请求号的内部调用生成请求号。
-func newInternalRequestID() string {
+// NewInternalRequestID 为内部调用生成请求号；调用方预先生成时可用它关联自己的日志与网关、上游的诊断日志。
+func NewInternalRequestID() string {
 	var random [12]byte
 	_, _ = rand.Read(random[:])
 	return "kb_" + hex.EncodeToString(random[:])

@@ -39,9 +39,15 @@ export function useGroupKnowledgeBases() {
     failed.value = false
   }
 
+  // 请求代数：同一个 composable 被创建弹窗与编辑弹窗共用，先发出的请求后返回时必须丢弃。
+  // 否则它会覆盖后一次加载的结果，编辑弹窗显示成“一个都没授权”，而 ready 仍为 true，
+  // 用户随手保存就带上空的 knowledgeBaseIds，该分组全部知识库授权被撤销。
+  let generation = 0
+
   // 知识库是可选授权，加载失败不阻塞分组的其他字段，由 failed 提示重试。
   async function load(groupID?: string) {
     clear()
+    const sequence = ++generation
     try {
       const [bases, current] = await Promise.all([
         knowledgeApi.allBases(),
@@ -49,11 +55,13 @@ export function useGroupKnowledgeBases() {
           ? all<GroupKnowledgeBase>(`/groups/${encodeURIComponent(groupID)}/knowledge-bases`)
           : Promise.resolve([]),
       ])
+      if (sequence !== generation) return
       catalog.value = bases
       granted.value = current
       selectedIDs.value = current.map((base) => base.id)
       ready.value = true
     } catch {
+      if (sequence !== generation) return
       failed.value = true
     }
   }

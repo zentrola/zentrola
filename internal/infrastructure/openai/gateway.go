@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -90,6 +91,13 @@ func (c *GatewayClient) Open(ctx context.Context, route gw.Route, input gw.Reque
 	if route.AuthType != "SUBSCRIPTION" && input.Protocol == gw.OpenAIRerankProtocol {
 		target = rerankURL(baseURL)
 	}
+	if input.Protocol == gw.OpenAIProtocol && googleOpenAIEndpoint(baseURL) {
+		body, err := googleChatBody(input.Body)
+		if err != nil {
+			return nil, err
+		}
+		input.Body = body
+	}
 	// 请求使用独立的可取消 context，供响应体空闲超时时中断上游连接。
 	requestCtx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, target, bytes.NewReader(input.Body))
@@ -149,6 +157,34 @@ func (c *GatewayClient) Open(ctx context.Context, route gw.Route, input gw.Reque
 		SentHeaders: sentHeaders, SensitiveHeaders: gatewaySensitiveHeaders,
 		IdleTimeout: c.streamIdleTimeout, IdleError: errStreamIdleTimeout, Cancel: cancel, Cleanup: cleanup,
 	})}, nil
+}
+
+func googleOpenAIEndpoint(base string) bool {
+	endpoint, err := url.Parse(base)
+	return err == nil && strings.EqualFold(endpoint.Hostname(), "generativelanguage.googleapis.com") &&
+		(endpoint.Path == "/v1beta/openai" || endpoint.Path == "/v1/openai")
+}
+
+// Google 的 OpenAI 兼容 Chat Completions 不接受 store 字段；仅移除明确禁用的存储请求。
+func googleChatBody(body []byte) ([]byte, error) {
+	var request map[string]json.RawMessage
+	if err := json.Unmarshal(body, &request); err != nil || request == nil {
+		return nil, gw.ErrInvalid
+	}
+	raw, exists := request["store"]
+	if !exists {
+		return body, nil
+	}
+	var store *bool
+	if err := json.Unmarshal(raw, &store); err != nil || store != nil && *store {
+		return nil, gw.ErrInvalid
+	}
+	delete(request, "store")
+	encoded, err := json.Marshal(request)
+	if err != nil {
+		return nil, gw.ErrInvalid
+	}
+	return encoded, nil
 }
 
 // gatewaySensitiveHeaders 是响应结束后需从已发送请求中清除的凭据 Header。

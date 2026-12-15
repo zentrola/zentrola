@@ -59,6 +59,7 @@ type Discoverer struct {
 	client        *http.Client
 	privateClient *http.Client
 	logger        *slog.Logger
+	standard      adapter
 	adapters      map[string]adapter
 }
 
@@ -73,6 +74,7 @@ func NewDiscoverer(logger *slog.Logger) *Discoverer {
 		client:        clients.Public,
 		privateClient: clients.Private,
 		logger:        logger,
+		standard:      standardAdapter{},
 		adapters: map[string]adapter{
 			catalog.AnthropicOfficialCode: anthropicAdapter{},
 			catalog.OpenAIOfficialCode:    openAIAdapter{},
@@ -85,22 +87,37 @@ func NewDiscoverer(logger *slog.Logger) *Discoverer {
 	}
 }
 
-func (d *Discoverer) Supports(providerCode string) bool {
-	_, ok := d.adapters[providerCode]
+// adapterFor 先匹配服务商专有适配器；其余服务商只要配置了标准协议地址，
+// 就用通用适配器按协议读取目录，第三方中转站与自建网关因此也能同步模型。
+func (d *Discoverer) adapterFor(source mgmt.ModelDiscoverySource) (adapter, bool) {
+	if official, ok := d.adapters[source.ProviderCode]; ok {
+		return official, true
+	}
+	if d.standard == nil {
+		return nil, false
+	}
+	if _, _, _, ok := standardCatalogEndpoint(source); !ok {
+		return nil, false
+	}
+	return d.standard, true
+}
+
+func (d *Discoverer) Supports(source mgmt.ModelDiscoverySource) bool {
+	_, ok := d.adapterFor(source)
 	return ok
 }
 
-func (d *Discoverer) SupportsCredential(providerCode, authType, authAdapter string) bool {
-	adapter, ok := d.adapters[providerCode]
+func (d *Discoverer) SupportsCredential(source mgmt.ModelDiscoverySource) bool {
+	adapter, ok := d.adapterFor(source)
 	if !ok {
 		return false
 	}
-	switch authType {
+	switch source.AuthType {
 	case "", mgmt.AuthTypeAPIKey:
 		return true
 	case mgmt.AuthTypeSubscription:
 		subscription, ok := adapter.(subscriptionAdapter)
-		return ok && subscription.SupportsSubscription(authAdapter)
+		return ok && subscription.SupportsSubscription(source.AuthAdapter)
 	default:
 		return false
 	}
@@ -110,14 +127,14 @@ func (d *Discoverer) Discover(ctx context.Context, source mgmt.ModelDiscoverySou
 	started := time.Now()
 	defer func() { result.LatencyMS = time.Since(started).Milliseconds() }()
 
-	adapter, ok := d.adapters[source.ProviderCode]
+	adapter, ok := d.adapterFor(source)
 	if !ok {
 		result.Code = "MODEL_CATALOG_UNSUPPORTED"
 		return
 	}
 	var accountID string
 	if source.AuthType == mgmt.AuthTypeSubscription {
-		if !d.SupportsCredential(source.ProviderCode, source.AuthType, source.AuthAdapter) {
+		if !d.SupportsCredential(source) {
 			result.Code = "MODEL_CATALOG_UNSUPPORTED"
 			return
 		}
@@ -198,7 +215,7 @@ func (d *Discoverer) Discover(ctx context.Context, source mgmt.ModelDiscoverySou
 		data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxCatalogResponseBytes+1))
 		_ = resp.Body.Close()
 		cleanup()
-		d.logger.InfoContext(ctx, "official model catalog response",
+		d.logger.InfoContext(ctx, "model catalog response",
 			"provider_code", source.ProviderCode,
 			"catalog_adapter", adapter.Name(),
 			"catalog_page", page,
@@ -257,6 +274,10 @@ func connectionStatusCode(status int) string {
 		return "UPSTREAM_AUTH_FAILED"
 	case http.StatusTooManyRequests:
 		return "UPSTREAM_RATE_LIMITED"
+	// 目录地址不存在或不接受 GET，多半是该服务商没有实现模型目录接口，
+	// 与上游故障区分开，让管理员知道只能手工配置模型映射。
+	case http.StatusNotFound, http.StatusMethodNotAllowed:
+		return "MODEL_CATALOG_NOT_FOUND"
 	default:
 		return "UPSTREAM_UNAVAILABLE"
 	}

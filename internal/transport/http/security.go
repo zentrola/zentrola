@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	billingapp "github.com/zentrola/zentrola/internal/application/billing"
 	gw "github.com/zentrola/zentrola/internal/application/gateway"
 	kb "github.com/zentrola/zentrola/internal/application/knowledge"
@@ -257,6 +258,7 @@ func bodyReadDeadline(timeout time.Duration) func(http.Handler) http.Handler {
 			}
 			controller := http.NewResponseController(w)
 			if err := controller.SetReadDeadline(time.Now().Add(timeout)); err == nil {
+				//nolint:errcheck // 清除读截止时间，失败不影响后续请求处理
 				defer controller.SetReadDeadline(time.Time{})
 			}
 			next.ServeHTTP(w, r)

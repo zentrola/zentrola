@@ -144,7 +144,7 @@ func (a *Adapter) Probe(context.Context, []byte, *catalog.OutboundProxy) (mgmt.S
 	return mgmt.SubscriptionProbe{}, errProbeUnsupported
 }
 
-// setup-token 是长期 OAuth Token，没有可供第三方调用的公开刷新接口。
+// RefreshIfNeeded 不做任何事：setup-token 是长期 OAuth Token，没有可供第三方调用的公开刷新接口。
 func (a *Adapter) RefreshIfNeeded(context.Context, []byte, *catalog.OutboundProxy) ([]byte, bool, error) {
 	return nil, false, nil
 }

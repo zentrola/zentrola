@@ -83,7 +83,7 @@ func (s *Service) Rerank(ctx context.Context, request RerankRequest) ([]RerankIt
 		return nil, err
 	}
 	if request.RequestID == "" {
-		request.RequestID = newInternalRequestID()
+		request.RequestID = NewInternalRequestID()
 	}
 	event := &usage.Event{
 		RequestID: request.RequestID, ClientProtocol: OpenAIRerankProtocol,

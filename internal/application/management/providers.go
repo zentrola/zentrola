@@ -80,7 +80,7 @@ func (s *ProviderService) withProviderCapabilities(provider Provider) Provider {
 }
 
 func addProviderCapabilities(provider Provider, discoverer ModelDiscoverer, subscriptions []SubscriptionAdapter) Provider {
-	provider.ModelSyncSupported = discoverer != nil && discoverer.Supports(provider.Code)
+	provider.ModelSyncSupported = discoverer != nil && discoverer.Supports(modelDiscoverySource(provider, "", ""))
 	provider.AuthAdapters = []string{AuthAdapterAPIKey}
 	for _, adapter := range subscriptions {
 		if adapter.SupportsProvider(provider) {

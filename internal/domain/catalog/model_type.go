@@ -9,7 +9,7 @@ const (
 	ModelTypeRerank    = "RERANK"
 )
 
-// 向量维度上限与知识库的 pgvector HNSW 索引上限一致。
+// MaxEmbeddingDimensions 是向量维度上限，与知识库的 pgvector HNSW 索引上限一致。
 const MaxEmbeddingDimensions = 2000
 
 // LegacyMaxEmbeddingDimensions 是早期允许登记的维度上限，数据库约束仍按它校验。超过 MaxEmbeddingDimensions

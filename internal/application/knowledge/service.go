@@ -129,6 +129,15 @@ func checkRerankModel(model RerankModel) error {
 	return nil
 }
 
+func checkVisionModel(model VisionModel) error {
+	if model.Type != catalog.ModelTypeChat || !model.SupportsImage || model.Status != "ACTIVE" || model.MappingCount == 0 {
+		return ErrVisionModelUnavailable
+	}
+	return nil
+}
+
+func validParsingConfig(c ParsingConfig) bool { return c.VisionModelID == nil || *c.VisionModelID > 0 }
+
 func sameOptionalModel(a, b *int64) bool {
 	return a == nil && b == nil || a != nil && b != nil && *a == *b
 }
@@ -172,7 +181,7 @@ func (s *Service) KnowledgeBase(ctx context.Context, actor admin.Identity, id in
 
 func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity, input KnowledgeBaseInput, meta appsec.RequestMeta) (KnowledgeBase, error) {
 	if !validText(input.Name, 128) || !validDescription(input.Description) || !validVectorConfig(input.VectorConfig) ||
-		!validRetrievalConfig(input.RetrievalConfig) {
+		!validRetrievalConfig(input.RetrievalConfig) || !validParsingConfig(input.ParsingConfig) {
 		return KnowledgeBase{}, appsec.ErrInvalidArgument
 	}
 	id, err := s.nextID(ctx)
@@ -182,7 +191,7 @@ func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity,
 	record := KnowledgeBaseRecord{
 		ID: id, Status: StatusReady, Name: input.Name, Description: input.Description,
 		EmbeddingModelID: input.EmbeddingModelID, EmbeddingDimensions: input.EmbeddingDimensions, EmbeddingVersion: 1,
-		RerankModelID: input.RerankModelID, MaxVectorDistance: input.MaxVectorDistance,
+		RerankModelID: input.RerankModelID, MaxVectorDistance: input.MaxVectorDistance, VisionModelID: input.VisionModelID,
 		ChunkTargetTokens: input.ChunkTargetTokens, ChunkMaxTokens: input.ChunkMaxTokens,
 		ChunkOverlapTokens: input.ChunkOverlapTokens, ChunkConfigVersion: 1,
 	}
@@ -201,6 +210,15 @@ func (s *Service) CreateKnowledgeBase(ctx context.Context, actor admin.Identity,
 				return err
 			}
 			if err := checkRerankModel(rerank); err != nil {
+				return err
+			}
+		}
+		if input.VisionModelID != nil {
+			vision, err := w.VisionModel(ctx, *input.VisionModelID)
+			if err != nil {
+				return err
+			}
+			if err := checkVisionModel(vision); err != nil {
 				return err
 			}
 		}
@@ -242,6 +260,28 @@ func (s *Service) updateRetrieval(ctx context.Context, w Writer, current Knowled
 	return w.Audit(ctx, Audit{Event: operation.KnowledgeBaseUpdate, Target: TargetKnowledgeBase, ID: current.ID, Name: current.Name,
 		Before: map[string]any{"rerankModelId": current.RerankModelID, "maxVectorDistance": current.MaxVectorDistance},
 		After:  map[string]any{"rerankModelId": modelID, "maxVectorDistance": config.MaxVectorDistance}}, meta)
+}
+
+// updateParsing 在当前事务中修改视觉模型；只影响之后的解析，不重新解析已有文件。没有变化时不写入、不记审计。
+func (s *Service) updateParsing(ctx context.Context, w Writer, current KnowledgeBaseRecord, config ParsingConfig, meta appsec.RequestMeta) error {
+	if sameOptionalModel(current.VisionModelID, config.VisionModelID) {
+		return nil
+	}
+	if config.VisionModelID != nil {
+		model, err := w.VisionModel(ctx, *config.VisionModelID)
+		if err != nil {
+			return err
+		}
+		if err := checkVisionModel(model); err != nil {
+			return err
+		}
+	}
+	if err := w.UpdateKnowledgeBaseVision(ctx, current.ID, config.VisionModelID, s.businessTime()); err != nil {
+		return err
+	}
+	return w.Audit(ctx, Audit{Event: operation.KnowledgeBaseUpdate, Target: TargetKnowledgeBase, ID: current.ID, Name: current.Name,
+		Before: map[string]any{"visionModelId": current.VisionModelID},
+		After:  map[string]any{"visionModelId": config.VisionModelID}}, meta)
 }
 
 // Close 等待进行中的向量索引维护任务结束；超过 ctx 期限时返回 ctx 的错误。中断的 CONCURRENTLY 建索引会留下
@@ -324,11 +364,10 @@ func (s *Service) dropIndexes(ctx context.Context, id int64, keepVersion int) {
 	}
 }
 
-// UpdateKnowledgeBase 只修改名称与说明，不触发重新处理。
-// UpdateKnowledgeBase 在同一事务中修改名称、说明和可选的检索设置（retrieval 为 nil 时不修改），不触发重新处理。
-func (s *Service) UpdateKnowledgeBase(ctx context.Context, actor admin.Identity, id int64, info BaseInfo, retrieval *RetrievalConfig, meta appsec.RequestMeta) (KnowledgeBase, error) {
+// UpdateKnowledgeBase 在同一事务中修改名称、说明和可选的检索、解析设置（retrieval、parsing 为 nil 时不修改），不触发重新处理。
+func (s *Service) UpdateKnowledgeBase(ctx context.Context, actor admin.Identity, id int64, info BaseInfo, retrieval *RetrievalConfig, parsing *ParsingConfig, meta appsec.RequestMeta) (KnowledgeBase, error) {
 	if id <= 0 || !validText(info.Name, 128) || !validDescription(info.Description) ||
-		(retrieval != nil && !validRetrievalConfig(*retrieval)) {
+		(retrieval != nil && !validRetrievalConfig(*retrieval)) || (parsing != nil && !validParsingConfig(*parsing)) {
 		return KnowledgeBase{}, appsec.ErrInvalidArgument
 	}
 	var result KnowledgeBase
@@ -340,9 +379,14 @@ func (s *Service) UpdateKnowledgeBase(ctx context.Context, actor admin.Identity,
 		if err := s.updateBaseInfo(ctx, w, current, info, meta); err != nil {
 			return err
 		}
+		current.Name = info.Name
 		if retrieval != nil {
-			current.Name = info.Name
 			if err := s.updateRetrieval(ctx, w, current, *retrieval, meta); err != nil {
+				return err
+			}
+		}
+		if parsing != nil {
+			if err := s.updateParsing(ctx, w, current, *parsing, meta); err != nil {
 				return err
 			}
 		}
@@ -405,13 +449,13 @@ func (s *Service) EstimateReindex(ctx context.Context, actor admin.Identity, id 
 // 文章和文件全部重新排队，库里任何时刻只有一代切块。配置没有变化时不做任何事。
 // 事务提交后删除旧代次索引并创建新索引。
 func (s *Service) Reconfigure(ctx context.Context, actor admin.Identity, id int64, config VectorConfig, meta appsec.RequestMeta) (KnowledgeBase, error) {
-	return s.ReconfigureWithInfo(ctx, actor, id, config, nil, nil, meta)
+	return s.ReconfigureWithInfo(ctx, actor, id, config, nil, nil, nil, meta)
 }
 
-// ReconfigureWithInfo 在确认重新处理时，可在同一事务中保存名称、说明与检索设置；info、retrieval 为 nil 时不修改。
-func (s *Service) ReconfigureWithInfo(ctx context.Context, actor admin.Identity, id int64, config VectorConfig, info *BaseInfo, retrieval *RetrievalConfig, meta appsec.RequestMeta) (KnowledgeBase, error) {
+// ReconfigureWithInfo 在确认重新处理时，可在同一事务中保存名称、说明、检索与解析设置；info、retrieval、parsing 为 nil 时不修改。
+func (s *Service) ReconfigureWithInfo(ctx context.Context, actor admin.Identity, id int64, config VectorConfig, info *BaseInfo, retrieval *RetrievalConfig, parsing *ParsingConfig, meta appsec.RequestMeta) (KnowledgeBase, error) {
 	if id <= 0 || !validVectorConfig(config) || (info != nil && (!validText(info.Name, 128) || !validDescription(info.Description))) ||
-		(retrieval != nil && !validRetrievalConfig(*retrieval)) {
+		(retrieval != nil && !validRetrievalConfig(*retrieval)) || (parsing != nil && !validParsingConfig(*parsing)) {
 		return KnowledgeBase{}, appsec.ErrInvalidArgument
 	}
 	var result KnowledgeBase
@@ -434,7 +478,12 @@ func (s *Service) ReconfigureWithInfo(ctx context.Context, actor admin.Identity,
 				record.Name = info.Name
 			}
 			if retrieval != nil {
-				return s.updateRetrieval(ctx, w, record, *retrieval, meta)
+				if err := s.updateRetrieval(ctx, w, record, *retrieval, meta); err != nil {
+					return err
+				}
+			}
+			if parsing != nil {
+				return s.updateParsing(ctx, w, record, *parsing, meta)
 			}
 			return nil
 		}

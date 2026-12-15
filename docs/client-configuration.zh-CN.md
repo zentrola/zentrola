@@ -109,6 +109,7 @@ curl https://<gateway-host>/anthropic/v1/messages \
 - `403`：成员已停用，或未获得请求的逻辑模型权限。
 - `400 INVALID_REQUEST`：请求路径、请求头或请求体不符合要求。常见原因：通过 Codex 订阅调用 `/v1/responses` 时未设置 `"stream": true`；请求中带有订阅上游不支持的 Chat 字段；在 Windows 命令行用 `curl -d` 直接传入中文等非 ASCII 正文时，正文可能按本地代码页编码而不再是合法的 UTF-8 JSON，可将正文保存为 UTF-8 文件后使用 `--data-binary @body.json` 发送。
 - 路由不可用：检查模型、服务商、映射和凭据是否启用，以及凭据是否被阻断。
+- `503 PROVIDER_QUOTA_EXHAUSTED`：该模型关联的订阅账号均已达到上游额度上限；等待额度重置，或联系管理员调整账号。其他账号不可用原因仍返回 `RESOURCE_UNAVAILABLE`。
 - 模型列表为空：检查成员所属 Group 及 Group Model Allowlist。
 - Admin Web 跨域失败：更新 `CORS_ALLOWED_ORIGINS`；普通 Gateway API Client 不受浏览器 CORS 的同类限制。
 
