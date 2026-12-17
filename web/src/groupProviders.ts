@@ -59,7 +59,7 @@ export function useGroupProviders() {
       if (sequence !== generation) return
       // 停用的服务商路由不到，界面上一律不展示；它们已有的授权也不再带进 selectedIDs，
       // 保存时服务端会把这些授权一并撤销，省得分组里长期挂着一串走不通的服务商。
-      const routable = providers.filter((provider) => provider.status !== 'DISABLED')
+      const routable = providers.filter((provider) => provider.status === 'ACTIVE')
       const routableIDs = new Set(routable.map((provider) => provider.id))
       catalog.value = routable
       granted.value = current

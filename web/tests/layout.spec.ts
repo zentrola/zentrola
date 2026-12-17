@@ -205,7 +205,7 @@ test.describe('布局与综合流程', () => {
     await expect(createGrant).toBeEnabled()
     await createGrant.check()
     await expect(modal(page).locator('.group-routing-models .group-routing-count-tag')).toHaveText(
-      '已选 1 / 2',
+      '已选 1 / 1',
     )
     await modal(page).getByRole('checkbox', { name: '授权路由到 DeepSeek', exact: true }).check()
     state.conflict(true)

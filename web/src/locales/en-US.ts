@@ -643,7 +643,7 @@ export default {
     editTitle: 'Edit {name}',
     routing: 'Providers and models',
     routingHint:
-      'Select the providers this group may route to on the left, and click a provider name to see only the models it serves. Selecting a model on the right grants it and clearing it revokes it, effective after you save. A provider can only be granted while at least one of its models is selected: its checkbox is disabled when none is, selecting a model in its view grants it automatically, and clearing every one of its models revokes it automatically. Model grants are global: when several providers serve the same model, selecting it on either side has the same effect, and which provider actually handles a call is decided by routing and failover among the selected providers, so clear a provider on the left to keep calls off it. Disabled providers cannot be routed to, so they are no longer listed here and their existing grants are revoked when you save.',
+      '“All models” shows only enabled models offered by at least one enabled provider. Select the providers this group may route to on the left, and click a provider name to see only the models it serves. Selecting a model on the right grants it and clearing it revokes it, effective after you save. A provider can only be granted while at least one of its models is selected: its checkbox is disabled when none is, selecting a model in its view grants it automatically, and clearing every one of its models revokes it automatically. Model grants are global: when several providers serve the same model, selecting it on either side has the same effect, and which provider actually handles a call is decided by routing and failover among the selected providers, so clear a provider on the left to keep calls off it. Disabled providers cannot be routed to, so they are no longer listed here and their existing grants are revoked when you save.',
     allModelsScope: 'All models',
     scopeSelectedCount: '{selected} of {total} selected',
     onlySelectedModels: 'Selected only',
@@ -654,7 +654,8 @@ export default {
       '{name} is not selected, so models selected under it will not be routed through it.',
     providerNeedsModel:
       'Select at least one model this provider serves on the right before granting routing to it.',
-    providerHasNoModels: 'This provider has no model mappings yet.',
+    providerHasNoModels: 'This provider has no enabled models.',
+    noOfferedModels: 'No models available. Map an enabled model to an enabled provider.',
     providerModelsFailed: 'Provider models failed to load.',
     modelSearch: 'Search models',
     modelSearchPlaceholder: 'Search by model name, code, or publisher',
