@@ -15,6 +15,7 @@ test.describe('用户分组', () => {
       createdAt: stamp,
     })
     state.relationships.set('groups/51/providers', new Set(['81']))
+    state.providerMappings.get('81')!.push({ modelId: '72' })
     state.models[1].status = 'DISABLED'
     await signIn(page)
     await navigateTo(page, '用户分组')
@@ -171,8 +172,99 @@ test.describe('用户分组', () => {
     expect(state.relationships.get('groups/51/models')?.has('71')).toBe(false)
   })
 
+  test('只列出启用服务商实际提供的启用模型，保留不可见的历史授权', async ({ page }) => {
+    const state = await fixture(page)
+    state.providers[0].status = 'DISABLED'
+    state.providers.push({ ...state.providers[0], id: '82', name: 'Relay', status: 'ACTIVE' })
+    state.models.push(
+      { ...state.models[1], id: '73', name: '未映射模型', code: 'unmapped' },
+      { ...state.models[1], id: '74', name: '停用模型', code: 'disabled', status: 'DISABLED' },
+    )
+    state.providerMappings.set('82', [{ modelId: '72' }, { modelId: '74' }])
+    state.groups.push({ id: '51', name: '研发组', status: 'ACTIVE', createdAt: stamp })
+    state.relationships.set('groups/51/models', new Set(['71']))
+    await signIn(page)
+    await navigateTo(page, '用户分组')
+    await page.reload()
+    const dialog = modal(page)
+    const rows = dialog.locator('.group-routing-model-row strong')
+    const counts = dialog.locator('.group-routing-scope-count')
+    await page.getByRole('button', { name: '创建分组' }).click()
+    await expect(rows).toHaveText(['Claude Sonnet'])
+    await expect(counts).toHaveText(['0 / 1', '0 / 1'])
+    await expect(dialog.getByRole('button', { name: /^DeepSeek/ })).toHaveCount(0)
+    await dialog.getByRole('searchbox').fill('deepseek')
+    await expect(dialog.getByText('没有匹配的模型。')).toBeVisible()
+    await dialog.getByRole('button', { name: /^Relay/ }).click()
+    await expect(rows).toHaveText(['Claude Sonnet'])
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+
+    await page.getByRole('button', { name: '编辑', exact: true }).click()
+    await expect(rows).toHaveText(['Claude Sonnet'])
+    await expect(counts).toHaveText(['0 / 1', '0 / 1'])
+    await dialog.getByRole('button', { name: '全选', exact: true }).click()
+    await expect(counts).toHaveText(['1 / 1', '1 / 1'])
+    await dialog.getByRole('button', { name: '反选', exact: true }).click()
+    await dialog.getByLabel('名称', { exact: true }).fill('研发平台组')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(state.relationships.get('groups/51/models')).toEqual(new Set(['71']))
+
+    // 发布方停用但另一家仍在提供，模型可见。再启用发布方也不会重复计数。
+    state.providerMappings.get('82')!.push({ modelId: '71' })
+    await page.getByRole('button', { name: '编辑', exact: true }).click()
+    await expect(counts).toHaveText(['1 / 2', '1 / 2'])
+    await expect(dialog.getByRole('checkbox', { name: '授权 DeepSeek V4 Flash' })).toBeChecked()
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+    state.providers[0].status = 'ACTIVE'
+    await page.getByRole('button', { name: '创建分组' }).click()
+    await expect(counts).toHaveText(['0 / 2', '0 / 1', '0 / 2'])
+    await expect(rows).toHaveCount(2)
+  })
+
+  test('旧弹窗的服务商映射晚到不会让新弹窗显示未提供的模型', async ({ page }) => {
+    const state = await fixture(page)
+    let release = () => {}
+    const released = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(
+      '**/api/v1/providers/81',
+      async (route) => {
+        await released
+        await route.fulfill({
+          json: { code: 'OK', data: { ...state.providers[0], mappings: [{ modelId: '71' }] } },
+        })
+      },
+      { times: 1 },
+    )
+    await signIn(page)
+    await navigateTo(page, '用户分组')
+    const dialog = modal(page)
+    const first = page.waitForRequest('**/api/v1/providers/81')
+    await page.getByRole('button', { name: '创建分组' }).click()
+    await first
+    await expect(dialog.locator('.group-routing-models .group-routing-empty')).toBeVisible()
+    await expect(dialog.locator('.group-routing-model-row')).toHaveCount(0)
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+
+    state.providerMappings.set('81', [])
+    await page.getByRole('button', { name: '创建分组' }).click()
+    const empty = dialog.getByText(/暂无可选模型/)
+    await expect(empty).toBeVisible()
+    const stale = page.waitForResponse('**/api/v1/providers/81')
+    release()
+    await stale
+    await dialog.getByRole('button', { name: /^DeepSeek/ }).click()
+    await expect(dialog.getByText('该服务商暂无启用的模型。')).toBeVisible()
+    await dialog.getByRole('button', { name: /^全部模型/ }).click()
+    await expect(empty).toBeVisible()
+    await expect(dialog.locator('.group-routing-scope-count')).toHaveText(['0 / 0', '0 / 0'])
+  })
+
   test('访问模型支持对当前筛选结果全选和反选', async ({ page }) => {
     const state = await fixture(page)
+    state.providerMappings.get('81')!.push({ modelId: '72' })
     state.groups.push({
       id: '51',
       code: 'engineering',
@@ -500,7 +592,7 @@ test.describe('用户分组', () => {
     let attempts = 0
     await page.route('**/api/v1/providers/81', async (route) => {
       attempts += 1
-      if (attempts === 1) {
+      if (attempts <= 2) {
         await route.fulfill({
           status: 503,
           json: { code: 'SERVICE_UNAVAILABLE', message: 'Service unavailable.' },
@@ -520,6 +612,12 @@ test.describe('用户分组', () => {
       .locator('.group-routing-scope-count')
     // 映射没拉到时已选位置用半角连字符占位，总数退回列表接口给的 modelCount。
     await expect(count).toHaveText('- / 1')
+    const failed = dialog.locator('[data-scope-failed]')
+    await expect(failed).toBeVisible()
+    await expect(dialog.locator('.group-routing-model-row')).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: '全选', exact: true })).toBeDisabled()
+    await failed.getByRole('button', { name: '重试' }).click()
+    await expect.poll(() => attempts).toBe(2)
     await dialog.getByRole('button', { name: /^DeepSeek\b/ }).click()
     await expect(dialog.locator('[data-scope-failed]')).toContainText('服务商模型加载失败。')
     await dialog
@@ -530,6 +628,33 @@ test.describe('用户分组', () => {
       dialog.getByRole('checkbox', { name: '授权 DeepSeek V4 Flash', exact: true }),
     ).toBeVisible()
     await expect(count).toHaveText('0 / 1')
+  })
+
+  test('编辑时服务商映射失败不能绕过授权校验，重试后可正常保存', async ({ page }) => {
+    const state = await fixture(page)
+    state.groups.push({ id: '51', name: '研发组', status: 'ACTIVE', createdAt: stamp })
+    state.relationships.set('groups/51/models', new Set(['71']))
+    await page.route(
+      '**/api/v1/providers/81',
+      (route) => route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } }),
+      { times: 1 },
+    )
+    await signIn(page)
+    await navigateTo(page, '用户分组')
+    await page.getByRole('button', { name: '编辑', exact: true }).click()
+    const dialog = modal(page)
+    const save = dialog.getByRole('button', { name: '保存', exact: true })
+    const failed = dialog.locator('[data-scope-failed]')
+    await expect(failed).toBeVisible()
+    await expect(save).toBeDisabled()
+    await failed.getByRole('button', { name: '重试' }).click()
+    await expect(dialog.getByRole('checkbox', { name: '授权 DeepSeek V4 Flash' })).toBeChecked()
+    await save.click()
+    await expect(page.locator('.toast')).toContainText('请至少勾选一个服务商')
+    await dialog.getByRole('checkbox', { name: '授权路由到 DeepSeek' }).check()
+    await save.click()
+    await expect(dialog).toHaveCount(0)
+    expect(state.relationships.get('groups/51/providers')).toEqual(new Set(['81']))
   })
 
   test('服务商加载失败时不能保存分组', async ({ page }) => {

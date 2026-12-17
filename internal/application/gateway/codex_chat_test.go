@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -261,10 +262,67 @@ func TestCodexChatUnknownMessageFieldsFiltersValuesAndSkippedMessages(t *testing
 }
 
 func TestCodexChatUnknownTopLevelFieldsFiltersValues(t *testing.T) {
-	body := []byte(`{"model":"gpt-test","messages":[{"role":"user","content":"private prompt"}],"response_format":{"type":"json_object"},"service_tier":"secret value","private_token":"secret"}`)
+	body := []byte(`{"model":"gpt-test","messages":[{"role":"user","content":"private prompt"}],"reasoning_effort":"low","response_format":{"type":"json_object"},"service_tier":"secret value","private_token":"secret"}`)
 	fields := CodexChatUnknownTopLevelFields(body)
-	if len(fields) != 2 || fields[0] != "response_format" || fields[1] != "service_tier" {
+	if len(fields) != 1 || fields[0] != "service_tier" {
 		t.Fatalf("unexpected diagnostic fields: %v", fields)
+	}
+}
+
+func TestCodexChatReasoningAndResponseFormat(t *testing.T) {
+	const schema = `"name":"result","description":"识别结果","strict":true,"schema":{"type":"object","properties":{"id":{"type":"integer","minimum":9007199254740993}},"required":["id"],"additionalProperties":false}`
+	for _, tt := range []struct {
+		name, options, want string
+	}{
+		{"defaults", `"reasoning_effort":null,"response_format":null`, `{}`},
+		{"effort", `"reasoning_effort":"low"`, `{"reasoning":{"effort":"low"}}`},
+		{"text", `"response_format":{"type":"text"}`, `{"text":{"format":{"type":"text"}}}`},
+		{"json object", `"response_format":{"type":"json_object"}`, `{"text":{"format":{"type":"json_object"}}}`},
+		{"strict schema with effort", `"stream":true,"reasoning_effort":"xhigh","response_format":{"type":"json_schema","json_schema":{` + schema + `}}`,
+			`{"reasoning":{"effort":"xhigh"},"text":{"format":{"type":"json_schema",` + schema + `}}}`},
+		{"non-strict schema", `"response_format":{"type":"json_schema","json_schema":{"name":"data","schema":{},"strict":false}}`,
+			`{"text":{"format":{"type":"json_schema","name":"data","schema":{},"strict":false}}}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := `{"model":"gpt-6-luna","messages":[{"role":"user","content":"Reply in JSON"}],` + tt.options + `}`
+			request, _, err := codexChatToResponses(Request{Body: []byte(body)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := decodeJSONObject(request.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"model", "input", "stream", "store"} {
+				delete(got, key)
+			}
+			want, err := decodeJSONObject([]byte(tt.want))
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %s, want options %s, err %v", request.Body, tt.want, err)
+			}
+		})
+	}
+}
+
+func TestCodexChatRejectsInvalidOutputOptions(t *testing.T) {
+	for _, options := range []string{
+		`"reasoning_effort":false`,
+		`"reasoning_effort":" "`,
+		`"response_format":"json_object"`,
+		`"response_format":{"type":"unknown"}`,
+		`"response_format":{"type":"text","extra":true}`,
+		`"response_format":{"type":"json_schema"}`,
+		`"response_format":{"type":"json_schema","json_schema":{"schema":{}}}`,
+		`"response_format":{"type":"json_schema","json_schema":{"name":"x","schema":[]}}`,
+		`"response_format":{"type":"json_schema","json_schema":{"name":"x","schema":{},"strict":"yes"}}`,
+		`"response_format":{"type":"json_schema","json_schema":{"name":"x","schema":{},"description":1}}`,
+		`"response_format":{"type":"json_schema","json_schema":{"name":"x","schema":{},"type":"text"}}`,
+	} {
+		body := `{"model":"gpt-test","messages":[{"role":"user","content":"hello"}],` + options + `}`
+		_, _, err := codexChatToResponses(Request{Body: []byte(body)})
+		if !errors.Is(err, ErrInvalid) || CodexChatConversionStage(err) == "unsupported_field" {
+			t.Errorf("expected invalid option for %s, got %v", options, err)
+		}
 	}
 }
 
@@ -360,7 +418,7 @@ data: {"delta":"partial"}
 }
 
 func TestCodexChatConversionLeavesAPIKeyRouteUnchanged(t *testing.T) {
-	const body = `{"model":"gpt-test","messages":[{"role":"user","content":"hello"}]}`
+	const body = `{"model":"gpt-test","messages":[{"role":"user","content":"hello"}],"reasoning_effort":"high","response_format":{"type":"text"}}`
 	upstream := compatibilityUpstreamFunc(func(_ context.Context, _ Route, request Request, _ []byte) (*Response, error) {
 		if request.Protocol != OpenAIProtocol || request.Path != "/v1/chat/completions" || string(request.Body) != body {
 			t.Fatalf("API-key request changed: %+v", request)
