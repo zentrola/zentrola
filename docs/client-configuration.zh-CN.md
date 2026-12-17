@@ -42,6 +42,8 @@ Remove-Variable secureKey, zentrolaKey
 
 使用 Codex 个人订阅时，`/v1/responses` 是原生路径。网关也可将 `/v1/chat/completions` 的文本、图片及函数工具请求转换为 Responses，并将流式或非流式结果转回 Chat Completions；不支持的 Chat 字段返回 `400 INVALID_REQUEST`，不会被静默丢弃。Codex 订阅要求输出上限至少为 16 Token，转换时会将 Chat 请求中 1–15 的 `max_tokens` 或 `max_completion_tokens` 提升到 16，实际输出可能超过客户端请求的上限。订阅上游不接受 `temperature` 和 `top_p`：显式默认值 1 会被省略，其他值返回 `400 INVALID_REQUEST`。订阅上游始终使用流式请求，非流式 Chat 响应由网关在上游完成后组装。
 
+通过 `/v1/chat/completions` 使用 Codex 订阅时，可用 `reasoning_effort` 指定推理强度，网关会将其转换为 `reasoning.effort`，省略或传 `null` 时沿用上游默认值。`response_format` 支持 `text`、`json_object` 和 `json_schema`，网关会将其转换为 `text.format`。使用 `json_schema` 时，将 `name`、`schema` 及可选的 `description`、`strict` 放在 `response_format.json_schema` 中。可用的推理档位和输出格式取决于上游模型。
+
 通过 Codex 订阅调用 `/v1/responses` 时，请求体必须包含 `"stream": true`。订阅端点只提供 SSE，网关不会把流式事件重新聚合为非流式 Responses JSON，缺少 `stream` 或值为 `false` 时返回 `400 INVALID_REQUEST`。需要非流式结果时改用 `/v1/chat/completions`。
 
 ## Claude Code 和 Anthropic 兼容客户端

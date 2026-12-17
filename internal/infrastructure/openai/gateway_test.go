@@ -306,6 +306,11 @@ func TestRerankForwardingUsesQwenRerankEndpoint(t *testing.T) {
 	_ = response.Body.Close()
 }
 
+func codexTestCredential() []byte {
+	payload := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"exp":%d}`, time.Now().UTC().Add(time.Hour).Unix())))
+	return []byte(fmt.Sprintf(`{"auth_mode":"chatgpt","tokens":{"id_token":"id","access_token":"x.%s.x","refresh_token":"refresh","account_id":"account-1"}}`, payload))
+}
+
 func TestCodexSubscriptionResponsesForwarding(t *testing.T) {
 	c := NewGatewayClient(time.Second)
 	var headers http.Header
@@ -341,8 +346,7 @@ func TestCodexSubscriptionResponsesForwarding(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("event: response.completed\ndata: {}\n\n"))}, nil
 	})
-	payload := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"exp":%d}`, time.Now().Add(time.Hour).Unix())))
-	auth := []byte(fmt.Sprintf(`{"auth_mode":"chatgpt","tokens":{"id_token":"id","access_token":"x.%s.x","refresh_token":"refresh","account_id":"account-1"}}`, payload))
+	auth := codexTestCredential()
 	response, err := c.Open(context.Background(), gw.Route{AuthType: "SUBSCRIPTION", AuthAdapter: "OPENAI_CODEX"}, gw.Request{
 		Protocol: gw.OpenAIResponsesProtocol, Path: "/v1/responses", Body: []byte(`{"model":"system-model","input":"draw an otter","store":true,"stream":true,"future":9007199254740993}`),
 	}, auth)
@@ -353,6 +357,38 @@ func TestCodexSubscriptionResponsesForwarding(t *testing.T) {
 	response.Body.Close()
 	if headers.Get("Authorization") != "" || headers.Get("ChatGPT-Account-Id") != "" {
 		t.Fatal("subscription credential retained after Close")
+	}
+}
+
+func TestCodexSubscriptionChatOutputOptions(t *testing.T) {
+	c := NewGatewayClient(time.Second)
+	c.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var body map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if r.URL.Path != "/backend-api/codex/responses" || string(body["reasoning"]) != `{"effort":"low"}` ||
+			string(body["text"]) != `{"format":{"type":"json_object"}}` || string(body["stream"]) != "true" ||
+			body["reasoning_effort"] != nil || body["response_format"] != nil {
+			t.Fatalf("unexpected Responses request: %s %s", r.URL.Path, body)
+		}
+		const sse = `event: response.completed
+data: {"response":{"id":"resp_test","output":[{"type":"message","content":[{"type":"output_text","text":"{\"ok\":true}"}]}]}}
+
+`
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
+			Body: io.NopCloser(strings.NewReader(sse))}, nil
+	})
+	response, err := gw.NewCompatibleUpstream(nil, c).Open(t.Context(), gw.Route{AuthType: "SUBSCRIPTION", AuthAdapter: "OPENAI_CODEX"}, gw.Request{
+		Protocol: gw.OpenAIProtocol, Path: "/v1/chat/completions", Body: []byte(`{"model":"gpt-6-luna","messages":[{"role":"user","content":"Reply in JSON"}],"reasoning_effort":"low","response_format":{"type":"json_object"}}`),
+	}, codexTestCredential())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(response.Body)
+	if err != nil || !bytes.Contains(data, []byte(`"content":"{\"ok\":true}"`)) {
+		t.Fatalf("unexpected Chat response: %s, %v", data, err)
 	}
 }
 
