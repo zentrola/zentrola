@@ -20,8 +20,15 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - The English message for `MODEL_CATALOG_REQUEST_REJECTED` (HTTP 400) now also advises administrators to check the endpoint configuration.
 - 模型目录请求被上游拒绝（HTTP 400，`MODEL_CATALOG_REQUEST_REJECTED`）时，英文提示补充了检查端点配置的建议。
 
+### Security / 安全
+
+- Admin Web now uses Vite 8.3.7 to fix [GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7), a remote code execution vulnerability in network-exposed Vite development servers. The packaged Admin Web serves static files and does not run the Vite development server.
+- Admin Web 将 Vite 从 8.3.6 升级到 8.3.7，修复开发服务器暴露到网络时可能被远程执行代码的漏洞 [GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)。发布包中的管理界面使用静态文件，不运行 Vite 开发服务器。
+
 ### Upgrade / 升级
 
+- If you run Admin Web from source, run `npm ci` in `web` and restart the development server.
+- 从源码运行管理界面的开发者请在 `web` 目录执行 `npm ci`，然后重启开发服务器。
 - Upgrade the Backend and Admin Web together. No database migration or configuration change is required. Existing clients can continue sending the same requests. Clients that previously stripped `reasoning_effort` or `response_format` must send those fields again to use the corresponding options. Omitting `reasoning_effort` keeps the upstream default.
 - 请同时升级 Backend 和 Admin Web。无需迁移数据库或修改配置，现有客户端可继续使用原有请求。此前为兼容网关而移除 `reasoning_effort` 或 `response_format` 的客户端，如需指定推理强度或输出格式，请恢复发送相应参数。省略 `reasoning_effort` 时沿用上游默认值。
 
