@@ -4,6 +4,27 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [1.7.3] - 2026-12-17
+
+### Changed / 变更
+
+- When creating or editing a group, **All models** lists each enabled model once if at least one enabled provider offers it. Search, bulk selection, and counts use the same list. Saving a group preserves existing grants for enabled models that temporarily have no enabled provider.
+- 创建或编辑用户分组时，“全部模型”只列出至少一家启用服务商提供的启用模型，同一模型只显示一次。搜索、批量选择和计数都以此列表为准。已授权的启用模型若暂时没有启用的服务商提供，保存分组时仍会保留其授权。
+
+### Fixed / 修复
+
+- Chat Completions requests routed to Codex subscriptions no longer fail with `400 INVALID_REQUEST` just because they include `reasoning_effort` or `response_format`. The gateway maps these fields to `reasoning.effort` and `text.format` in Responses. It supports `text`, `json_object`, and `json_schema` and preserves the schema and its `strict` setting. Available reasoning levels and output formats depend on the upstream model.
+- 通过 Codex 订阅调用 `/v1/chat/completions` 时，网关不再因请求携带 `reasoning_effort` 或 `response_format` 而返回 `400 INVALID_REQUEST`。网关将这两个参数分别转换为 Responses 的 `reasoning.effort` 和 `text.format`，支持 `text`、`json_object` 和 `json_schema`，并保留 JSON Schema 及其 `strict` 设置。可用的推理档位和输出格式取决于上游模型。
+- Late responses from a closed group dialog can no longer overwrite the current dialog’s model list. If provider mappings fail to load, administrators can retry. The edit dialog waits for all required mappings before allowing changes to be saved.
+- 关闭分组弹窗后，即使先前的请求延迟返回，也不会覆盖当前弹窗的模型列表。服务商映射加载失败时可重试，编辑分组时需等所需映射加载完成后才能保存。
+- The English message for `MODEL_CATALOG_REQUEST_REJECTED` (HTTP 400) now also advises administrators to check the endpoint configuration.
+- 模型目录请求被上游拒绝（HTTP 400，`MODEL_CATALOG_REQUEST_REJECTED`）时，英文提示补充了检查端点配置的建议。
+
+### Upgrade / 升级
+
+- Upgrade the Backend and Admin Web together. No database migration or configuration change is required. Existing clients can continue sending the same requests. Clients that previously stripped `reasoning_effort` or `response_format` must send those fields again to use the corresponding options. Omitting `reasoning_effort` keeps the upstream default.
+- 请同时升级 Backend 和 Admin Web。无需迁移数据库或修改配置，现有客户端可继续使用原有请求。此前为兼容网关而移除 `reasoning_effort` 或 `response_format` 的客户端，如需指定推理强度或输出格式，请恢复发送相应参数。省略 `reasoning_effort` 时沿用上游默认值。
+
 ## [1.7.2] - 2026-12-15
 
 ### Added / 新增
@@ -638,6 +659,7 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - 支持协议转换、流式响应、工具调用和服务商故障切换的 OpenAI/Anthropic 兼容网关。
 - 中英文管理界面、独立发布包和 Docker Compose 部署方式。
 
+[1.7.3]: https://github.com/zentrola/zentrola/releases/tag/v1.7.3
 [1.7.2]: https://github.com/zentrola/zentrola/releases/tag/v1.7.2
 [1.7.1]: https://github.com/zentrola/zentrola/releases/tag/v1.7.1
 [1.7.0]: https://github.com/zentrola/zentrola/releases/tag/v1.7.0
