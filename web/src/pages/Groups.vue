@@ -100,14 +100,15 @@ watch(providers.catalog, (list) => {
   for (const provider of list) void providerModels.load(provider.id)
 })
 function retryScope(providerID: string | null) {
-  if (providerID) void providerModels.load(providerID)
+  const ids = providerID ? [providerID] : [...providerModels.failed.value]
+  for (const id of ids) void providerModels.load(id)
 }
 const grantedModelIDs = computed(() => new Set(grantedModels.value.map((model) => model.id)))
-const createSelectableModelIDs = computed(() =>
-  creationModels.value.filter((model) => model.status === 'ACTIVE').map((model) => model.id),
-)
+const createModels = computed(() => providerModels.offeredModels(creationModels.value))
+const editModels = computed(() => providerModels.offeredModels(modelCandidates.value))
+const createSelectableModelIDs = computed(() => createModels.value.map((model) => model.id))
 const editSelectableModelIDs = computed(() =>
-  modelCandidates.value.filter(canEditModelSelection).map((model) => model.id),
+  editModels.value.filter(canEditModelSelection).map((model) => model.id),
 )
 onMounted(() => load())
 const quotaStatuses = useTokenQuotaStatuses(visible, 'GROUP')
@@ -213,8 +214,17 @@ function manage(group: Group) {
   void providers.load(group.id)
   void run(refreshModels)
 }
+// 映射缺失时不能判定已有授权是否仍有服务商提供。没有启用模型时不展示选择器，也无需等待映射。
+const canSaveEdit = computed(
+  () =>
+    !busy.value &&
+    relationReady.value &&
+    providers.ready.value &&
+    (!modelCandidates.value.length ||
+      (providerModels.loading.value.size === 0 && providerModels.failed.value.size === 0)),
+)
 function saveEdit() {
-  if (!selected.value) return
+  if (!selected.value || !canSaveEdit.value) return
   if (!validText(editName.value, 128) || !validText(editRemark.value, 2000, false)) {
     showErrorToast(t('common.byteLimit'))
     return
@@ -225,7 +235,10 @@ function saveEdit() {
   const adjustable = editSelectableProviderIDs.value.length > 0
   // 服务商授权跟着模型走：模型全部取消时左栏会把授权一并撤下，这时再要求“至少勾一个服务商”
   // 会把弹窗锁死（左栏一个都勾不上），连改个名字都保存不了。有模型才要求有服务商。
-  if (adjustable && editModelIDs.value.length && !providers.selectedIDs.value.length) {
+  // 暂无启用服务商提供的历史授权保持原样，不计入界面已选数，也不要求为它勾选服务商。
+  const selectedIDs = new Set(editModelIDs.value)
+  const hasOfferedSelection = editModels.value.some((model) => selectedIDs.has(model.id))
+  if (adjustable && hasOfferedSelection && !providers.selectedIDs.value.length) {
     showErrorToast(t('groups.providerRequired'))
     return
   }
@@ -464,7 +477,7 @@ function deleteGroup() {
               v-model:model-ids="createModelIDs"
               v-model:provider-ids="providers.selectedIDs.value"
               v-model:view-provider-id="createViewProviderID"
-              :models="creationModels"
+              :models="createModels"
               :selectable-model-ids="createSelectableModelIDs"
               :providers="providers.catalog.value"
               :selectable-provider-ids="createSelectableProviderIDs"
@@ -513,7 +526,7 @@ function deleteGroup() {
         type="submit"
         form="group-create-form"
         class="button primary"
-        :disabled="busy || !createModelsReady || !providers.ready.value"
+        :disabled="busy || !createModelsReady || !providers.ready.value || !createModels.length"
       >
         {{ t(busy ? 'common.working' : 'common.create') }}
       </button>
@@ -588,7 +601,7 @@ function deleteGroup() {
               v-model:model-ids="editModelIDs"
               v-model:provider-ids="providers.selectedIDs.value"
               v-model:view-provider-id="editViewProviderID"
-              :models="modelCandidates"
+              :models="editModels"
               :selectable-model-ids="editSelectableModelIDs"
               :providers="providers.catalog.value"
               :selectable-provider-ids="editSelectableProviderIDs"
@@ -638,12 +651,7 @@ function deleteGroup() {
       <button type="button" class="button" :disabled="busy" @click="selected = null">
         {{ t('common.cancel') }}
       </button>
-      <button
-        type="submit"
-        form="group-edit-form"
-        class="button primary"
-        :disabled="busy || !relationReady || !providers.ready.value"
-      >
+      <button type="submit" form="group-edit-form" class="button primary" :disabled="!canSaveEdit">
         {{ t(busy ? 'common.working' : 'common.save') }}
       </button>
     </template>

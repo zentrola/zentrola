@@ -34,19 +34,29 @@ const viewedProvider = computed(
 const scopeModelIDs = computed(() =>
   viewProviderId.value === null ? null : props.providerModelIds.get(viewProviderId.value) || null,
 )
-const scopeFailed = computed(
-  () => viewProviderId.value !== null && props.failedProviderIds.has(viewProviderId.value),
+// “全部模型”要等所有启用服务商的映射齐全才能全选、反选，单家视图只依赖本家映射。
+const catalogIncomplete = computed(() =>
+  props.providers.some((p) => !props.providerModelIds.has(p.id)),
 )
-// 查看某个服务商但映射还没回来：既没失败也拿不到清单，列表区显示加载中。
+const scopeFailed = computed(() =>
+  viewProviderId.value === null
+    ? props.failedProviderIds.size > 0
+    : props.failedProviderIds.has(viewProviderId.value),
+)
 const scopeLoading = computed(
-  () => viewProviderId.value !== null && !scopeFailed.value && scopeModelIDs.value === null,
+  () =>
+    !scopeFailed.value &&
+    (viewProviderId.value === null ? catalogIncomplete.value : scopeModelIDs.value === null),
 )
 const scopeModels = computed(() => {
-  if (viewProviderId.value === null) return props.models
+  if (viewProviderId.value === null) return catalogIncomplete.value ? [] : props.models
   if (!scopeModelIDs.value) return []
   const ids = new Set(scopeModelIDs.value)
   return props.models.filter((model) => ids.has(model.id))
 })
+const catalogSelectedCount = computed(
+  () => props.models.filter((model) => selectedIDSet.value.has(model.id)).length,
+)
 const scopeSelectedCount = computed(
   () => scopeModels.value.filter((model) => selectedIDSet.value.has(model.id)).length,
 )
@@ -75,11 +85,11 @@ function scopeCountLabel(provider: GroupProvider) {
 }
 // 服务商授权以“名下至少勾了一个模型”为前提：一个模型都没勾时这条授权路由不到任何东西
 // （网关取模型授权与服务商授权的交集），复选框禁用并保持未勾选，改为在右侧勾模型来授权。
-// 映射还没到位时判断不了，先不禁用，等它回来再说。
+// 还没加载出映射时，保留原授权，但不能新增。
 function providerGrantable(providerID: string) {
   if (!selectableProviderIDSet.value.has(providerID)) return false
   const counts = scopeCounts.value.get(providerID)
-  return !counts || counts.selected > 0
+  return !!counts && counts.selected > 0
 }
 const filteredModels = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase()
@@ -127,10 +137,10 @@ function grantViewedProvider(selected: Set<string>) {
 function updateSelection(change: (nextIDs: Set<string>) => void) {
   const nextIDs = new Set(modelIds.value)
   change(nextIDs)
-  const catalogIDs = new Set(props.models.map((model) => model.id))
   const orderedIDs = props.models.filter((model) => nextIDs.has(model.id)).map((model) => model.id)
+  // 保留当前目录之外的原授权，包括尚未加载出映射的模型。
   for (const id of nextIDs) {
-    if (!catalogIDs.has(id)) orderedIDs.push(id)
+    if (!catalogIDSet.value.has(id)) orderedIDs.push(id)
   }
   modelIds.value = orderedIDs
   return new Set(orderedIDs)
@@ -205,9 +215,9 @@ function modalityLabel(values: string[]) {
           <span class="group-routing-provider-check" aria-hidden="true"></span>
           <button type="button" class="group-routing-scope" @click="viewScope(null)">
             <strong>{{ t('groups.allModelsScope') }}</strong>
-            <span class="group-routing-scope-count"
-              >{{ modelIds.length }} / {{ models.length }}</span
-            >
+            <span class="group-routing-scope-count">{{
+              catalogIncomplete ? '-' : `${catalogSelectedCount} / ${models.length}`
+            }}</span>
           </button>
         </div>
         <div
@@ -246,10 +256,12 @@ function modalityLabel(values: string[]) {
             viewedProvider ? viewedProvider.name : t('groups.allModelsScope')
           }}</strong>
           <span class="group-routing-count-tag">{{
-            t('groups.scopeSelectedCount', {
-              selected: scopeSelectedCount,
-              total: scopeModels.length,
-            })
+            scopeLoading || scopeFailed
+              ? '-'
+              : t('groups.scopeSelectedCount', {
+                  selected: scopeSelectedCount,
+                  total: scopeModels.length,
+                })
           }}</span>
         </span>
         <span class="group-routing-bulk-actions">
@@ -345,7 +357,7 @@ function modalityLabel(values: string[]) {
         </label>
       </div>
       <p v-else-if="!scopeModels.length" class="group-routing-empty">
-        {{ viewedProvider ? t('groups.providerHasNoModels') : t('groups.noModelCatalog') }}
+        {{ viewedProvider ? t('groups.providerHasNoModels') : t('groups.noOfferedModels') }}
       </p>
       <p v-else class="group-routing-empty">
         {{ t('groups.noMatchingModels') }}
