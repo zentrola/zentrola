@@ -126,7 +126,8 @@ func CodexChatUnknownTopLevelFields(body []byte) []string {
 func isCodexChatSupportedField(field string) bool {
 	switch field {
 	case "model", "messages", "stream", "stream_options", "temperature", "top_p", "max_tokens",
-		"max_completion_tokens", "tools", "tool_choice", "parallel_tool_calls", "n", "store":
+		"max_completion_tokens", "tools", "tool_choice", "parallel_tool_calls", "n", "store",
+		"reasoning_effort", "response_format":
 		return true
 	default:
 		return false
@@ -259,6 +260,21 @@ func codexChatToResponsesWithOptions(request Request, includeUsage *bool) (Reque
 	}
 	target := map[string]any{"model": model, "input": input, "stream": true, "store": false}
 	copyFields(target, source, "parallel_tool_calls")
+	if raw := source["reasoning_effort"]; raw != nil {
+		// 可用档位因模型而异，保留客户端指定的值交给上游校验。
+		effort := stringValue(raw)
+		if strings.TrimSpace(effort) == "" {
+			return Request{}, false, codexChatStage("reasoning_effort", ErrInvalid)
+		}
+		target["reasoning"] = map[string]any{"effort": effort}
+	}
+	if raw := source["response_format"]; raw != nil {
+		format, err := codexChatResponseFormat(raw)
+		if err != nil {
+			return Request{}, false, codexChatStage("response_format", err)
+		}
+		target["text"] = map[string]any{"format": format}
+	}
 	if value, ok := source["max_tokens"]; ok {
 		limit, err := codexChatOutputLimit(value)
 		if err != nil {
@@ -437,6 +453,46 @@ func codexChatContent(content any, role string) ([]any, error) {
 		}
 	}
 	return parts, nil
+}
+
+// Responses 把 Chat 的 json_schema 包装层展开到 text.format，schema 本身保持原样。
+func codexChatResponseFormat(raw any) (map[string]any, error) {
+	format, ok := raw.(map[string]any)
+	if !ok {
+		return nil, ErrInvalid
+	}
+	switch stringValue(format["type"]) {
+	case "text", "json_object":
+		if len(format) != 1 {
+			return nil, ErrInvalid
+		}
+		return format, nil
+	case "json_schema":
+		spec, ok := format["json_schema"].(map[string]any)
+		if !ok || len(format) != 2 || strings.TrimSpace(stringValue(spec["name"])) == "" {
+			return nil, ErrInvalid
+		}
+		if _, ok := spec["schema"].(map[string]any); !ok {
+			return nil, ErrInvalid
+		}
+		if description, exists := spec["description"]; exists {
+			if _, ok := description.(string); !ok {
+				return nil, ErrInvalid
+			}
+		}
+		if _, ok := spec["strict"].(bool); !ok && spec["strict"] != nil {
+			return nil, ErrInvalid
+		}
+		converted := make(map[string]any)
+		copyFields(converted, spec, "name", "schema", "description", "strict")
+		if len(converted) != len(spec) {
+			return nil, ErrInvalid
+		}
+		converted["type"] = "json_schema"
+		return converted, nil
+	default:
+		return nil, ErrInvalid
+	}
 }
 
 func codexChatTools(value any) ([]any, error) {
