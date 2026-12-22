@@ -20,14 +20,15 @@ const quotaProbeModelFamily = "haiku"
 // QuotaRefreshResult 是手动刷新订阅额度的结果。OK 表示已从上游响应读取并保存额度；
 // 上游以 429 拒绝但返回了统一限额时同样视为刷新成功，额度会显示为耗尽。
 type QuotaRefreshResult struct {
-	OK                     bool            `json:"ok"`
-	Code                   string          `json:"code"`
-	HTTPStatus             int             `json:"httpStatus,omitempty"`
-	LatencyMS              int64           `json:"latencyMs"`
-	ProviderModelMappingID int64           `json:"providerModelMappingId,string,omitempty"`
-	TestedModelID          int64           `json:"testedModelId,string,omitempty"`
-	TestedModelCode        string          `json:"testedModelCode,omitempty"`
-	Quotas                 []ResourceQuota `json:"quotas"`
+	OK                     bool                   `json:"ok"`
+	Code                   string                 `json:"code"`
+	HTTPStatus             int                    `json:"httpStatus,omitempty"`
+	LatencyMS              int64                  `json:"latencyMs"`
+	ProviderModelMappingID int64                  `json:"providerModelMappingId,string,omitempty"`
+	TestedModelID          int64                  `json:"testedModelId,string,omitempty"`
+	TestedModelCode        string                 `json:"testedModelCode,omitempty"`
+	Quotas                 []ResourceQuota        `json:"quotas"`
+	ResetCredits           *RateLimitResetCredits `json:"resetCredits,omitempty"`
 }
 
 // RefreshSubscriptionQuota 供获后台管理授权的成员 Key 按需刷新订阅额度，返回刷新结果码（成功为 OK）。
@@ -215,6 +216,7 @@ func (s *ResourceService) refreshAdapterQuota(ctx context.Context, actor admin.I
 			probe = probed
 			normalizeSubscriptionProbe(&probe)
 			result.OK, result.Code = len(probe.Quotas) > 0, "OK"
+			result.ResetCredits = probe.ResetCredits
 			if !result.OK {
 				result.Code = "UPSTREAM_QUOTA_UNAVAILABLE"
 			}
@@ -277,6 +279,10 @@ func (s *ResourceService) refreshAdapterQuota(ctx context.Context, actor admin.I
 		}
 		auditResult := result
 		auditResult.Quotas = nil
+		if result.ResetCredits != nil {
+			// 重置卡 ID 是后续兑换使用的 opaque 值，不应进入审计日志。
+			auditResult.ResetCredits = &RateLimitResetCredits{AvailableCount: result.ResetCredits.AvailableCount}
+		}
 		return w.Audit(auditCtx, Audit{
 			Event: operation.ResourceQuotaRefresh, Target: "RESOURCE", ID: id, Name: resource.Name,
 			After: map[string]any{"refresh": auditResult, "quotaStatus": current.QuotaStatus}, ErrorCode: code,

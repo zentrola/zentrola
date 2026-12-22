@@ -36,14 +36,6 @@ defineProps<{ resource: Resource; busy: boolean; quotas: CredentialQuotas }>()
     >
       {{ t('resources.quotaRefreshing') }}
     </small>
-    <small
-      v-else-if="resource.authType === 'SUBSCRIPTION' && quotas.refreshErrors[resource.id]"
-      class="credential-detail credential-quota-feedback is-error"
-      :title="quotas.refreshErrors[resource.id]"
-    >
-      {{ t('resources.quotaRefreshFailed') }} ·
-      {{ quotas.refreshErrors[resource.id] }}
-    </small>
     <div
       v-else-if="
         resource.authType === 'SUBSCRIPTION' && quotas.displayableQuotas(resource.id).length
@@ -77,7 +69,33 @@ defineProps<{ resource: Resource; busy: boolean; quotas: CredentialQuotas }>()
         {{ t('resources.quotaResetsAt') }} · {{ date(resource.quotaResetsAt) }}
       </small>
     </template>
-    <div v-if="resource.authAdapter === 'ANTHROPIC_CLAUDE_CODE'" class="credential-quota-refresh">
+    <div
+      v-if="resource.authType === 'SUBSCRIPTION' && quotas.quotaErrors[resource.id]"
+      class="credential-quota-alert"
+    >
+      <small
+        class="credential-detail credential-quota-feedback is-error"
+        :title="quotas.quotaErrors[resource.id].message"
+      >
+        {{
+          quotas.quotaErrors[resource.id].source === 'load'
+            ? t('resources.quotaLoadFailed')
+            : t('resources.quotaRefreshFailed')
+        }}
+        · {{ quotas.quotaErrors[resource.id].message }}
+      </small>
+      <button
+        v-if="quotas.quotaErrors[resource.id].retryable"
+        type="button"
+        class="text-button"
+        :aria-label="t('resources.retryQuotaFor', { name: resource.name })"
+        :disabled="busy || quotas.refreshing[resource.id]"
+        @click="quotas.retryQuota(resource)"
+      >
+        {{ t('common.retry') }}
+      </button>
+    </div>
+    <div v-if="resource.authType === 'SUBSCRIPTION'" class="credential-quota-refresh">
       <small class="credential-detail">
         {{ t('resources.quotaCheckedAt') }} · {{ date(resource.quotaCheckedAt) }}
       </small>
@@ -85,9 +103,13 @@ defineProps<{ resource: Resource; busy: boolean; quotas: CredentialQuotas }>()
         type="button"
         class="text-button"
         :aria-label="t('resources.refreshQuotaFor', { name: resource.name })"
-        :title="t('resources.refreshQuotaHint')"
+        :title="
+          resource.authAdapter === 'ANTHROPIC_CLAUDE_CODE'
+            ? t('resources.refreshQuotaHint')
+            : t('resources.refreshCodexQuotaHint')
+        "
         :disabled="busy || quotas.refreshing[resource.id]"
-        @click="quotas.refreshClaudeQuota(resource)"
+        @click="quotas.refreshQuota(resource)"
       >
         {{ t('resources.refreshQuota') }}
       </button>
@@ -167,6 +189,20 @@ defineProps<{ resource: Resource; busy: boolean; quotas: CredentialQuotas }>()
   color: var(--danger);
   text-overflow: clip;
   white-space: normal;
+}
+.credential-quota-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 8px;
+}
+.credential-quota-alert .credential-quota-feedback {
+  flex: 1 1 120px;
+}
+.credential-quota-alert .text-button {
+  flex: 0 0 auto;
+  font-size: 11px;
 }
 .credential-reset-credits,
 .credential-quota-refresh {

@@ -83,6 +83,25 @@ export function connectionResultMessage(
   return errorCodeText(result.code)
 }
 
+export type QuotaError = {
+  message: string
+  source: 'load' | 'refresh'
+  retryable: boolean
+}
+
+// 只有上游临时故障或并发冲突适合直接重试；凭据失效等错误应引导用户修复凭据。
+const retryableQuotaErrorCodes = new Set([
+  'PROXY_SERVER_UNAVAILABLE',
+  'RESOURCE_CHANGED',
+  'SUBSCRIPTION_CHECK_BUSY',
+  'SUBSCRIPTION_UNAVAILABLE',
+  'UPSTREAM_INVALID_RESPONSE',
+  'UPSTREAM_QUOTA_UNAVAILABLE',
+  'UPSTREAM_RATE_LIMITED',
+  'UPSTREAM_TIMEOUT',
+  'UPSTREAM_UNAVAILABLE',
+])
+
 // 凭据弹窗中的订阅额度、额度重置卡与刷新状态。
 export function useCredentialQuotas(options: {
   loadResources: () => Promise<void>
@@ -91,60 +110,48 @@ export function useCredentialQuotas(options: {
   const quotas = reactive<Record<string, ResourceQuota[]>>({})
   const resetCredits = reactive<Record<string, RateLimitResetCredits>>({})
   const refreshing = reactive<Record<string, boolean>>({})
-  const refreshErrors = reactive<Record<string, string>>({})
+  const quotaErrors = reactive<Record<string, QuotaError>>({})
   const consuming = reactive<Record<string, boolean>>({})
   const idempotencyKeys: Record<string, string> = {}
-  // 凭据弹窗会话号：关闭或切换服务商后递增，进行中的自动额度刷新据此停止后续请求。
+  // 凭据弹窗会话号：关闭或切换服务商后递增，进行中的缓存额度读取据此丢弃旧结果。
   let session = 0
 
   function displayableQuotas(resourceID: string) {
     return (quotas[resourceID] || []).filter(displayableQuota)
   }
 
-  async function refreshSubscriptionQuota(resource: Resource) {
+  // 手动刷新订阅额度：Codex 只读查询，Claude 由后端发送一次最小推理请求；不改变运行状态。
+  async function refreshQuota(resource: Resource) {
     if (refreshing[resource.id]) return
     refreshing[resource.id] = true
-    delete refreshErrors[resource.id]
-    try {
-      const result = await api<ConnectionResult>(
-        `/resources/${resource.id}/test-connection`,
-        'POST',
-      )
-      if (!result.ok) {
-        refreshErrors[resource.id] = connectionResultMessage(result, resource)
-        return
-      }
-      const latest = await api<ResourceQuota[]>(`/resources/${resource.id}/quotas`)
-      // 请求成功后再整体替换，刷新期间继续展示上一次的额度，避免闪空。
-      if (result.resetCredits) resetCredits[resource.id] = result.resetCredits
-      else delete resetCredits[resource.id]
-      quotas[resource.id] = latest
-    } catch (error) {
-      refreshErrors[resource.id] = errorText(error)
-    } finally {
-      delete refreshing[resource.id]
-    }
-  }
-
-  // 手动刷新 Claude 订阅额度：后端发送一次最小推理请求，只从响应头读取统一限额。
-  async function refreshClaudeQuota(resource: Resource) {
-    if (refreshing[resource.id]) return
-    refreshing[resource.id] = true
-    delete refreshErrors[resource.id]
+    delete quotaErrors[resource.id]
     try {
       const result = await api<QuotaRefreshResult>(
         `/resources/${resource.id}/refresh-quota`,
         'POST',
       )
       if (result.quotas) quotas[resource.id] = result.quotas
-      if (result.ok) {
-        await options.loadResources()
-        showSuccessToast(t('resources.quotaRefreshed'))
-      } else {
-        refreshErrors[resource.id] = errorCodeText(result.code)
+      if (!result.ok) {
+        quotaErrors[resource.id] = {
+          message: connectionResultMessage(
+            { ok: false, code: result.code, latencyMs: result.latencyMs },
+            resource,
+          ),
+          source: 'refresh',
+          retryable: retryableQuotaErrorCodes.has(result.code),
+        }
+        return
       }
+      if (result.resetCredits) resetCredits[resource.id] = result.resetCredits
+      else delete resetCredits[resource.id]
+      await options.loadResources()
+      showSuccessToast(t('resources.quotaRefreshed'))
     } catch (error) {
-      refreshErrors[resource.id] = errorText(error)
+      quotaErrors[resource.id] = {
+        message: errorText(error),
+        source: 'refresh',
+        retryable: true,
+      }
     } finally {
       delete refreshing[resource.id]
     }
@@ -183,45 +190,48 @@ export function useCredentialQuotas(options: {
     }
   }
 
-  // Claude 订阅的额度来自连接测试和网关转发时的推理响应头；打开凭据弹窗只读取已记录的额度，
-  // 不为刷新额度额外发起会产生费用的模型调用。
-  async function loadObservedQuota(resource: Resource) {
+  // 打开凭据弹窗只读取已记录的额度，不触发上游查询。
+  async function loadRecordedQuota(resource: Resource, current: number) {
     try {
-      quotas[resource.id] = await api<ResourceQuota[]>(`/resources/${resource.id}/quotas`)
+      const latest = await api<ResourceQuota[]>(`/resources/${resource.id}/quotas`)
+      if (current !== session) return
+      quotas[resource.id] = latest
+      if (quotaErrors[resource.id]?.source === 'load') delete quotaErrors[resource.id]
     } catch (error) {
-      refreshErrors[resource.id] = errorText(error)
+      if (current !== session) return
+      quotaErrors[resource.id] = {
+        message: errorText(error),
+        source: 'load',
+        retryable: true,
+      }
     }
   }
 
-  async function refreshProviderQuotas(provider: Provider, current: number) {
+  async function loadProviderQuotas(provider: Provider, current: number) {
     await options.loadResources()
     if (current !== session) return
     const subscriptions = options
       .resourcesFor(provider)
       .filter((resource) => resource.authType === 'SUBSCRIPTION')
-    await Promise.all(
-      subscriptions
-        .filter((resource) => resource.authAdapter === 'ANTHROPIC_CLAUDE_CODE')
-        .map((resource) => {
-          delete refreshErrors[resource.id]
-          return loadObservedQuota(resource)
-        }),
-    )
-    const codexSubscriptions = subscriptions.filter(
-      (resource) => resource.authAdapter === 'OPENAI_CODEX',
-    )
-    // Codex App Server 的账号额度读取不适合在同一服务商下并发执行；串行刷新可避免
-    // 多个个人订阅同时启动探测进程时，后续账号被上游或本地进程链路拒绝。
-    for (const subscription of codexSubscriptions) {
-      if (current !== session) return
-      await refreshSubscriptionQuota(subscription)
-    }
-    if (codexSubscriptions.length && current === session) await options.loadResources()
+    await Promise.all(subscriptions.map((resource) => loadRecordedQuota(resource, current)))
   }
 
-  // 打开凭据弹窗时开启新会话并自动刷新额度；关闭时结束会话，停止后续自动请求。
+  function retryQuota(resource: Resource) {
+    if (quotaErrors[resource.id]?.source === 'load') {
+      delete quotaErrors[resource.id]
+      void loadRecordedQuota(resource, session)
+      return
+    }
+    void refreshQuota(resource)
+  }
+
+  // 打开凭据弹窗时开启新会话并读取缓存额度；关闭时结束会话，丢弃后续缓存读取结果。
   function openSession(provider: Provider) {
-    void refreshProviderQuotas(provider, ++session)
+    const current = ++session
+    for (const resource of options.resourcesFor(provider)) {
+      if (resource.authType === 'SUBSCRIPTION') delete quotaErrors[resource.id]
+    }
+    void loadProviderQuotas(provider, current)
   }
   function closeSession() {
     session++
@@ -232,10 +242,11 @@ export function useCredentialQuotas(options: {
     quotas,
     resetCredits,
     refreshing,
-    refreshErrors,
+    quotaErrors,
     consuming,
     displayableQuotas,
-    refreshClaudeQuota,
+    refreshQuota,
+    retryQuota,
     consumeResetCredit,
     openSession,
     closeSession,

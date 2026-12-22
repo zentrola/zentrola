@@ -237,6 +237,7 @@ export interface QuotaRefreshResult {
   testedModelId?: string
   testedModelCode?: string
   quotas: ResourceQuota[] | null
+  resetCredits?: RateLimitResetCredits
 }
 export interface ResetCreditConsumeResult {
   outcome: 'reset' | 'alreadyRedeemed' | 'nothingToReset' | 'noCredit'

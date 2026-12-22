@@ -203,6 +203,9 @@ func TestRefreshResourceQuotaQueriesSubscriptionAdapter(t *testing.T) {
 	reset := time.Date(2026, 10, 30, 2, 45, 0, 0, time.UTC)
 	used := 12.0
 	quotas := []ResourceQuota{{Code: "codex.primary", Status: QuotaAvailable, UsedPercent: &used, ResetsAt: &reset}}
+	resetCredits := &RateLimitResetCredits{AvailableCount: 1, Credits: []RateLimitResetCredit{{
+		ID: "credit-secret", Status: "available",
+	}}}
 	tests := []struct {
 		name           string
 		probe          SubscriptionProbe
@@ -213,8 +216,10 @@ func TestRefreshResourceQuotaQueriesSubscriptionAdapter(t *testing.T) {
 		wantCiphertext string
 	}{
 		{
-			name:   "records quota and rotated credential",
-			probe:  SubscriptionProbe{Quotas: quotas, Credential: []byte("rotated-auth-cache")},
+			name: "records quota and rotated credential",
+			probe: SubscriptionProbe{
+				Quotas: quotas, Credential: []byte("rotated-auth-cache"), ResetCredits: resetCredits,
+			},
 			wantOK: true, wantCode: "OK", wantCiphertext: "rotated-auth-cache",
 		},
 		{
@@ -281,6 +286,21 @@ func TestRefreshResourceQuotaQueriesSubscriptionAdapter(t *testing.T) {
 			if writer.resource.QuotaCheckedAt == nil || !writer.resource.QuotaCheckedAt.Equal(checkedAt) || writer.resource.QuotaCheckedAt.Location() != time.UTC ||
 				writer.resource.QuotaStatus != QuotaAvailable || len(writer.quotas) != 1 || len(result.Quotas) != 1 {
 				t.Fatalf("unexpected refresh: resource=%+v quotas=%+v", writer.resource.Resource, writer.quotas)
+			}
+			if test.probe.ResetCredits == nil {
+				if result.ResetCredits != nil {
+					t.Fatalf("unexpected reset credits: %+v", result.ResetCredits)
+				}
+				return
+			}
+			if result.ResetCredits == nil || result.ResetCredits.AvailableCount != test.probe.ResetCredits.AvailableCount ||
+				len(result.ResetCredits.Credits) != len(test.probe.ResetCredits.Credits) {
+				t.Fatalf("reset credits were not returned: %+v", result.ResetCredits)
+			}
+			auditedResult, ok := writer.audit.After.(map[string]any)["refresh"].(QuotaRefreshResult)
+			if !ok || auditedResult.ResetCredits == nil || auditedResult.ResetCredits.AvailableCount != 1 ||
+				len(auditedResult.ResetCredits.Credits) != 0 {
+				t.Fatalf("reset credit IDs must not be written to audit: %+v", writer.audit.After)
 			}
 		})
 	}

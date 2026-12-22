@@ -4,7 +4,7 @@ import { fixture } from './mock/fixture'
 import { signIn, modal, navigateTo } from './mock/helpers'
 
 test.describe('个人订阅', () => {
-  test('凭据弹窗关闭后停止自动额度刷新，重新打开时保留上次额度直到刷新成功', async ({ page }) => {
+  test('打开凭据弹窗只读取已记录额度，点击刷新后才查询', async ({ page }) => {
     const state = await fixture(page)
     state.providers.push({
       id: '82',
@@ -38,9 +38,25 @@ test.describe('个人订阅', () => {
         priority: 100,
         effectiveAt: null,
         expiresAt: null,
-        quotaStatus: 'UNKNOWN',
-        quotaCheckedAt: null,
-        quotaResetsAt: null,
+        quotaStatus: 'AVAILABLE',
+        quotaCheckedAt: stamp,
+        quotaResetsAt: stamp,
+        quotaDetails: [
+          {
+            code: 'codex.primary',
+            name: null,
+            status: 'AVAILABLE',
+            unit: 'PERCENT',
+            limitValue: null,
+            usedValue: null,
+            remainingValue: null,
+            usedPercent: 50,
+            windowDurationSeconds: 18000,
+            resetsAt: stamp,
+            reachedType: null,
+            observedAt: stamp,
+          },
+        ],
         runtimeStatus: 'HEALTHY',
         blockedReason: null,
         blockedAt: null,
@@ -52,16 +68,21 @@ test.describe('个人订阅', () => {
         createdAt: stamp,
         updatedAt: stamp,
       })
+    const refreshRequests: string[] = []
     const testRequests: string[] = []
-    let holdFirst = false
-    let releaseFirst = () => {}
-    await page.route('**/api/v1/resources/*/test-connection', async (route) => {
-      const id = new URL(route.request().url()).pathname.split('/').at(-2)!
-      testRequests.push(id)
-      if (holdFirst && id === '89') {
-        holdFirst = false
+    page.on('request', (request) => {
+      if (request.method() !== 'POST') return
+      const path = new URL(request.url()).pathname
+      if (path.endsWith('/refresh-quota')) refreshRequests.push(path.split('/').at(-2)!)
+      if (path.endsWith('/test-connection')) testRequests.push(path.split('/').at(-2)!)
+    })
+    let holdRefresh = false
+    let releaseRefresh = () => {}
+    await page.route('**/api/v1/resources/89/refresh-quota', async (route) => {
+      if (holdRefresh) {
+        holdRefresh = false
         await new Promise<void>((resolve) => {
-          releaseFirst = resolve
+          releaseRefresh = resolve
         })
       }
       await route.fallback()
@@ -70,25 +91,40 @@ test.describe('个人订阅', () => {
     await navigateTo(page, '服务商')
     const openCredentials = () =>
       page.getByRole('button', { name: '管理 OpenAI 的认证凭据' }).click()
+    const cachedRequest = page.waitForRequest((request) =>
+      new URL(request.url()).pathname.endsWith('/resources/89/quotas'),
+    )
     await openCredentials()
+    await cachedRequest
     const firstRow = modal(page).getByRole('row').filter({ hasText: 'OpenAI 个人订阅 A' })
     const secondRow = modal(page).getByRole('row').filter({ hasText: 'OpenAI 个人订阅 B' })
-    await expect(firstRow).toContainText('剩余 75%')
-    await expect(secondRow).toContainText('剩余 75%')
-    expect(testRequests).toEqual(['89', '90'])
-    await modal(page).getByRole('button', { name: '关闭', exact: true }).click()
+    await expect(firstRow).toContainText('剩余 50%')
+    await expect(secondRow).toContainText('剩余 50%')
+    expect(refreshRequests).toEqual([])
+    expect(testRequests).toEqual([])
 
-    holdFirst = true
-    await openCredentials()
-    await expect.poll(() => testRequests.length).toBe(3)
+    holdRefresh = true
+    const refreshRequest = page.waitForRequest(
+      (request) =>
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname.endsWith('/resources/89/refresh-quota'),
+    )
+    await firstRow
+      .getByRole('button', { name: '刷新 OpenAI 个人订阅 A 的额度', exact: true })
+      .click()
+    await refreshRequest
+    await expect(firstRow).toContainText('正在刷新额度…')
+    await expect(firstRow).toContainText('剩余 50%')
+    releaseRefresh()
     await expect(firstRow).toContainText('剩余 75%')
-    await modal(page).getByRole('button', { name: '关闭', exact: true }).click()
-    releaseFirst()
-    await page.waitForTimeout(500)
-    expect(testRequests).toEqual(['89', '90', '89'])
+    await expect(firstRow).toContainText('可用重置卡 · 1')
+    await expect(page.locator('.toast')).toContainText('额度已刷新')
+    await expect(secondRow).toContainText('剩余 50%')
+    expect(refreshRequests).toEqual(['89'])
+    expect(testRequests).toEqual([])
   })
 
-  test('个人订阅额度刷新失败时展示对应错误，凭证撤销提示支持中英文', async ({ page }) => {
+  test('个人订阅额度刷新失败时展示对应错误并支持重试，凭证撤销提示支持中英文', async ({ page }) => {
     const state = await fixture(page)
     state.providers.push({
       id: '82',
@@ -132,9 +168,12 @@ test.describe('个人订阅', () => {
       createdAt: stamp,
       updatedAt: stamp,
     })
-    let errorCode = 'CODEX_APP_SERVER_UNAVAILABLE'
-    await page.route('**/api/v1/resources/89/test-connection', (route) =>
-      route.fulfill({
+    let errorCode = 'PROXY_SERVER_UNAVAILABLE'
+    let refreshCalls = 0
+    await page.route('**/api/v1/resources/89/refresh-quota', (route) => {
+      refreshCalls += 1
+      if (errorCode === 'OK') return route.fallback()
+      return route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
@@ -142,13 +181,13 @@ test.describe('个人订阅', () => {
           data: {
             ok: false,
             code: errorCode,
-            httpStatus: null,
             latencyMs: 0,
+            quotas: null,
           },
-          requestId: 'req_subscription_error',
+          requestId: `req_subscription_error_${refreshCalls}`,
         }),
-      }),
-    )
+      })
+    })
 
     await signIn(page)
     await navigateTo(page, '服务商')
@@ -159,13 +198,40 @@ test.describe('个人订阅', () => {
       .click()
 
     const subscriptionRow = modal(page).getByRole('row').filter({ hasText: '个人订阅' })
+    const refreshButton = subscriptionRow.getByRole('button', {
+      name: '刷新 OpenAI 个人订阅 · ccount 的额度',
+      exact: true,
+    })
+    await expect(subscriptionRow.locator('.credential-quota-feedback')).toHaveCount(0)
+    await refreshButton.click()
+    await expect(subscriptionRow.locator('.credential-quota-feedback')).toHaveText(
+      '额度刷新失败 · 服务商代理服务器不可用，请检查代理服务器状态或配置后重试。',
+    )
+    const retryButton = subscriptionRow.getByRole('button', {
+      name: '重试刷新 OpenAI 个人订阅 · ccount 的额度',
+      exact: true,
+    })
+    await expect(retryButton).toBeVisible()
+    errorCode = 'OK'
+    await retryButton.click()
+    await expect(page.locator('.toast')).toContainText('额度已刷新')
+    await expect(subscriptionRow.locator('.credential-quota-feedback')).toHaveCount(0)
+    await expect(subscriptionRow).toContainText('5 小时窗口 · 剩余 75%')
+    await expect(subscriptionRow).toContainText('可用重置卡 · 1')
+    expect(refreshCalls).toBe(2)
+
+    errorCode = 'CODEX_APP_SERVER_UNAVAILABLE'
+    await refreshButton.click()
     await expect(subscriptionRow.locator('.credential-quota-feedback')).toHaveText(
       '额度刷新失败 · Codex App Server 无法启动，请检查 Codex 可执行文件配置（CODEX_EXECUTABLE）并重启后端。',
     )
+    await expect(subscriptionRow).toContainText('5 小时窗口 · 剩余 75%')
+    await expect(subscriptionRow.getByRole('button', { name: /重试刷新/ })).toHaveCount(0)
 
     await modal(page).getByRole('button', { name: '关闭', exact: true }).click()
     errorCode = 'CREDENTIAL_REVOKED'
     await page.getByRole('button', { name: '管理 OpenAI 的认证凭据', exact: true }).click()
+    await refreshButton.click()
     await expect(subscriptionRow.locator('.credential-quota-feedback')).toHaveText(
       '额度刷新失败 · 凭证已撤销，请重新登录并导入新的凭证。',
     )
@@ -174,103 +240,12 @@ test.describe('个人订阅', () => {
     await page.getByRole('button', { name: '界面语言' }).click()
     await page.getByRole('menuitemradio', { name: 'English' }).click()
     await page.getByRole('button', { name: 'Manage credentials for OpenAI', exact: true }).click()
+    await subscriptionRow
+      .getByRole('button', { name: 'Refresh quota for OpenAI 个人订阅 · ccount', exact: true })
+      .click()
     await expect(subscriptionRow.locator('.credential-quota-feedback')).toContainText(
       'The credential has been revoked. Sign in again and import new credentials.',
     )
-  })
-
-  test('多个个人订阅按顺序刷新额度', async ({ page }) => {
-    const state = await fixture(page)
-    state.providers.push({
-      id: '82',
-      name: 'OpenAI',
-      code: 'openai-official',
-      type: 'OFFICIAL',
-      status: 'ACTIVE',
-      website: 'https://openai.com',
-      endpoints: [{ protocolType: 'OPENAI', baseUrl: 'https://api.openai.com/v1' }],
-      proxyEnabled: false,
-      proxyUrl: null,
-      proxyHeaders: [],
-      modelSyncSupported: false,
-      authAdapters: ['API_KEY', 'OPENAI_CODEX'],
-      createdAt: stamp,
-      updatedAt: stamp,
-    })
-    for (const [id, account] of [
-      ['89', 'fixture-account-1'],
-      ['90', 'fixture-account-2'],
-    ]) {
-      state.resources.push({
-        id,
-        providerId: '82',
-        name: `OpenAI 个人订阅 · ${account.slice(-6)}`,
-        authType: 'SUBSCRIPTION',
-        authAdapter: 'OPENAI_CODEX',
-        subscriptionType: 'PERSONAL',
-        planCode: 'plus',
-        externalAccountRef: account,
-        priority: 100,
-        effectiveAt: null,
-        expiresAt: null,
-        quotaStatus: 'UNKNOWN',
-        quotaCheckedAt: null,
-        quotaResetsAt: null,
-        runtimeStatus: 'HEALTHY',
-        blockedReason: null,
-        blockedAt: null,
-        lastErrorAt: null,
-        lastHttpStatus: null,
-        lastErrorCode: null,
-        credentialConfigured: true,
-        subscriptionPrice: null,
-        createdAt: stamp,
-        updatedAt: stamp,
-      })
-    }
-
-    let activeRequests = 0
-    let maximumActiveRequests = 0
-    let requestCount = 0
-    let notifySecondRequest = () => {}
-    const secondRequestStarted = new Promise<void>((resolve) => {
-      notifySecondRequest = resolve
-    })
-    await page.route('**/api/v1/resources/*/test-connection', async (route) => {
-      requestCount += 1
-      activeRequests += 1
-      maximumActiveRequests = Math.max(maximumActiveRequests, activeRequests)
-      if (requestCount === 1) {
-        await Promise.race([
-          secondRequestStarted,
-          new Promise<void>((resolve) => setTimeout(resolve, 100)),
-        ])
-      } else {
-        notifySecondRequest()
-      }
-      activeRequests -= 1
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          code: 'OK',
-          data: { ok: true, code: 'OK', httpStatus: 200, latencyMs: 1 },
-          requestId: `req_subscription_${requestCount}`,
-        }),
-      })
-    })
-
-    await signIn(page)
-    await navigateTo(page, '服务商')
-    await page
-      .getByRole('row')
-      .filter({ hasText: 'OpenAI' })
-      .getByRole('button', { name: '管理 OpenAI 的认证凭据', exact: true })
-      .click()
-
-    await expect.poll(() => requestCount).toBe(2)
-    await expect.poll(() => activeRequests).toBe(0)
-    expect(maximumActiveRequests).toBe(1)
   })
 
   test('服务商支持个人订阅优先并保留 API Key 兜底', async ({ page }) => {
@@ -403,7 +378,7 @@ test.describe('个人订阅', () => {
     await modal(page).getByRole('button', { name: '保存', exact: true }).click()
     const credentialList = modal(page)
     await expect(credentialList).toContainText(
-      'OpenAI 个人订阅可导出为 auth.json，其连接测试会刷新额度。Claude 订阅连接测试会调用所选模型，额度来自推理响应中的统一限额，网关转发请求时也会定期同步。',
+      '打开凭据配置不会自动查询额度，点击“刷新额度”后更新；连接测试和网关转发也会更新额度。',
     )
     await expect(credentialList.getByRole('columnheader')).toHaveText([
       '认证凭据',
@@ -473,13 +448,14 @@ test.describe('个人订阅', () => {
     )
     await modal(page).getByRole('button', { name: '关闭', exact: true }).last().click()
     expect(state.resources[0].quotaStatus).toBe('AVAILABLE')
-    const automaticQuotaRefresh = page.waitForRequest(
-      (request) =>
+    const automaticQueries: string[] = []
+    page.on('request', (request) => {
+      if (
         request.method() === 'POST' &&
-        new URL(request.url()).pathname.endsWith(
-          `/resources/${state.resources[0].id}/test-connection`,
-        ),
-    )
+        (request.url().includes('/test-connection') || request.url().includes('/refresh-quota'))
+      )
+        automaticQueries.push(request.url())
+    })
     const quotaDetailRequest = page.waitForRequest((request) =>
       new URL(request.url()).pathname.endsWith(`/resources/${state.resources[0].id}/quotas`),
     )
@@ -489,7 +465,6 @@ test.describe('个人订阅', () => {
         exact: true,
       })
       .click()
-    await automaticQuotaRefresh
     await quotaDetailRequest
     const refreshedSubscriptionRow = modal(page).getByRole('row').filter({ hasText: '个人订阅' })
     const formattedResetAt = await page.evaluate((value) => {
@@ -502,13 +477,14 @@ test.describe('个人订阅', () => {
     await expect(refreshedSubscriptionRow).toContainText('5 小时窗口 · 剩余 75%')
     await expect(refreshedSubscriptionRow).toContainText('7 天窗口 · 剩余 94%')
     await expect(refreshedSubscriptionRow).toContainText('Codex Spark · 7 天窗口 · 剩余 100%')
-    await expect(refreshedSubscriptionRow).not.toContainText('额度可用')
+    await expect(refreshedSubscriptionRow.getByText('额度可用', { exact: true })).toHaveCount(0)
     await expect(refreshedSubscriptionRow.locator('.credential-quota-reset')).toHaveText([
       `额度重置时间 · ${formattedResetAt}`,
       `额度重置时间 · ${formattedResetAt}`,
       `额度重置时间 · ${formattedResetAt}`,
     ])
     await expect(refreshedSubscriptionRow).toContainText('可用重置卡 · 1')
+    expect(automaticQueries).toEqual([])
     const consumeResetCreditRequest = page.waitForRequest(
       (request) =>
         request.method() === 'POST' &&
@@ -751,25 +727,44 @@ test.describe('个人订阅', () => {
     await expect(subscriptionRow).toContainText('7 天窗口 · 剩余 93%')
     expect(automaticTests).toEqual([])
 
-    await page.route('**/api/v1/resources/*/refresh-quota', (route) =>
-      route.fulfill({
-        json: {
-          code: 'OK',
-          data: {
-            ok: false,
-            code: 'UPSTREAM_QUOTA_UNAVAILABLE',
-            httpStatus: 200,
-            latencyMs: 80,
-            quotas: null,
+    await page.route(
+      '**/api/v1/resources/*/refresh-quota',
+      (route) =>
+        route.fulfill({
+          json: {
+            code: 'OK',
+            data: {
+              ok: false,
+              code: 'UPSTREAM_QUOTA_UNAVAILABLE',
+              httpStatus: 200,
+              latencyMs: 80,
+              quotas: null,
+            },
+            requestId: 'req_quota_refresh',
           },
-          requestId: 'req_quota_refresh',
-        },
-      }),
+        }),
+      { times: 1 },
     )
     await refreshButton.click()
     await expect(subscriptionRow).toContainText(
       '额度刷新失败 · 上游响应未包含额度信息，请稍后重试。',
     )
+    await expect(subscriptionRow).toContainText('5 小时窗口 · 剩余 99%')
+    const retryButton = subscriptionRow.getByRole('button', {
+      name: '重试刷新 Anthropic 个人订阅 的额度',
+      exact: true,
+    })
+    const retryRequest = page.waitForRequest(
+      (request) =>
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname.endsWith(
+          `/resources/${state.resources[0].id}/refresh-quota`,
+        ),
+    )
+    await retryButton.click()
+    await retryRequest
+    await expect(subscriptionRow.locator('.credential-quota-feedback')).toHaveCount(0)
+    await expect(subscriptionRow).toContainText('5 小时窗口 · 剩余 99%')
   })
 
   test('凭据运行状态与服务账号状态一致展示额度耗尽，过了重置时间后恢复正常', async ({ page }) => {
@@ -821,18 +816,6 @@ test.describe('个人订阅', () => {
         createdAt: stamp,
         updatedAt: stamp,
       })
-    // 自动额度刷新返回失败，保持凭据原有的额度状态。
-    await page.route('**/api/v1/resources/*/test-connection', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          code: 'OK',
-          data: { ok: false, code: 'UPSTREAM_UNAVAILABLE', httpStatus: 503, latencyMs: 1 },
-          requestId: 'req_exhausted_quota',
-        }),
-      }),
-    )
     await signIn(page, 'home')
 
     const health = page.getByRole('region', { name: '服务账号状态' })

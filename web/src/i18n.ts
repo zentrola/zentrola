@@ -1007,7 +1007,7 @@ export const i18n = createI18n({
         },
         addCredential: '新增凭据',
         listHint:
-          '凭据保存后仅展示非敏感信息；OpenAI 个人订阅可导出为 auth.json，其连接测试会刷新额度。Claude 订阅连接测试会调用所选模型，额度来自推理响应中的统一限额，网关转发请求时也会定期同步。',
+          '凭据保存后仅展示非敏感信息；OpenAI 个人订阅可导出为 auth.json。打开凭据配置不会自动查询额度，点击“刷新额度”后更新；连接测试和网关转发也会更新额度。',
         emptyCredentials: '暂无认证凭据',
         emptyCredentialsHint: '点击“新增凭据”添加 API Key 或支持的订阅认证。',
         provider: '服务商',
@@ -1049,12 +1049,16 @@ export const i18n = createI18n({
         plan: '订阅套餐',
         quotaResetsAt: '额度重置时间',
         quotaRefreshing: '正在刷新额度…',
+        quotaLoadFailed: '额度加载失败',
         quotaRefreshFailed: '额度刷新失败',
         refreshQuota: '刷新额度',
+        retryQuotaFor: '重试刷新 {name} 的额度',
         quotaCheckedAt: '额度检查时间',
         refreshQuotaFor: '刷新 {name} 的额度',
         refreshQuotaHint:
           '会优先使用 Haiku 模型发送一次最小模型请求，只读取响应中的额度信息；会消耗极少量订阅额度，并可能开启新的 5 小时窗口。不改变凭据运行状态。',
+        refreshCodexQuotaHint:
+          '通过 Codex 官方 App Server 只读查询额度；不发起模型调用，不改变凭据运行状态。',
         quotaRefreshed: '额度已刷新',
         quotaAmountUnknown: '上游未提供具体额度',
         quotaWindowDays: '{value} 天窗口',
