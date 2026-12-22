@@ -344,7 +344,6 @@ test.describe('服务商', () => {
         dialog,
         proxyURL: dialog.getByLabel('代理服务器地址', { exact: true }),
         testButton: dialog.getByRole('button', { name: '测试代理', exact: true }),
-        status: dialog.getByRole('status'),
       }
     }
     return { state, open }
@@ -384,70 +383,96 @@ test.describe('服务商', () => {
     expect(state.providerInputs).toHaveLength(saved)
   })
 
-  test('测试代理使用未保存的配置并区分结果', async ({ page }) => {
+  test('测试代理可填写网址并区分结果', async ({ page }) => {
     const { state, open } = await openProxyEditor(page, 'http://******:******@geo.miyaip.app:8001')
-    const { dialog, proxyURL, testButton, status } = await open()
-    // 两种协议地址都已填写时优先访问 Anthropic 地址。
-    const endpoint = new URL('https://api.deepseek.com/anthropic')
+    state.providers[0].endpoints = [
+      { protocolType: 'OPENAI', baseUrl: 'http://192.168.1.20:8080/v1', networkScope: 'PRIVATE' },
+    ]
+    const { dialog, proxyURL, testButton } = await open()
+    const toast = page.locator('.toast')
+    const message = toast.locator('.toast-message')
+
+    // 代理配置无效时不打开弹出层。
+    const popup = page.getByRole('dialog', { name: '测试代理', exact: true })
+    await proxyURL.fill('ftp://proxy.example.com:21')
+    await testButton.click()
+    await expect(message).toContainText('请输入有效的 HTTP、HTTPS 或 SOCKS5 代理地址')
+    await expect(popup).toHaveCount(0)
+
     await proxyURL.fill('http://******:new-pass@geo.miyaip.app:8002')
     await testButton.click()
-    await expect(status).toHaveText(`代理可用：${endpoint.host} 返回 HTTP 401，耗时 320 ms。`)
-    expect(state.proxyTestInputs).toEqual([
-      {
-        providerId: state.providers[0].id,
-        baseUrl: endpoint.href,
-        networkScope: 'PUBLIC',
-        proxyUrl: 'http://******:new-pass@geo.miyaip.app:8002',
-        proxyHeaders: [],
-      },
-    ])
+    const url = popup.getByLabel('测试网址', { exact: true })
+    const start = popup.getByRole('button', { name: '开始测试', exact: true })
+    await expect(url).toHaveValue('https://www.google.com')
+    await expect(url).toBeFocused()
+    await url.press('Enter')
+    await expect(message).toHaveText('代理可用：www.google.com 返回 HTTP 401，耗时 320 ms。')
+    await expect(toast).toHaveClass(/toast-success/)
+    const input = {
+      providerId: state.providers[0].id,
+      targetUrl: 'https://www.google.com',
+      networkScope: 'PUBLIC',
+      proxyUrl: 'http://******:new-pass@geo.miyaip.app:8002',
+      proxyHeaders: [],
+    }
+    expect(state.proxyTestInputs).toEqual([input])
     expect(state.providerInputs).toHaveLength(0)
 
+    // 省略协议时补全 HTTPS；服务商的私有网络地址只能通过已填写的接口地址测试。
     state.proxyTest.reply = () => ({ ok: true, code: 'OK', httpStatus: 403, latencyMs: 90 })
-    await testButton.click()
-    await expect(status).toContainText('服务商可能限制了代理的出口地区或 IP')
-    await expect(status).toHaveClass(/is-warning/)
-
-    state.proxyTest.reply = () => ({ ok: false, code: 'PROXY_AUTH_REJECTED', latencyMs: 90 })
-    await testButton.click()
-    await expect(status).toHaveText('代理拒绝认证，请检查代理用户名、密码或访问规则。')
-    await expect(status).toHaveClass(/is-error/)
+    await url.fill(' example.com/ ')
+    await start.click()
+    await expect(message).toContainText('example.com 返回 HTTP 403')
+    await expect(toast).toHaveClass(/toast-warning/)
+    await expect(url).toHaveValue('https://example.com')
+    expect(state.proxyTestInputs.at(-1)).toEqual({ ...input, targetUrl: 'https://example.com' })
 
     state.proxyTest.reply = () => ({
       ok: false,
-      code: 'PROXY_TARGET_UNREACHABLE',
-      httpStatus: 502,
+      code: 'PROXY_CONNECT_REJECTED',
+      httpStatus: 404,
       latencyMs: 90,
     })
-    await testButton.click()
-    await expect(status).toContainText('无法通过它访问服务商')
-    await expect(status).toContainText('（HTTP 502）')
+    await popup.getByRole('button', { name: 'http://192.168.1.20:8080/v1', exact: true }).click()
+    await start.click()
+    await expect(message).toContainText('代理拒绝转发到该网址')
+    await expect(message).toContainText('（HTTP 404）')
+    await expect(toast).toHaveClass(/toast-error/)
+    expect(state.proxyTestInputs.at(-1)).toEqual({
+      ...input,
+      targetUrl: 'http://192.168.1.20:8080/v1',
+      networkScope: 'PRIVATE',
+    })
 
-    // 改动表单后旧结果作废，测试期间改动时迟到的结果也不展示。
+    const requests = state.proxyTestInputs.length
+    for (const invalid of ['', 'http://example.com', 'https://example.com?q=1']) {
+      await toast.getByRole('button').click()
+      await url.fill(invalid)
+      await start.click()
+      await expect(message).toContainText('请输入有效的 HTTPS 网址')
+    }
+    expect(state.proxyTestInputs).toHaveLength(requests)
+    await toast.getByRole('button').click()
+
+    // 测试期间关闭弹出层，迟到的结果不再提示，编辑弹窗保持打开。
     let finish = () => {}
     state.proxyTest.reply = () =>
       new Promise((resolve) => {
         finish = () => resolve({ ok: true, code: 'OK', httpStatus: 200, latencyMs: 10 })
       })
-    await testButton.click()
-    await expect(dialog.getByRole('button', { name: '测试中…', exact: true })).toBeDisabled()
-    await proxyURL.fill('http://other.example.com:8003')
-    await expect(status).toHaveCount(0)
+    await url.fill('https://example.com')
+    await start.click()
+    await expect(popup.getByRole('button', { name: '测试中…', exact: true })).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(popup).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+    await expect(proxyURL).toHaveValue('******:new-pass@geo.miyaip.app:8002')
+    const finished = page.waitForResponse('**/providers/test-proxy')
     finish()
-    await expect(testButton).toBeEnabled()
-    await expect(status).toHaveCount(0)
-
-    const requests = state.proxyTestInputs.length
-    await proxyURL.fill('ftp://proxy.example.com:21')
+    await finished
     await testButton.click()
-    await expect(page.locator('.toast')).toContainText(
-      '请输入有效的 HTTP、HTTPS 或 SOCKS5 代理地址',
-    )
-    expect(state.proxyTestInputs).toHaveLength(requests)
-    for (const label of ['OpenAI 协议地址', 'Anthropic 协议地址'])
-      await dialog.getByLabel(label).fill('')
-    await expect(testButton).toBeDisabled()
-    await expect(testButton).toHaveAttribute('title', '请先填写服务商的协议接口地址，再测试代理。')
+    await expect(start).toBeEnabled()
+    await expect(toast).toHaveCount(0)
   })
 
   test('连接测试允许选择模型并显示实际测试模型', async ({ page }) => {

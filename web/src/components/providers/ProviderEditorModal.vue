@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { validText } from '../../composables'
 import { t } from '../../i18n'
 import {
@@ -12,12 +12,13 @@ import {
   validProxyURL,
   validURL,
 } from '../../providerProxy'
-import { useProviderProxyTest } from '../../providerProxyTest'
+import { useProviderProxyTest, type ProxyTestTarget } from '../../providerProxyTest'
 import { showErrorToast } from '../../toast'
 import type { Model, ProviderDetail, ProviderNetworkScope, ProviderProtocol } from '../../types'
 import Modal from '../Modal.vue'
 import ProviderMappingEditor, { type MappingDraft } from './ProviderMappingEditor.vue'
 import ProviderProxyEditor, { type ProxyDraft } from './ProviderProxyEditor.vue'
+import ProxyTestModal from './ProxyTestModal.vue'
 
 export type ProviderInput = {
   name: string
@@ -122,17 +123,15 @@ const endpointInputs = computed(() => {
 const savedProxyURL = props.provider?.proxyEnabled ? props.provider.proxyUrl : null
 const {
   testing: proxyTesting,
-  feedback: proxyFeedback,
   invalidate: invalidateProxyTest,
   test: submitProxyTest,
 } = useProviderProxyTest()
-// 两种协议地址都填写时优先 Anthropic，与服务商连接测试的默认选择一致。
-const proxyTestEndpoint = computed(
-  () =>
-    endpointInputs.value.find((item) => item.protocolType === 'ANTHROPIC') ??
-    endpointInputs.value[0],
+const proxyTestOpen = ref(false)
+const proxyTestEndpoints = computed(() =>
+  endpointInputs.value
+    .filter((item) => validURL(item.baseUrl, true, item.networkScope))
+    .map((item) => ({ targetUrl: item.baseUrl, networkScope: item.networkScope })),
 )
-watch([proxy, proxyTestEndpoint], invalidateProxyTest, { deep: true })
 
 function proxyHeaderInputs() {
   if (isSocksProxyURL(proxy.proxyUrl)) return []
@@ -148,20 +147,21 @@ function proxyValidationError() {
   return ''
 }
 
-function testProxy() {
-  const target = proxyTestEndpoint.value
-  if (!target) return
-  const invalid = validURL(target.baseUrl, true, target.networkScope)
-    ? proxyValidationError()
-    : t('providers.urlInvalid')
-  if (invalid) {
-    showErrorToast(invalid)
-    return
-  }
+function openProxyTest() {
+  const invalid = proxyValidationError()
+  if (invalid) showErrorToast(invalid)
+  else proxyTestOpen.value = true
+}
+
+function closeProxyTest() {
+  invalidateProxyTest()
+  proxyTestOpen.value = false
+}
+
+function testProxy(target: ProxyTestTarget) {
   submitProxyTest({
+    ...target,
     providerId: props.provider?.id ?? '',
-    baseUrl: target.baseUrl,
-    networkScope: target.networkScope,
     proxyUrl: proxy.proxyUrl.trim(),
     proxyHeaders: proxyHeaderInputs(),
   })
@@ -371,10 +371,7 @@ function save() {
             :draft="proxy"
             :busy="busy"
             :saved-credentials="hasProxyCredentials(savedProxyURL)"
-            :can-test="Boolean(proxyTestEndpoint)"
-            :testing="proxyTesting"
-            :feedback="proxyFeedback"
-            @test="testProxy"
+            @test="openProxyTest"
           />
         </section>
       </section>
@@ -387,6 +384,13 @@ function save() {
       </button>
     </template>
   </Modal>
+  <ProxyTestModal
+    v-if="proxyTestOpen"
+    :endpoints="proxyTestEndpoints"
+    :testing="proxyTesting"
+    @close="closeProxyTest"
+    @test="testProxy"
+  />
 </template>
 
 <style scoped>

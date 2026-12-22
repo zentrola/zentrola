@@ -69,13 +69,13 @@ func TestProviderRequestRoundTripPreservesOptionalCollections(t *testing.T) {
 
 func TestProviderProxyTestRequestValidation(t *testing.T) {
 	valid := ProviderProxyTestRequest{
-		ProviderID: " 81 ", BaseURL: " https://api.example.com/v1 ", ProxyURL: " http://******:new@proxy.example.com:8080 ",
+		ProviderID: " 81 ", TargetURL: " https://api.example.com/v1 ", ProxyURL: " http://******:new@proxy.example.com:8080 ",
 		ProxyHeaders: []ProviderProxyHeaderRequest{{Key: " X-Token "}},
 	}
 	valid.Normalize()
 	input, ok := valid.input()
 	want := mgmt.ProviderProxyTestInput{
-		ProviderID: 81, BaseURL: "https://api.example.com/v1", NetworkScope: "PUBLIC",
+		ProviderID: 81, TargetURL: "https://api.example.com/v1", NetworkScope: "PUBLIC",
 		ProxyURL: "http://******:new@proxy.example.com:8080", ProxyHeaders: []mgmt.ProviderProxyHeaderInput{{Key: "X-Token"}},
 	}
 	if !ok || !valid.Valid() || !reflect.DeepEqual(input, want) {
@@ -83,7 +83,7 @@ func TestProviderProxyTestRequestValidation(t *testing.T) {
 	}
 	for name, change := range map[string]func(*ProviderProxyTestRequest){
 		"服务商 ID 无效":        func(r *ProviderProxyTestRequest) { r.ProviderID = "-1" },
-		"公网地址使用 HTTP":      func(r *ProviderProxyTestRequest) { r.BaseURL = "http://api.example.com" },
+		"公网地址使用 HTTP":      func(r *ProviderProxyTestRequest) { r.TargetURL = "http://api.example.com" },
 		"网络范围未知":           func(r *ProviderProxyTestRequest) { r.NetworkScope = "OTHER" },
 		"代理协议不支持":          func(r *ProviderProxyTestRequest) { r.ProxyURL = "ftp://proxy.example.com" },
 		"SOCKS5 携带 Header": func(r *ProviderProxyTestRequest) { r.ProxyURL = "socks5://proxy.example.com:1080" },

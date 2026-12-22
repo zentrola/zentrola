@@ -68,7 +68,7 @@ func TestProxyTesterClassifiesResults(t *testing.T) {
 	}{
 		{name: "收到服务商 401 说明代理可用", handler: tunnel, userinfo: "user:pass@", target: "https://example.com/v1", wantOK: true, wantCode: "OK", wantStatus: 401},
 		{name: "代理凭据错误", handler: tunnel, userinfo: "user:wrong@", target: "https://example.com/v1", wantCode: "PROXY_AUTH_REJECTED"},
-		{name: "代理拒绝建立隧道", handler: status(http.StatusBadGateway), target: "https://example.com/v1", wantCode: "PROXY_TARGET_UNREACHABLE", wantStatus: 502},
+		{name: "代理拒绝建立隧道", handler: status(http.StatusNotFound), target: "https://example.com/v1", wantCode: "PROXY_CONNECT_REJECTED", wantStatus: 404},
 		{name: "代理连接失败", proxyURL: closedURL, target: "https://example.com/v1", wantCode: "PROXY_SERVER_UNAVAILABLE"},
 		{name: "SOCKS5 代理连接失败", proxyURL: strings.Replace(closedURL, "http://", "socks5://", 1), target: "https://example.com/v1", wantCode: "PROXY_SERVER_UNAVAILABLE"},
 		{name: "明文目标的 407 只能推测", handler: status(http.StatusProxyAuthRequired), target: "http://model.internal/v1", scope: catalog.NetworkScopePrivate, wantCode: "PROXY_AUTH_SUSPECTED", wantStatus: 407},
@@ -87,7 +87,7 @@ func TestProxyTesterClassifiesResults(t *testing.T) {
 			var logs bytes.Buffer
 			tester := NewProxyTester(slog.New(slog.NewJSONHandler(&logs, nil)))
 			tester.clients.Public.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: upstream.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs, MinVersion: tls.VersionTLS12}
-			result := tester.TestProxy(context.Background(), mgmt.ProxyTestTarget{ProviderID: 81, BaseURL: test.target, NetworkScope: test.scope},
+			result := tester.TestProxy(context.Background(), mgmt.ProxyTestTarget{ProviderID: 81, TargetURL: test.target, NetworkScope: test.scope},
 				&catalog.OutboundProxy{URL: proxyURL, Headers: map[string]string{"X-Token": "secret"}})
 			if result.OK != test.wantOK || result.Code != test.wantCode || result.HTTPStatus != test.wantStatus {
 				t.Fatalf("result = %+v; logs = %s", result, logs.String())
@@ -108,7 +108,7 @@ func TestProxyTesterReportsCancellationAndTimeout(t *testing.T) {
 	defer close(release)
 	tester := NewProxyTester(slog.New(slog.DiscardHandler))
 	tester.clients.Private.Transport.(*http.Transport).ResponseHeaderTimeout = 50 * time.Millisecond
-	target := mgmt.ProxyTestTarget{BaseURL: "http://model.internal", NetworkScope: catalog.NetworkScopePrivate}
+	target := mgmt.ProxyTestTarget{TargetURL: "http://model.internal", NetworkScope: catalog.NetworkScopePrivate}
 	proxy := &catalog.OutboundProxy{URL: server.URL}
 	if result := tester.TestProxy(context.Background(), target, proxy); result.OK || result.Code != "PROXY_TARGET_TIMEOUT" {
 		t.Fatalf("timeout result = %+v", result)

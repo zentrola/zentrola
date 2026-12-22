@@ -890,11 +890,15 @@ export const i18n = createI18n({
         proxyMaskInvalid: '没有可沿用的代理用户名或密码，请填写实际内容，或删除 ******。',
         proxyTest: '测试代理',
         proxyTesting: '测试中…',
-        proxyTestHint: '用当前填写的代理访问服务商接口地址，不会保存配置，也不会发送服务商凭证。',
-        proxyTestEndpointRequired: '请先填写服务商的协议接口地址，再测试代理。',
+        proxyTestStart: '开始测试',
+        proxyTestURL: '测试网址',
+        proxyTestQuickFill: '快捷填入',
+        proxyTestHint:
+          '用当前填写的代理访问该网址，能收到响应就说明代理可用。不会保存配置，也不会发送服务商凭证。',
+        proxyTestURLInvalid: '请输入有效的 HTTPS 网址，不能包含用户名、查询参数或片段。',
         proxyTestPassed: '代理可用：{host} 返回 HTTP {status}，耗时 {latency} ms。',
         proxyTestForbidden:
-          '代理可连通，但 {host} 返回 HTTP 403，耗时 {latency} ms；服务商可能限制了代理的出口地区或 IP。',
+          '代理可连通，但 {host} 返回 HTTP 403，耗时 {latency} ms；该网站可能限制了代理的出口地区或 IP。',
         proxyTestFailedStatus: '{text}（HTTP {status}）',
         proxyUrlInvalid:
           '请输入有效的 HTTP、HTTPS 或 SOCKS5 代理地址，地址不能包含路径、查询参数或片段。',
@@ -1368,9 +1372,11 @@ export const i18n = createI18n({
         PROXY_AUTH_REJECTED: '代理拒绝认证，请检查代理用户名、密码或访问规则。',
         PROXY_SERVER_UNAVAILABLE: '服务商代理服务器不可用，请检查代理服务器状态或配置后重试。',
         PROXY_AUTH_SUSPECTED: '可能是代理认证失败，请检查代理用户名、密码或访问规则。',
+        PROXY_CONNECT_REJECTED:
+          '代理拒绝转发到该网址，请检查代理账号的套餐、地区等参数，以及代理的访问规则。',
         PROXY_TARGET_UNREACHABLE:
-          '已连接到代理，但无法通过它访问服务商，请检查代理协议、访问规则和服务商地址。',
-        PROXY_TARGET_TIMEOUT: '已连接到代理，但通过它访问服务商超时，请稍后重试或更换代理。',
+          '已连接到代理，但无法通过它访问该网址，请检查代理协议、访问规则和网址。',
+        PROXY_TARGET_TIMEOUT: '已连接到代理，但通过它访问该网址超时，请稍后重试或更换代理。',
         SERVICE_UNAVAILABLE: '服务暂时不可用，请稍后重试。',
         NETWORK: '无法连接服务，请检查后端是否已启动。写操作请刷新确认结果后再试。',
         TIMEOUT: '请求超时，请刷新确认结果后再试。',

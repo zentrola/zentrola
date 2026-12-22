@@ -901,12 +901,15 @@ export default {
       'There is no saved proxy username or password to reuse. Enter the actual value or remove ******.',
     proxyTest: 'Test proxy',
     proxyTesting: 'Testing…',
+    proxyTestStart: 'Run test',
+    proxyTestURL: 'Test URL',
+    proxyTestQuickFill: 'Quick fill',
     proxyTestHint:
-      'Requests the provider endpoint through this proxy without saving anything or sending provider credentials.',
-    proxyTestEndpointRequired: 'Enter a provider protocol endpoint before testing the proxy.',
+      'Requests this URL through the proxy you entered. Any response means the proxy works. Nothing is saved and no provider credentials are sent.',
+    proxyTestURLInvalid: 'Enter a valid HTTPS URL without a username, query string, or fragment.',
     proxyTestPassed: 'Proxy works: {host} returned HTTP {status} in {latency} ms.',
     proxyTestForbidden:
-      'The proxy is reachable, but {host} returned HTTP 403 in {latency} ms. The provider may restrict the proxy’s exit region or IP.',
+      'The proxy is reachable, but {host} returned HTTP 403 in {latency} ms. The site may restrict the proxy’s exit region or IP.',
     proxyTestFailedStatus: '{text} (HTTP {status})',
     proxyUrlInvalid:
       'Enter a valid HTTP, HTTPS, or SOCKS5 proxy URL without a path, query string, or fragment.',
@@ -1413,10 +1416,12 @@ export default {
       'The proxy rejected authentication. Check its username, password, and access policy.',
     PROXY_AUTH_SUSPECTED:
       'Proxy authentication may have failed. Check the proxy username, password, and access policy.',
+    PROXY_CONNECT_REJECTED:
+      'The proxy refused to connect to this URL. Check the proxy account plan, region parameters, and access policy.',
     PROXY_TARGET_UNREACHABLE:
-      'Connected to the proxy, but it could not reach the provider. Check the proxy protocol, access policy, and provider endpoint.',
+      'Connected to the proxy, but it could not reach this URL. Check the proxy protocol, access policy, and URL.',
     PROXY_TARGET_TIMEOUT:
-      'Connected to the proxy, but the provider did not respond in time. Retry later or use another proxy.',
+      'Connected to the proxy, but this URL did not respond in time. Retry later or use another proxy.',
     PROXY_SERVER_UNAVAILABLE:
       'The provider proxy server is unavailable. Check the proxy server or configuration and try again.',
     SERVICE_UNAVAILABLE: 'The service is temporarily unavailable. Try again later.',

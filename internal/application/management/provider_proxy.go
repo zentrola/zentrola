@@ -23,17 +23,17 @@ const (
 )
 
 // ProviderProxyTestInput 描述一次尚未保存的代理配置测试。ProviderID 为 0 表示新增服务商，
-// 此时没有可沿用的凭据。
+// 此时没有可沿用的凭据。TargetURL 是经代理访问的网址，不要求是服务商的接口地址。
 type ProviderProxyTestInput struct {
 	ProviderID   int64
-	BaseURL      string
+	TargetURL    string
 	NetworkScope string
 	ProxyURL     string
 	ProxyHeaders []ProviderProxyHeaderInput
 }
 
 func (input *ProviderProxyTestInput) Normalize() {
-	input.BaseURL = strings.TrimSpace(input.BaseURL)
+	input.TargetURL = strings.TrimSpace(input.TargetURL)
 	if input.NetworkScope == "" {
 		input.NetworkScope = catalog.NetworkScopePublic
 	}
@@ -41,18 +41,18 @@ func (input *ProviderProxyTestInput) Normalize() {
 }
 
 func (input ProviderProxyTestInput) Valid() bool {
-	baseURL, ok := optionalURL(input.BaseURL, false, input.NetworkScope)
-	return input.ProviderID >= 0 && ok && baseURL != nil && validProxyInput(input.ProxyURL, input.ProxyHeaders)
+	targetURL, ok := optionalURL(input.TargetURL, false, input.NetworkScope)
+	return input.ProviderID >= 0 && ok && targetURL != nil && validProxyInput(input.ProxyURL, input.ProxyHeaders)
 }
 
-// ProxyTestTarget 是代理测试要访问的服务商地址。
+// ProxyTestTarget 是代理测试要访问的网址。
 type ProxyTestTarget struct {
 	ProviderID   int64
-	BaseURL      string
+	TargetURL    string
 	NetworkScope string
 }
 
-// ProxyTestResult 描述代理测试结果。OK 只表示经代理收到了服务商的响应，HTTPStatus 可能是
+// ProxyTestResult 描述代理测试结果。OK 只表示经代理收到了目标网站的响应，HTTPStatus 可能是
 // 401、404 等；失败时 HTTPStatus 是代理拒绝建立隧道时返回的状态码（如有）。
 type ProxyTestResult struct {
 	OK         bool   `json:"ok"`
@@ -61,12 +61,12 @@ type ProxyTestResult struct {
 	LatencyMS  int64  `json:"latencyMs"`
 }
 
-// ProxyTester 经指定代理访问服务商地址，不携带任何服务商凭据。
+// ProxyTester 经指定代理访问目标网址，不携带任何服务商凭据。
 type ProxyTester interface {
 	TestProxy(context.Context, ProxyTestTarget, *catalog.OutboundProxy) ProxyTestResult
 }
 
-// TestProviderProxy 使用表单中尚未保存的代理配置访问服务商地址，不修改任何数据。
+// TestProviderProxy 使用表单中尚未保存的代理配置访问指定网址，不修改任何数据。
 // 掩码与留空的 Header 按保存时的同一规则沿用原值。
 func (s *ProviderService) TestProviderProxy(ctx context.Context, actor admin.Identity, input ProviderProxyTestInput) (ProxyTestResult, error) {
 	input.Normalize()
@@ -105,7 +105,7 @@ func (s *ProviderService) TestProviderProxy(ctx context.Context, actor admin.Ide
 		return ProxyTestResult{Code: "PROXY_CONFIGURATION_UNRECOVERABLE"}, nil
 	}
 	return s.proxyTester.TestProxy(ctx, ProxyTestTarget{
-		ProviderID: input.ProviderID, BaseURL: strings.TrimSuffix(input.BaseURL, "/"), NetworkScope: input.NetworkScope,
+		ProviderID: input.ProviderID, TargetURL: strings.TrimSuffix(input.TargetURL, "/"), NetworkScope: input.NetworkScope,
 	}, &catalog.OutboundProxy{URL: proxyURL, Headers: headers}), nil
 }
 
