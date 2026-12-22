@@ -4,12 +4,11 @@ import { t } from '../../i18n'
 import {
   isSocksProxyURL,
   maxProxyHeaders,
-  proxyURLWithOriginalCredentials,
-  proxyURLWithoutCredentials,
   splitProxyAddress,
   type ProxyHeaderDraft,
   type ProxyScheme,
 } from '../../providerProxy'
+import type { ProxyTestFeedback } from '../../providerProxyTest'
 import Icon from '../Icon.vue'
 import FieldHelp from '../FieldHelp.vue'
 import ToggleSwitch from '../ToggleSwitch.vue'
@@ -18,7 +17,6 @@ export type ProxyDraft = {
   proxyEnabled: boolean
   proxyScheme: ProxyScheme
   proxyUrl: string
-  updateProxyCredentials: boolean
   proxyHeaders: ProxyHeaderDraft[]
 }
 
@@ -26,10 +24,14 @@ export type ProxyDraft = {
 const props = defineProps<{
   draft: ProxyDraft
   busy: boolean
-  // 编辑已启用代理的服务商时，可显式选择是否更新代理认证信息。
-  canUpdateCredentials: boolean
-  originalProxyUrl: string | null
+  // 已保存代理用户名或密码时，说明如何沿用、修改或删除。
+  savedCredentials: boolean
+  // 测试需要访问服务商接口地址，未填写时不可用。
+  canTest: boolean
+  testing: boolean
+  feedback: ProxyTestFeedback | null
 }>()
+const emit = defineEmits<{ test: [] }>()
 const draft = computed(() => props.draft)
 
 const proxyAddress = computed({
@@ -46,13 +48,6 @@ function changeScheme(event: Event) {
   const address = proxyAddress.value
   draft.value.proxyScheme = scheme
   draft.value.proxyUrl = `${scheme}://${address}`
-}
-
-function toggleCredentialUpdate(checked: boolean) {
-  draft.value.updateProxyCredentials = checked
-  draft.value.proxyUrl = checked
-    ? proxyURLWithoutCredentials(draft.value.proxyUrl)
-    : proxyURLWithOriginalCredentials(draft.value.proxyUrl, props.originalProxyUrl)
 }
 
 function addHeader() {
@@ -114,24 +109,21 @@ function removeHeader(index: number) {
           spellcheck="false"
           :disabled="busy"
         />
-      </div>
-    </div>
-    <div
-      v-if="canUpdateCredentials"
-      class="provider-field-row proxy-switch-row proxy-credential-update-row"
-    >
-      <label class="provider-field-label" for="provider-proxy-credentials-update">{{
-        t('providers.proxyCredentialsUpdate')
-      }}</label>
-      <div class="provider-field-control proxy-switch-field">
-        <ToggleSwitch
-          id="provider-proxy-credentials-update"
-          :model-value="draft.updateProxyCredentials"
-          :aria-label="t('providers.proxyCredentialsUpdate')"
-          :title="t('providers.proxyCredentialsUpdateHint')"
-          :disabled="busy"
-          @update:model-value="toggleCredentialUpdate"
-        />
+        <button
+          type="button"
+          class="button"
+          :disabled="busy || testing || !canTest"
+          :title="t(canTest ? 'providers.proxyTestHint' : 'providers.proxyTestEndpointRequired')"
+          @click="emit('test')"
+        >
+          {{ t(testing ? 'providers.proxyTesting' : 'providers.proxyTest') }}
+        </button>
+        <p v-if="savedCredentials" class="proxy-url-note">
+          {{ t('providers.proxyCredentialKeepHint') }}
+        </p>
+        <p class="proxy-url-note" role="status" :class="feedback && `is-${feedback.tone}`">
+          {{ feedback?.text }}
+        </p>
       </div>
     </div>
     <template v-if="!isSocksProxyURL(draft.proxyUrl)">
@@ -256,8 +248,28 @@ function removeHeader(index: number) {
 }
 .proxy-url-control {
   display: grid;
-  grid-template-columns: 124px minmax(0, 1fr);
+  grid-template-columns: 124px minmax(0, 1fr) auto;
   gap: 8px;
+}
+.proxy-url-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.proxy-url-note:empty {
+  display: none;
+}
+.proxy-url-note.is-success {
+  color: #27845a;
+}
+.proxy-url-note.is-warning {
+  color: var(--color-warning-text);
+}
+.proxy-url-note.is-error {
+  color: var(--color-danger);
 }
 .proxy-headers-head {
   display: flex;
@@ -351,6 +363,12 @@ function removeHeader(index: number) {
   .proxy-url-row {
     grid-column: 1;
     grid-template-columns: minmax(0, 1fr);
+  }
+  .proxy-url-control {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .proxy-url-control > select {
+    grid-column: 1 / -1;
   }
   .proxy-headers-head {
     align-items: stretch;

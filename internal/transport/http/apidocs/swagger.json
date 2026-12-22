@@ -9865,6 +9865,81 @@
                 }
             }
         },
+        "/api/v1/providers/test-proxy": {
+            "post": {
+                "security": [
+                    {
+                        "AdminBearer": []
+                    }
+                ],
+                "description": "使用尚未保存的代理配置访问服务商接口地址，不携带服务商凭据，也不保存任何配置。代理地址中的用户名或密码为 ****** 时沿用该服务商已保存的值，Header 值留空时同样沿用。HTTP 200 后仍需检查 data.ok 和 data.code；data.ok 为 true 只表示经代理收到了服务商响应，data.httpStatus 可能是 401、404 等状态码。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "模型与资源"
+                ],
+                "summary": "测试服务商代理",
+                "parameters": [
+                    {
+                        "description": "代理与服务商地址",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/http.ProviderProxyTestRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/management.ProxyTestResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_zentrola_zentrola_internal_transport_http.response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/providers/{id}": {
             "get": {
                 "security": [
@@ -9939,7 +10014,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "替换服务商接入信息和模型映射；移除的映射将停用并逻辑删除。",
+                "description": "替换服务商接入信息和模型映射；移除的映射将停用并逻辑删除。代理地址中的用户名或密码为 ****** 时沿用已保存的值，不含用户名和密码表示代理无需认证；代理 Header 值留空时沿用已保存的值。",
                 "consumes": [
                     "application/json"
                 ],
@@ -15035,6 +15110,38 @@
                 }
             }
         },
+        "http.ProviderProxyTestRequest": {
+            "type": "object",
+            "required": [
+                "baseUrl",
+                "proxyUrl"
+            ],
+            "properties": {
+                "baseUrl": {
+                    "type": "string"
+                },
+                "networkScope": {
+                    "type": "string",
+                    "enum": [
+                        "PUBLIC",
+                        "PRIVATE"
+                    ]
+                },
+                "providerId": {
+                    "description": "ProviderID 编辑已有服务商时填写，用于沿用已保存的代理凭据；新增时留空。",
+                    "type": "string"
+                },
+                "proxyHeaders": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/http.ProviderProxyHeaderRequest"
+                    }
+                },
+                "proxyUrl": {
+                    "type": "string"
+                }
+            }
+        },
         "http.ProviderRequest": {
             "type": "object",
             "required": [
@@ -15069,9 +15176,6 @@
                 },
                 "proxyUrl": {
                     "type": "string"
-                },
-                "updateProxyCredentials": {
-                    "type": "boolean"
                 },
                 "website": {
                     "type": "string"
@@ -16791,6 +16895,23 @@
                         "ACTIVE",
                         "DISABLED"
                     ]
+                }
+            }
+        },
+        "management.ProxyTestResult": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "httpStatus": {
+                    "type": "integer"
+                },
+                "latencyMs": {
+                    "type": "integer"
+                },
+                "ok": {
+                    "type": "boolean"
                 }
             }
         },

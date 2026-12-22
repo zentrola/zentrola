@@ -81,6 +81,8 @@ export async function fixture(page: Page) {
     },
     providerInputs: state.providerInputs,
     providerActivationInputs: state.providerActivationInputs,
+    proxyTestInputs: state.proxyTestInputs,
+    proxyTest: state.proxyTest,
     groups: state.groups,
     resources: state.resources,
     keys: state.keys,
