@@ -1029,7 +1029,7 @@ export default {
     },
     addCredential: 'Add credential',
     listHint:
-      'Only non-sensitive details are shown after saving. OpenAI personal subscriptions can be exported as auth.json, and their connection test refreshes quota data. Claude subscription connection tests call the selected model; quota data comes from the unified rate limits in inference responses and is also synced periodically from gateway traffic.',
+      'Only non-sensitive details are shown after saving. OpenAI personal subscriptions can be exported as auth.json. Opening credential settings does not query quota automatically; select Refresh quota to update it. Connection tests and gateway traffic also update quota data.',
     emptyCredentials: 'No credentials yet',
     emptyCredentialsHint: 'Select Add credential to add an API key or supported subscription.',
     provider: 'Provider',
@@ -1072,12 +1072,16 @@ export default {
     plan: 'Subscription plan',
     quotaResetsAt: 'Quota resets at',
     quotaRefreshing: 'Refreshing quota…',
+    quotaLoadFailed: 'Quota load failed',
     quotaRefreshFailed: 'Quota refresh failed',
     refreshQuota: 'Refresh quota',
+    retryQuotaFor: 'Retry quota refresh for {name}',
     quotaCheckedAt: 'Quota checked at',
     refreshQuotaFor: 'Refresh quota for {name}',
     refreshQuotaHint:
       'Sends one minimal model request, preferring a Haiku model, and reads only the quota data in the response. This uses a tiny amount of subscription quota and may start a new 5-hour window. The credential runtime status is not changed.',
+    refreshCodexQuotaHint:
+      'Reads quota from the official Codex App Server without making a model request or changing the credential runtime status.',
     quotaRefreshed: 'Quota refreshed',
     quotaAmountUnknown: 'The provider did not report a specific quota',
     quotaWindowDays: '{value}-day window',
