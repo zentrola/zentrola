@@ -659,6 +659,7 @@ export const i18n = createI18n({
         providerHasNoModels: '该服务商暂无启用的模型。',
         noOfferedModels: '暂无可选模型。请为启用的服务商配置已启用的模型。',
         providerModelsFailed: '服务商模型加载失败。',
+        otherProviderModelsFailed: '{names} 的模型加载失败，请重试后再保存。',
         modelSearch: '搜索模型',
         modelSearchPlaceholder: '搜索模型名称、编码或厂商',
         clearModelSearch: '清空模型搜索',
@@ -1147,6 +1148,9 @@ export const i18n = createI18n({
         deleteTitle: '删除认证凭据',
         deleteQuestion: '确认删除「{name}」？',
         deleteConsequence: '该凭据将立即停止参与路由且无法恢复；历史用量与操作日志保留。',
+        deleteLastConsequence:
+          '这是「{provider}」的最后一个凭据，删除后无法恢复，该服务商会自动停用。补充凭据后需手动启用；停用期间保存分组，会撤销该分组对它的授权。历史用量与操作日志保留。',
+        quotaUnchecked: '尚未检查额度，暂不参与路由。请先刷新额度。',
         runtimeStatus: '运行状态',
         errorInfo: '错误信息',
         blockReasons: {

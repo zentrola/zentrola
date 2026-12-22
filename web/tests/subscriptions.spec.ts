@@ -203,10 +203,16 @@ test.describe('个人订阅', () => {
       exact: true,
     })
     await expect(subscriptionRow.locator('.credential-quota-feedback')).toHaveCount(0)
+    // 网关不调度从未检查过额度的订阅，界面不能显示为正常。
+    const runtime = subscriptionRow.locator('.credential-runtime-content')
+    const unchecked = runtime.getByText('尚未检查额度，暂不参与路由。请先刷新额度。')
+    await expect(runtime.locator('.status')).toHaveText('待检测')
+    await expect(unchecked).toBeVisible()
     await refreshButton.click()
     await expect(subscriptionRow.locator('.credential-quota-feedback')).toHaveText(
       '额度刷新失败 · 服务商代理服务器不可用，请检查代理服务器状态或配置后重试。',
     )
+    await expect(unchecked).toBeVisible()
     const retryButton = subscriptionRow.getByRole('button', {
       name: '重试刷新 OpenAI 个人订阅 · ccount 的额度',
       exact: true,
@@ -219,6 +225,8 @@ test.describe('个人订阅', () => {
     await expect(subscriptionRow).toContainText('5 小时窗口 · 剩余 75%')
     await expect(subscriptionRow).toContainText('可用重置卡 · 1')
     expect(refreshCalls).toBe(2)
+    await expect(runtime.locator('.status')).toHaveText('正常')
+    await expect(unchecked).toHaveCount(0)
 
     errorCode = 'CODEX_APP_SERVER_UNAVAILABLE'
     await refreshButton.click()
@@ -400,7 +408,7 @@ test.describe('个人订阅', () => {
     await expect(subscriptionRow).not.toContainText('••••••••')
     await expect(subscriptionRow).toContainText('最后验证时间')
     await expect(subscriptionRow.locator('.credential-quota-reset')).toHaveText('额度重置时间 · -')
-    await expect(subscriptionRow.getByRole('cell').nth(3)).toHaveText('正常')
+    await expect(subscriptionRow.getByRole('cell').nth(3)).toContainText('待检测')
     await expect(
       subscriptionRow.getByRole('button', {
         name: '验证 OpenAI 个人订阅 · ccount 的可用性',

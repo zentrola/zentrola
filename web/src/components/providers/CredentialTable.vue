@@ -3,7 +3,11 @@ import { date } from '../../composables'
 import { t } from '../../i18n'
 import { exportableSubscription } from '../../providerCredentials'
 import type { CredentialQuotas } from '../../providerQuotas'
-import { blockedResourceReason, resourceRuntimeStatus } from '../../providerRuntime'
+import {
+  blockedResourceReason,
+  resourceQuotaUnchecked,
+  resourceRuntimeStatus,
+} from '../../providerRuntime'
 import type { Provider, Resource } from '../../types'
 import Icon from '../Icon.vue'
 import Status from '../Status.vue'
@@ -106,6 +110,9 @@ function verificationLabel(resource: Resource) {
                 >
                   {{ resource.lastErrorCode }}
                 </small>
+              </div>
+              <div v-else-if="resourceQuotaUnchecked(resource)" class="credential-runtime-error">
+                {{ t('resources.quotaUnchecked') }}
               </div>
             </div>
           </td>
@@ -264,6 +271,8 @@ function verificationLabel(resource: Resource) {
     align-items: start;
     gap: 10px;
     width: auto;
+    /* 全局表格的固定行高会让窄屏下的多行内容互相重叠。 */
+    height: auto;
     padding: 0;
     border: 0;
     text-align: left;
