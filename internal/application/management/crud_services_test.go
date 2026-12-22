@@ -73,15 +73,25 @@ func TestProviderCreateAndDeleteUseNarrowStore(t *testing.T) {
 
 type resourceSessionStub struct {
 	ResourceSession
-	provider      Provider
-	record        *ResourceRecord
-	deleted       bool
-	audits        []Audit
-	enabledWrites int
+	provider             Provider
+	record               *ResourceRecord
+	hasOtherCredentials  bool
+	deleted              bool
+	audits               []Audit
+	enabledWrites        int
+	providerStatusWrites []string
 }
 
 func (s *resourceSessionStub) Provider(context.Context, int64) (Provider, error) {
 	return s.provider, nil
+}
+func (s *resourceSessionStub) ProviderHasCredentials(context.Context, int64) (bool, error) {
+	return s.hasOtherCredentials, nil
+}
+func (s *resourceSessionStub) SetProviderStatus(_ context.Context, _ int64, status string) error {
+	s.provider.Status = status
+	s.providerStatusWrites = append(s.providerStatusWrites, status)
+	return nil
 }
 func (s *resourceSessionStub) Resource(context.Context, int64) (ResourceRecord, error) {
 	return *s.record, nil
@@ -120,7 +130,7 @@ func (s resourceStoreStub) WriteResource(_ context.Context, _ admin.Identity, fn
 
 func TestResourceCreateAndDeleteUseNarrowStore(t *testing.T) {
 	fixed := time.Date(2026, 10, 2, 3, 4, 5, 123456789, time.UTC)
-	session := &resourceSessionStub{provider: Provider{ID: 4, Status: "ACTIVE"}}
+	session := &resourceSessionStub{provider: Provider{ID: 4, Status: "ACTIVE"}, hasOtherCredentials: true}
 	service := ResourceService{
 		store: resourceStoreStub{session: session}, ids: fixedMemberID{id: 41},
 		cipher: providerTestCipher{}, now: func() time.Time { return fixed },
@@ -140,6 +150,73 @@ func TestResourceCreateAndDeleteUseNarrowStore(t *testing.T) {
 	}
 	if !session.deleted || len(session.audits) != 2 {
 		t.Fatalf("deleted=%v audits=%d", session.deleted, len(session.audits))
+	}
+}
+
+func TestDeleteResourceDisablesProviderWhenLastCredentialIsRemoved(t *testing.T) {
+	tests := []struct {
+		name                string
+		providerStatus      string
+		hasOtherCredentials bool
+		wantStatusWrites    []string
+		wantAudits          []operation.Type
+	}{
+		{
+			name:             "last credential disables active provider",
+			providerStatus:   "ACTIVE",
+			wantStatusWrites: []string{"DISABLED"},
+			wantAudits:       []operation.Type{operation.ResourceDelete, operation.ProviderStatusChange},
+		},
+		{
+			name:                "other credential keeps provider enabled",
+			providerStatus:      "ACTIVE",
+			hasOtherCredentials: true,
+			wantAudits:          []operation.Type{operation.ResourceDelete},
+		},
+		{
+			name:           "already disabled provider is not audited again",
+			providerStatus: "DISABLED",
+			wantAudits:     []operation.Type{operation.ResourceDelete},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			session := &resourceSessionStub{
+				provider:            Provider{ID: 4, Name: "测试服务商", Status: test.providerStatus},
+				record:              &ResourceRecord{Resource: Resource{ID: 41, ProviderID: 4, Name: "待删除凭据"}},
+				hasOtherCredentials: test.hasOtherCredentials,
+			}
+			service := ResourceService{store: resourceStoreStub{session: session}}
+			if err := service.DeleteResource(context.Background(), admin.Identity{ID: 1}, 41, appsec.RequestMeta{}); err != nil {
+				t.Fatal(err)
+			}
+			if len(session.providerStatusWrites) != len(test.wantStatusWrites) {
+				t.Fatalf("provider status writes=%v, want %v", session.providerStatusWrites, test.wantStatusWrites)
+			}
+			for index, want := range test.wantStatusWrites {
+				if session.providerStatusWrites[index] != want {
+					t.Fatalf("provider status write[%d]=%q, want %q", index, session.providerStatusWrites[index], want)
+				}
+			}
+			if len(session.audits) != len(test.wantAudits) {
+				t.Fatalf("audits=%+v, want events %v", session.audits, test.wantAudits)
+			}
+			for index, want := range test.wantAudits {
+				if session.audits[index].Event != want {
+					t.Fatalf("audit[%d].Event=%q, want %q", index, session.audits[index].Event, want)
+				}
+			}
+			if len(test.wantStatusWrites) > 0 {
+				audit := session.audits[len(session.audits)-1]
+				if audit.Target != "PROVIDER" || audit.ID != 4 || audit.Name != "测试服务商" {
+					t.Fatalf("provider status audit=%+v", audit)
+				}
+				if audit.Before.(map[string]string)["status"] != "ACTIVE" ||
+					audit.After.(map[string]string)["status"] != "DISABLED" {
+					t.Fatalf("provider status audit payload=%+v", audit)
+				}
+			}
+		})
 	}
 }
 

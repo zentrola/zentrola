@@ -1145,6 +1145,7 @@ func (s *SecurityHandlers) mountManagementCommandRoutes(r chi.Router) {
 	})
 	// @Summary 删除资源
 	// @Tags 模型与资源
+	// @Description 删除上游认证凭据；删除后服务商没有剩余凭据时自动停用该服务商。
 	// @Produce json
 	// @Security AdminBearer
 	// @Param id path string true "业务 ID（正整数字符串）"

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Locator } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
@@ -134,6 +134,60 @@ test.describe('服务商', () => {
     releaseSlow()
     await page.waitForTimeout(300)
     await expect(removedRow).toHaveCount(0)
+  })
+
+  test('删除服务商最后一个凭据后自动停用服务商', async ({ page }) => {
+    const state = await fixture(page)
+    for (const [id, name] of [
+      ['88', 'DeepSeek 主 Key'],
+      ['89', 'DeepSeek 备用 Key'],
+    ])
+      state.resources.push({
+        id,
+        providerId: '81',
+        name,
+        authType: 'API_KEY',
+        authAdapter: 'API_KEY',
+        isEnabled: true,
+        runtimeStatus: 'HEALTHY',
+        priority: 100,
+        credentialConfigured: true,
+        createdAt: stamp,
+        updatedAt: stamp,
+      })
+    await signIn(page)
+    await navigateTo(page, '服务商')
+    const providerRow = page
+      .locator('.providers-table')
+      .getByRole('row')
+      .filter({ hasText: 'DeepSeek' })
+    const providerSwitch = providerRow.getByRole('switch', { name: 'DeepSeek的启用状态' })
+    await expect(providerSwitch).toHaveAttribute('aria-checked', 'true')
+    await providerRow.getByRole('button', { name: '管理 DeepSeek 的认证凭据' }).click()
+    const dialog = modal(page)
+    const titleStatus = dialog.locator('.credential-title-line .status')
+    await expect(titleStatus).toHaveText('启用')
+    const primary = dialog.getByRole('row').filter({ hasText: 'DeepSeek 主 Key' })
+    const backup = dialog.getByRole('row').filter({ hasText: 'DeepSeek 备用 Key' })
+    const deleteCredential = async (row: Locator) => {
+      await row.getByRole('button', { name: '删除', exact: true }).click()
+      await page
+        .getByRole('dialog', { name: '删除认证凭据' })
+        .getByRole('button', { name: '删除', exact: true })
+        .click()
+    }
+
+    await deleteCredential(backup)
+    await expect(backup).toHaveCount(0)
+    await expect(primary).toBeVisible()
+    await expect(titleStatus).toHaveText('启用')
+    await expect(providerSwitch).toHaveAttribute('aria-checked', 'true')
+
+    await deleteCredential(primary)
+    await expect(primary).toHaveCount(0)
+    await expect(titleStatus).toHaveText('停用')
+    await expect(providerSwitch).toHaveAttribute('aria-checked', 'false')
+    await expect(providerSwitch).toBeDisabled()
   })
 
   test('服务商同步入口只由后端能力参数控制', async ({ page }) => {

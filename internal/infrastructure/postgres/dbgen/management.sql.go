@@ -2424,6 +2424,20 @@ func (q *Queries) ManageProviderEndpointsByProviders(ctx context.Context, provid
 	return items, nil
 }
 
+const manageProviderHasCredentials = `-- name: ManageProviderHasCredentials :one
+SELECT EXISTS(
+    SELECT 1 FROM provider_credential
+    WHERE provider_id=$1 AND is_deleted=false
+)
+`
+
+func (q *Queries) ManageProviderHasCredentials(ctx context.Context, providerID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, manageProviderHasCredentials, providerID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const manageProviderMappings = `-- name: ManageProviderMappings :many
 SELECT id, is_deleted, provider_id, model_id, upstream_model_code, priority, created_by, updated_by, created_at, updated_at FROM provider_model
 WHERE provider_id=$1 AND is_deleted=false
