@@ -9,7 +9,13 @@ export type MappingDraft = {
   upstreamModelCode: string
 }
 
-const props = defineProps<{ models: Model[]; busy: boolean }>()
+const props = defineProps<{
+  models: Model[]
+  busy: boolean
+  // 是否提供快速添加模型的入口。
+  quickAdd: boolean
+}>()
+const emit = defineEmits<{ quickAdd: [] }>()
 const mappings = defineModel<MappingDraft[]>({ required: true })
 
 const query = ref('')
@@ -67,7 +73,7 @@ function updateUpstreamModelCode(modelId: string, event: Event) {
   <header class="mapping-editor-head">
     <p>{{ t('providers.mappingHint') }}</p>
   </header>
-  <div v-if="models.length" class="mapping-workspace">
+  <div v-if="models.length || quickAdd" class="mapping-workspace">
     <section class="mapping-pane mapping-catalog-pane" aria-labelledby="mapping-catalog-title">
       <header class="mapping-pane-head">
         <span class="mapping-pane-title">
@@ -142,6 +148,9 @@ function updateUpstreamModelCode(modelId: string, event: Event) {
           </span>
         </div>
       </div>
+      <p v-else-if="!models.length" class="mapping-empty mapping-filter-empty">
+        {{ t('providers.noModelsQuickAdd') }}
+      </p>
       <p v-else class="mapping-empty mapping-filter-empty">
         {{ t('providers.noMatchingMappings') }}
         <button type="button" class="text-button" @click="resetFilters">
@@ -155,8 +164,18 @@ function updateUpstreamModelCode(modelId: string, event: Event) {
     >
       <header class="mapping-pane-head mapping-selected-head">
         <strong>{{ t('providers.logicalModel') }}</strong>
-        <strong>{{ t('providers.upstreamModelCode') }}</strong>
-        <span aria-hidden="true"></span>
+        <span class="mapping-selected-head-code">
+          <strong>{{ t('providers.upstreamModelCode') }}</strong>
+          <button
+            v-if="quickAdd"
+            type="button"
+            class="text-button mapping-bulk-button"
+            :disabled="busy"
+            @click="emit('quickAdd')"
+          >
+            <Icon name="plus" :size="13" />{{ t('providers.quickAdd') }}
+          </button>
+        </span>
       </header>
       <div v-if="selectedRows.length" class="mapping-selected-list">
         <div v-for="row in selectedRows" :key="row.model.id" class="mapping-selected-row">
@@ -186,7 +205,13 @@ function updateUpstreamModelCode(modelId: string, event: Event) {
         </div>
       </div>
       <p v-else class="mapping-empty mapping-selected-empty">
-        {{ t('providers.selectedMappingsEmpty') }}
+        {{
+          t(
+            quickAdd
+              ? 'providers.selectedMappingsEmptyQuickAdd'
+              : 'providers.selectedMappingsEmpty',
+          )
+        }}
       </p>
     </section>
   </div>
@@ -294,7 +319,14 @@ function updateUpstreamModelCode(modelId: string, event: Event) {
   display: grid;
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) 32px;
   gap: 10px;
-  padding-right: 22px;
+}
+.mapping-selected-head-code {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  grid-column: 2 / -1;
 }
 .mapping-toolbar {
   min-width: 0;

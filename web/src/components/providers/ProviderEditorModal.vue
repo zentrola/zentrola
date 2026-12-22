@@ -2,6 +2,7 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import { validText } from '../../composables'
 import { t } from '../../i18n'
+import { useModelQuickAdd } from '../../modelQuickAdd'
 import {
   hasProxyCredentials,
   isSocksProxyURL,
@@ -16,6 +17,7 @@ import { useProviderProxyTest, type ProxyTestTarget } from '../../providerProxyT
 import { showErrorToast } from '../../toast'
 import type { Model, ProviderDetail, ProviderNetworkScope, ProviderProtocol } from '../../types'
 import Modal from '../Modal.vue'
+import ModelQuickAddModal from './ModelQuickAddModal.vue'
 import ProviderMappingEditor, { type MappingDraft } from './ProviderMappingEditor.vue'
 import ProviderProxyEditor, { type ProxyDraft } from './ProviderProxyEditor.vue'
 import ProxyTestModal from './ProxyTestModal.vue'
@@ -46,7 +48,25 @@ type ConfigTab = 'models' | 'proxy'
 const activeConfigTab = ref<ConfigTab>('models')
 const modelConfigTab = ref<HTMLButtonElement | null>(null)
 const proxyConfigTab = ref<HTMLButtonElement | null>(null)
-const availableModels = computed(() => props.models.filter((model) => model.status === 'ACTIVE'))
+// 官方服务商只能映射自己厂商名下的模型，快速添加的模型没有厂商，因此只对其他服务商开放。
+const quickAddAvailable = props.provider?.type !== 'OFFICIAL'
+const {
+  open: quickAddOpen,
+  added: addedModels,
+  adding: modelAdding,
+  add: quickAddModel,
+} = useModelQuickAdd(
+  () => availableModels.value,
+  (model) => {
+    if (!form.mappings.some((mapping) => mapping.modelId === model.id))
+      form.mappings.push({ modelId: model.id, upstreamModelCode: '' })
+  },
+)
+const locked = computed(() => props.busy || modelAdding.value)
+const availableModels = computed(() => [
+  ...addedModels.value,
+  ...props.models.filter((model) => model.status === 'ACTIVE'),
+])
 
 function endpoint(protocolType: ProviderProtocol) {
   return props.provider?.endpoints.find((item) => item.protocolType === protocolType)
@@ -206,7 +226,7 @@ function save() {
 <template>
   <Modal
     :title="t(provider ? 'providers.editTitle' : 'providers.create')"
-    :busy="busy"
+    :busy="locked"
     :body-class="activeConfigTab === 'models' ? 'provider-model-modal-body' : undefined"
     wide
     @close="emit('close')"
@@ -357,7 +377,13 @@ function save() {
           aria-labelledby="provider-models-tab"
           tabindex="0"
         >
-          <ProviderMappingEditor v-model="form.mappings" :models="availableModels" :busy="busy" />
+          <ProviderMappingEditor
+            v-model="form.mappings"
+            :models="availableModels"
+            :busy="locked"
+            :quick-add="quickAddAvailable"
+            @quick-add="quickAddOpen = true"
+          />
         </section>
         <section
           v-show="activeConfigTab === 'proxy'"
@@ -377,13 +403,19 @@ function save() {
       </section>
     </form>
     <template #footer>
-      <button type="button" class="button" :disabled="busy" @click="emit('close')">
+      <button type="button" class="button" :disabled="locked" @click="emit('close')">
         {{ t('common.cancel') }}</button
-      ><button type="submit" form="provider-form" class="button primary" :disabled="busy">
+      ><button type="submit" form="provider-form" class="button primary" :disabled="locked">
         {{ t(busy ? 'common.working' : 'common.save') }}
       </button>
     </template>
   </Modal>
+  <ModelQuickAddModal
+    v-if="quickAddOpen"
+    :busy="modelAdding"
+    @close="quickAddOpen = false"
+    @submit="quickAddModel"
+  />
   <ProxyTestModal
     v-if="proxyTestOpen"
     :endpoints="proxyTestEndpoints"

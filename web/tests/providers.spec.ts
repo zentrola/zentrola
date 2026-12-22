@@ -1239,7 +1239,7 @@ test.describe('服务商', () => {
     const claudeMappingCheckbox = dialog.getByRole('checkbox', {
       name: '启用 Claude Sonnet 映射',
     })
-    await expect(dialog.getByText('尚未启用模型，请从左侧模型列表中勾选。')).toBeVisible()
+    await expect(dialog.getByText('尚未启用模型，请从左侧勾选，或快速添加。')).toBeVisible()
     const mappingSearch = dialog.getByRole('searchbox', { name: '搜索模型映射' })
     await expect(mappingSearch).toHaveAttribute(
       'placeholder',
@@ -1706,5 +1706,180 @@ test.describe('服务商', () => {
     await modal(page).screenshot({
       path: '../.cache/web-visual/provider-credential-config-mobile.png',
     })
+  })
+
+  async function openCustomProvider(page: Page) {
+    await signIn(page)
+    await navigateTo(page, '服务商')
+    await page.getByRole('button', { name: '创建服务商', exact: true }).click()
+    await page
+      .getByRole('menu', { name: '创建服务商' })
+      .getByRole('menuitem', { name: /三方服务商/ })
+      .click()
+    await modal(page).getByLabel('服务商名称').fill('自建中转')
+    await modal(page).getByLabel('OpenAI 协议地址').fill('https://relay.example.com/v1')
+  }
+
+  async function openQuickAdd(page: Page, provider: Locator) {
+    await provider.getByRole('button', { name: '快速添加', exact: true }).click()
+    return page.getByRole('dialog', { name: '快速添加模型' })
+  }
+
+  test('新增三方服务商时快速添加模型并随服务商保存映射', async ({ page }) => {
+    const state = await fixture(page)
+    const requests: string[] = []
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname
+      if (path.startsWith('/api/v1/models') && request.method() !== 'GET')
+        requests.push(`${request.method()} ${path.replace('/api/v1', '')}`)
+    })
+    await openCustomProvider(page)
+    const dialog = page.getByRole('dialog', { name: '添加服务商' })
+    const quickAdd = await openQuickAdd(page, dialog)
+    await expect(quickAdd.getByLabel('模型编码')).toBeFocused()
+
+    // Esc 只关闭快速添加，服务商表单内容保留。
+    await page.keyboard.press('Escape')
+    await expect(quickAdd).toHaveCount(0)
+    await expect(dialog.getByLabel('服务商名称')).toHaveValue('自建中转')
+
+    // 编码和名称都必填，缺一项不提交。
+    await openQuickAdd(page, dialog)
+    const code = quickAdd.getByLabel('模型编码')
+    const name = quickAdd.getByLabel('模型名称')
+    await expect(code).toHaveAttribute('required', '')
+    await expect(name).toHaveAttribute('required', '')
+    await code.fill(' relay-chat-1 ')
+    await code.press('Enter')
+    await expect(name).toBeFocused()
+    await name.fill(' ')
+    await name.press('Enter')
+    await expect(page.locator('.toast')).toContainText('请填写模型编码和模型名称。')
+    expect(requests).toEqual([])
+
+    // 回车只提交快速添加，不提交服务商。
+    await name.fill(' Relay Chat 1 ')
+    await name.press('Enter')
+    await expect(page.locator('.toast')).toContainText('已新建并勾选模型“Relay Chat 1”。')
+    await expect(quickAdd).toHaveCount(0)
+    await expect(dialog.getByRole('checkbox', { name: '启用 Relay Chat 1 映射' })).toBeChecked()
+    const created = state.models.find((model) => model.code === 'relay-chat-1')!
+    expect(created).toMatchObject({
+      name: 'Relay Chat 1',
+      status: 'ACTIVE',
+      modelType: 'CHAT',
+      inputModalities: ['TEXT'],
+      publisherProviderId: null,
+    })
+    expect(requests).toEqual(['POST /models', `PATCH /models/${created.id}/status`])
+    expect(state.providerInputs).toHaveLength(0)
+
+    await openQuickAdd(page, dialog)
+    await expect(quickAdd.getByLabel('模型编码')).toHaveValue('')
+    await quickAdd.getByLabel('模型编码').fill('relay-chat-2')
+    await quickAdd.getByLabel('模型名称').fill('中转对话二号')
+    await quickAdd.getByRole('button', { name: '添加', exact: true }).click()
+    await dialog.getByLabel('中转对话二号 的服务商模型编码').fill('upstream-chat-2')
+
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+    const second = state.models.find((model) => model.code === 'relay-chat-2')!
+    expect(state.providerInputs.at(-1).mappings).toEqual([
+      { modelId: created.id, upstreamModelCode: '' },
+      { modelId: second.id, upstreamModelCode: 'upstream-chat-2' },
+    ])
+  })
+
+  test('快速添加遇到已有、停用和非对话模型时不重复创建', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push({
+      ...state.models[1],
+      id: '73',
+      code: 'claude-retired',
+      name: 'Claude Retired',
+      status: 'DISABLED',
+    })
+    const total = state.models.length
+    await openCustomProvider(page)
+    const dialog = page.getByRole('dialog', { name: '添加服务商' })
+    const quickAdd = await openQuickAdd(page, dialog)
+    const code = quickAdd.getByLabel('模型编码')
+    const name = quickAdd.getByLabel('模型名称')
+    const toast = page.locator('.toast')
+
+    await name.fill('重复模型')
+    await code.fill('claude-sonnet')
+    await code.press('Enter')
+    await expect(toast).toContainText('模型“Claude Sonnet”已存在，已直接勾选。')
+    await expect(quickAdd).toHaveCount(0)
+    await expect(dialog.getByRole('checkbox', { name: '启用 Claude Sonnet 映射' })).toBeChecked()
+
+    // 未成功时弹窗保持打开并保留输入。
+    await openQuickAdd(page, dialog)
+    await name.fill('重复模型')
+    await code.fill('claude-retired')
+    await code.press('Enter')
+    await expect(toast).toContainText('模型“Claude Retired”已存在但已停用')
+    await expect(code).toHaveValue('claude-retired')
+    await expect(dialog.getByLabel('Claude Retired 的服务商模型编码')).toHaveCount(0)
+
+    for (const value of ['BAAI/bge-m3', 'text-embedding-9', 'qwen3-rerank']) {
+      // 先用空白编码换掉上一条提示，确认每个编码都会重新提示。
+      await code.fill(' ')
+      await code.press('Enter')
+      await expect(toast).toContainText('请填写模型编码和模型名称。')
+      await code.fill(value)
+      await code.press('Enter')
+      await expect(toast).toContainText('该编码看起来是向量或重排模型')
+    }
+    expect(state.models).toHaveLength(total)
+  })
+
+  test('快速添加启用失败时提示且不勾选', async ({ page }) => {
+    await fixture(page)
+    await page.route('**/api/v1/models/*/status', (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'SERVICE_UNAVAILABLE', data: null, requestId: 'req_test' }),
+      }),
+    )
+    await openCustomProvider(page)
+    const dialog = page.getByRole('dialog', { name: '添加服务商' })
+    const quickAdd = await openQuickAdd(page, dialog)
+    await quickAdd.getByLabel('模型编码').fill('relay-chat-1')
+    await quickAdd.getByLabel('模型名称').fill('Relay Chat 1')
+    await quickAdd.getByRole('button', { name: '添加', exact: true }).click()
+    await expect(page.locator('.toast')).toContainText('模型“Relay Chat 1”已新建但启用失败')
+    await expect(dialog.locator('.mapping-selected-row')).toHaveCount(0)
+    await expect(quickAdd.getByRole('button', { name: '添加', exact: true })).toBeEnabled()
+  })
+
+  test('没有任何模型时仍可快速添加，官方服务商不提供该入口', async ({ page }) => {
+    const state = await fixture(page)
+    await signIn(page)
+    await navigateTo(page, '服务商')
+    await page
+      .locator('.providers-table tbody tr')
+      .filter({ hasText: 'deepseek-official' })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    await expect(modal(page).getByRole('tab', { name: '模型配置', exact: true })).toBeVisible()
+    await expect(modal(page).getByRole('button', { name: '快速添加', exact: true })).toHaveCount(0)
+    await modal(page).getByRole('button', { name: '取消', exact: true }).click()
+
+    state.models.splice(0)
+    await page.getByRole('button', { name: '创建服务商', exact: true }).click()
+    await page
+      .getByRole('menu', { name: '创建服务商' })
+      .getByRole('menuitem', { name: /三方服务商/ })
+      .click()
+    const dialog = page.getByRole('dialog', { name: '添加服务商' })
+    await expect(dialog.getByText('当前没有可用模型，可在右侧快速添加。')).toBeVisible()
+    const quickAdd = await openQuickAdd(page, dialog)
+    await quickAdd.getByLabel('模型编码').fill('relay-chat-1')
+    await quickAdd.getByLabel('模型名称').fill('Relay Chat 1')
+    await quickAdd.getByLabel('模型名称').press('Enter')
+    await expect(dialog.getByRole('checkbox', { name: '启用 Relay Chat 1 映射' })).toBeChecked()
   })
 })
