@@ -37,6 +37,7 @@ import (
 	"github.com/zentrola/zentrola/internal/infrastructure/openaicodex"
 	"github.com/zentrola/zentrola/internal/infrastructure/pdftext"
 	"github.com/zentrola/zentrola/internal/infrastructure/postgres"
+	"github.com/zentrola/zentrola/internal/infrastructure/provider"
 	"github.com/zentrola/zentrola/internal/infrastructure/redisstate"
 	cryptosec "github.com/zentrola/zentrola/internal/infrastructure/security"
 	"github.com/zentrola/zentrola/internal/infrastructure/telemetry"
@@ -344,6 +345,7 @@ func runService(command commandOptions, selection configSelection, cfg config.Co
 	managementService := management.New(
 		managementStore, ids, credentials, connectionTester,
 		management.WithModelDiscoverer(modelDiscoverer),
+		management.WithProxyTester(provider.NewProxyTester(logger)),
 		management.WithSubscriptionAdapter(codexSubscription),
 		management.WithSubscriptionAdapter(claudeSubscription),
 		management.WithPriceStore(postgresManagementStore),

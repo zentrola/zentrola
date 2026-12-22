@@ -894,13 +894,19 @@ export default {
     proxyUrl: 'Proxy server URL',
     proxyProtocol: 'Proxy protocol',
     proxyUrlCredentialHint: 'Usernames and passwords are stored encrypted',
-    proxyCredentialsUpdate: 'Change proxy credentials',
-    proxyCredentialsUpdateHint:
-      'Existing credentials are kept by default. Turn this on to enter new credentials in the proxy URL.',
-    proxyCredentialsUpdateRequired:
-      'Turn on “Change proxy credentials” before changing the proxy username or password.',
-    proxyCredentialsRequired:
-      'Enter a new username or password in the proxy URL after enabling credential changes.',
+    proxyCredentialKeepHint:
+      'Keep ****** to reuse the saved username or password. Remove both if the proxy needs no authentication.',
+    proxyMaskInvalid:
+      'There is no saved proxy username or password to reuse. Enter the actual value or remove ******.',
+    proxyTest: 'Test proxy',
+    proxyTesting: 'Testing…',
+    proxyTestHint:
+      'Requests the provider endpoint through this proxy without saving anything or sending provider credentials.',
+    proxyTestEndpointRequired: 'Enter a provider protocol endpoint before testing the proxy.',
+    proxyTestPassed: 'Proxy works: {host} returned HTTP {status} in {latency} ms.',
+    proxyTestForbidden:
+      'The proxy is reachable, but {host} returned HTTP 403 in {latency} ms. The provider may restrict the proxy’s exit region or IP.',
+    proxyTestFailedStatus: '{text} (HTTP {status})',
     proxyUrlInvalid:
       'Enter a valid HTTP, HTTPS, or SOCKS5 proxy URL without a path, query string, or fragment.',
     proxyHeaders: 'Proxy headers',
@@ -1401,6 +1407,12 @@ export default {
       'The proxy configuration cannot be decrypted. Save the provider proxy configuration again.',
     PROXY_AUTH_REJECTED:
       'The proxy rejected authentication. Check its username, password, and access policy.',
+    PROXY_AUTH_SUSPECTED:
+      'Proxy authentication may have failed. Check the proxy username, password, and access policy.',
+    PROXY_TARGET_UNREACHABLE:
+      'Connected to the proxy, but it could not reach the provider. Check the proxy protocol, access policy, and provider endpoint.',
+    PROXY_TARGET_TIMEOUT:
+      'Connected to the proxy, but the provider did not respond in time. Retry later or use another proxy.',
     PROXY_SERVER_UNAVAILABLE:
       'The provider proxy server is unavailable. Check the proxy server or configuration and try again.',
     SERVICE_UNAVAILABLE: 'The service is temporarily unavailable. Try again later.',

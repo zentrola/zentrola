@@ -2,10 +2,8 @@ package management
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
-	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
@@ -27,6 +25,7 @@ type ProviderService struct {
 	cipher          Cipher
 	connectionProbe resourceConnectionProbe
 	now             func() time.Time
+	proxyTester     ProxyTester
 	discoverer      ModelDiscoverer
 	subscriptions   []SubscriptionAdapter
 }
@@ -94,8 +93,6 @@ func (s *ProviderService) decryptedProviderProxy(provider Provider) (*catalog.Ou
 	return decryptProviderProxy(s.cipher, provider)
 }
 
-var errInvalidProviderProxy = errors.New("invalid provider proxy")
-
 const defaultProviderMappingPriority int32 = 100
 
 var providerProtocols = [...]string{"OPENAI", "ANTHROPIC"}
@@ -112,15 +109,11 @@ func providerSnapshot(provider Provider, mappings []ProviderMapping) providerAud
 func (input *ProviderInput) Normalize() {
 	input.Name = strings.TrimSpace(input.Name)
 	input.Website = strings.TrimSpace(input.Website)
-	input.ProxyURL = strings.TrimSpace(input.ProxyURL)
 	for index := range input.Endpoints {
 		input.Endpoints[index].ProtocolType = strings.TrimSpace(input.Endpoints[index].ProtocolType)
 		input.Endpoints[index].BaseURL = strings.TrimSpace(input.Endpoints[index].BaseURL)
 	}
-	for index := range input.ProxyHeaders {
-		input.ProxyHeaders[index].Key = strings.TrimSpace(input.ProxyHeaders[index].Key)
-		input.ProxyHeaders[index].Value = strings.TrimSpace(input.ProxyHeaders[index].Value)
-	}
+	input.ProxyURL = normalizeProxyInput(input.ProxyURL, input.ProxyHeaders)
 	for index := range input.Mappings {
 		input.Mappings[index].UpstreamModelCode = strings.TrimSpace(input.Mappings[index].UpstreamModelCode)
 	}
@@ -131,34 +124,7 @@ func (input ProviderInput) Valid() bool {
 	if !ok || !validProviderMappings(provider, input.Mappings) {
 		return false
 	}
-	if !input.ProxyEnabled {
-		return true
-	}
-	normalizedProxyURL, _, ok := normalizeProxyURL(input.ProxyURL)
-	if !ok || len(input.ProxyHeaders) > 32 {
-		return false
-	}
-	parsedProxyURL, _ := url.Parse(normalizedProxyURL)
-	if catalog.SOCKSProxyScheme(parsedProxyURL.Scheme) && len(input.ProxyHeaders) > 0 {
-		return false
-	}
-	seen := make(map[string]struct{}, len(input.ProxyHeaders))
-	for _, header := range input.ProxyHeaders {
-		key := http.CanonicalHeaderKey(header.Key)
-		if !validHeaderName(key) {
-			return false
-		}
-		key = strings.ToLower(key)
-		if _, duplicate := seen[key]; duplicate {
-			return false
-		}
-		seen[key] = struct{}{}
-		// 空值表示编辑时保留已有密文，是否存在由用例结合当前数据判断。
-		if header.Value != "" && !validHeaderValue(header.Value) {
-			return false
-		}
-	}
-	return true
+	return !input.ProxyEnabled || validProxyInput(input.ProxyURL, input.ProxyHeaders)
 }
 
 func optionalURL(raw string, website bool, networkScope ...string) (*string, bool) {
@@ -255,164 +221,6 @@ func validHeaderName(name string) bool {
 func validHeaderValue(value string) bool {
 	return value != "" && len(value) <= 4096 && utf8.ValidString(value) &&
 		!strings.ContainsAny(value, "\r\n\x00")
-}
-
-func normalizeProxyURL(raw string) (string, string, bool) {
-	raw = strings.TrimSpace(raw)
-	if !validText(raw, 2048) {
-		return "", "", false
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || !catalog.ValidProxyScheme(u.Scheme) ||
-		u.RawQuery != "" || u.Fragment != "" || (u.EscapedPath() != "" && u.EscapedPath() != "/") {
-		return "", "", false
-	}
-	normalized := strings.TrimSuffix(raw, "/")
-	displayURL, err := url.Parse(normalized)
-	if err != nil {
-		return "", "", false
-	}
-	if displayURL.User != nil {
-		if _, hasPassword := displayURL.User.Password(); hasPassword {
-			displayURL.User = url.UserPassword("******", "******")
-		} else {
-			displayURL.User = url.User("******")
-		}
-	}
-	// net/url 会把 Userinfo 中的星号转义为 %2A；管理端展示需要保留直观掩码，
-	// 同时确保后续原样回传时能与数据库中的展示值稳定匹配。
-	display := strings.ReplaceAll(displayURL.String(), "%2A", "*")
-	return normalized, display, true
-}
-
-func proxyOwner(providerID int64, field string) catalog.ProviderProxyOwner {
-	return catalog.ProviderProxyOwner{ProviderID: providerID, Field: field}
-}
-
-func configuredProxyHeaders(headers map[string]string) []ProviderProxyHeader {
-	names := make([]string, 0, len(headers))
-	for key := range headers {
-		names = append(names, key)
-	}
-	sort.Strings(names)
-	result := make([]ProviderProxyHeader, 0, len(names))
-	for _, key := range names {
-		result = append(result, ProviderProxyHeader{Key: key, Configured: true})
-	}
-	return result
-}
-
-func (s *ProviderService) applyProviderProxy(current Provider, input ProviderInput) (Provider, error) {
-	if !input.ProxyEnabled {
-		current.ProxyEnabled = false
-		current.ProxyURL = nil
-		current.ProxyHeaders = []ProviderProxyHeader{}
-		current.ProxyURLSealed = catalog.SealedCredential{}
-		current.ProxyHeadersSealed = catalog.SealedCredential{}
-		return current, nil
-	}
-
-	proxyURL := strings.TrimSpace(input.ProxyURL)
-	normalized, _, ok := normalizeProxyURL(proxyURL)
-	if !ok || len(input.ProxyHeaders) > 32 {
-		return Provider{}, errInvalidProviderProxy
-	}
-	preserveSealedURL := false
-	if current.ProxyEnabled && current.ProxyURLSealed.KeyVersion > 0 && !input.UpdateProxyCredentials {
-		if current.ProxyURL != nil && proxyURL == *current.ProxyURL {
-			preserveSealedURL = true
-		} else {
-			plain, err := s.cipher.DecryptProviderProxy(current.ProxyURLSealed, proxyOwner(current.ID, "url"))
-			if err != nil {
-				return Provider{}, err
-			}
-			currentURL, currentErr := url.Parse(string(plain))
-			clear(plain)
-			updatedURL, updatedErr := url.Parse(normalized)
-			if currentErr != nil || updatedErr != nil {
-				return Provider{}, errInvalidProviderProxy
-			}
-			updatedURL.User = currentURL.User
-			normalized = strings.TrimSuffix(updatedURL.String(), "/")
-		}
-	}
-	normalized, display, ok := normalizeProxyURL(normalized)
-	if !ok {
-		return Provider{}, errInvalidProviderProxy
-	}
-	parsedProxyURL, _ := url.Parse(normalized)
-	if catalog.SOCKSProxyScheme(parsedProxyURL.Scheme) && len(input.ProxyHeaders) > 0 {
-		return Provider{}, errInvalidProviderProxy
-	}
-	if !preserveSealedURL {
-		plain := []byte(normalized)
-		sealed, err := s.cipher.EncryptProviderProxy(plain, proxyOwner(current.ID, "url"))
-		clear(plain)
-		if err != nil {
-			return Provider{}, err
-		}
-		current.ProxyURL = &display
-		current.ProxyURLSealed = sealed
-	}
-
-	existing := map[string]string{}
-	if current.ProxyHeadersSealed.KeyVersion > 0 {
-		plain, err := s.cipher.DecryptProviderProxy(current.ProxyHeadersSealed, proxyOwner(current.ID, "headers"))
-		if err != nil {
-			return Provider{}, err
-		}
-		err = json.Unmarshal(plain, &existing)
-		clear(plain)
-		if err != nil {
-			return Provider{}, err
-		}
-	}
-	headers := make(map[string]string, len(input.ProxyHeaders))
-	for _, item := range input.ProxyHeaders {
-		key := http.CanonicalHeaderKey(strings.TrimSpace(item.Key))
-		if !validHeaderName(key) {
-			return Provider{}, errInvalidProviderProxy
-		}
-		lowerKey := strings.ToLower(key)
-		for existingKey := range headers {
-			if strings.ToLower(existingKey) == lowerKey {
-				return Provider{}, errInvalidProviderProxy
-			}
-		}
-		value := item.Value
-		if value == "" {
-			var found bool
-			for existingKey, existingValue := range existing {
-				if strings.EqualFold(existingKey, key) {
-					value, found = existingValue, true
-					break
-				}
-			}
-			if !found {
-				return Provider{}, errInvalidProviderProxy
-			}
-		}
-		if !validHeaderValue(value) {
-			return Provider{}, errInvalidProviderProxy
-		}
-		headers[key] = value
-	}
-	current.ProxyEnabled = true
-	current.ProxyHeaders = configuredProxyHeaders(headers)
-	current.ProxyHeadersSealed = catalog.SealedCredential{}
-	if len(headers) > 0 {
-		plain, err := json.Marshal(headers)
-		if err != nil {
-			return Provider{}, err
-		}
-		sealed, err := s.cipher.EncryptProviderProxy(plain, proxyOwner(current.ID, "headers"))
-		clear(plain)
-		if err != nil {
-			return Provider{}, err
-		}
-		current.ProxyHeadersSealed = sealed
-	}
-	return current, nil
 }
 
 func validProviderMappings(_ Provider, mappings []ProviderMappingInput) bool {

@@ -647,37 +647,3 @@ func TestApplyProviderProxyPreservesMaskedSecrets(t *testing.T) {
 		t.Fatal("renamed header without a value was accepted")
 	}
 }
-
-func TestApplyProviderProxyUpdatesCredentialsOnlyWhenRequested(t *testing.T) {
-	service := &ProviderService{cipher: providerTestCipher{}}
-	created, err := service.applyProviderProxy(Provider{ID: 81}, ProviderInput{
-		ProxyEnabled: true,
-		ProxyURL:     "http://user:password@proxy.example.com:8080",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	updated, err := service.applyProviderProxy(created, ProviderInput{
-		ProxyEnabled:           true,
-		ProxyURL:               "http://new-user:new-password@proxy.example.com:8080",
-		UpdateProxyCredentials: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(updated.ProxyURLSealed.Ciphertext) != "http://new-user:new-password@proxy.example.com:8080" {
-		t.Fatalf("new proxy credentials were not saved: %q", updated.ProxyURLSealed.Ciphertext)
-	}
-
-	preserved, err := service.applyProviderProxy(updated, ProviderInput{
-		ProxyEnabled: true,
-		ProxyURL:     "http://proxy.example.com:9000",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(preserved.ProxyURLSealed.Ciphertext) != "http://new-user:new-password@proxy.example.com:9000" {
-		t.Fatalf("omitted proxy credentials were not preserved: %q", preserved.ProxyURLSealed.Ciphertext)
-	}
-}

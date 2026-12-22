@@ -194,12 +194,11 @@ type ProviderInput struct {
 	Website      string
 	Endpoints    []ProviderEndpoint
 	ProxyEnabled bool
+	// ProxyURL 中的用户名或密码为掩码时沿用已保存的值，其他内容以提交为准；
+	// 不含用户名和密码表示代理无需认证。
 	ProxyURL     string
-	// UpdateProxyCredentials 表示编辑服务商时使用 ProxyURL 中的新认证信息；
-	// 否则保留已加密保存的用户名和密码，只更新代理地址的其他部分。
-	UpdateProxyCredentials bool
-	ProxyHeaders           []ProviderProxyHeaderInput
-	Mappings               []ProviderMappingInput
+	ProxyHeaders []ProviderProxyHeaderInput
+	Mappings     []ProviderMappingInput
 }
 type ProviderMappingInput struct {
 	ModelID           int64

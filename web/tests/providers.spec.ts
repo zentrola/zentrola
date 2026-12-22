@@ -1,4 +1,4 @@
-import { test, expect, type Locator } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
@@ -307,7 +307,6 @@ test.describe('服务商', () => {
       '请输入有效的 HTTP、HTTPS 或 SOCKS5 代理地址',
     )
 
-    await dialog.getByRole('switch', { name: '修改代理凭据', exact: true }).check()
     await proxyURL.fill('socks5://proxy-user:proxy-password@proxy.example.com:1080')
     await expect(
       dialog.getByRole('img', {
@@ -327,54 +326,127 @@ test.describe('服务商', () => {
     expect(state.providers[0].proxyUrl).not.toContain('proxy-password')
   })
 
-  test('编辑服务商代理时默认保留凭据并可显式修改', async ({ page }) => {
+  async function openProxyEditor(page: Page, proxyUrl: string) {
     const state = await fixture(page)
-    state.providers[0].proxyEnabled = true
-    state.providers[0].proxyUrl = 'http://******:******@geo.miyaip.app:8001'
-    state.providers[0].proxyHeaders = []
+    Object.assign(state.providers[0], { proxyEnabled: true, proxyUrl, proxyHeaders: [] })
     await signIn(page, 'home')
     await navigateTo(page, '服务商')
+    const open = async () => {
+      await page
+        .getByRole('row')
+        .filter({ hasText: 'DeepSeek' })
+        .getByRole('button', { name: '编辑', exact: true })
+        .click()
+      const dialog = page.getByRole('dialog', { name: '编辑服务商' })
+      await dialog.getByRole('tab', { name: '代理配置', exact: true }).click()
+      return {
+        dialog,
+        proxyURL: dialog.getByLabel('代理服务器地址', { exact: true }),
+        testButton: dialog.getByRole('button', { name: '测试代理', exact: true }),
+        status: dialog.getByRole('status'),
+      }
+    }
+    return { state, open }
+  }
 
-    const row = page.getByRole('row').filter({ hasText: 'DeepSeek' })
-    await row.getByRole('button', { name: '编辑', exact: true }).click()
-    let dialog = page.getByRole('dialog', { name: '编辑服务商' })
-    await dialog.getByRole('tab', { name: '代理配置', exact: true }).click()
-    const credentialSwitch = dialog.getByRole('switch', {
-      name: '修改代理凭据',
-      exact: true,
+  test('编辑服务商代理时按占位值识别凭据是否改动', async ({ page }) => {
+    const { state, open } = await openProxyEditor(page, 'http://******:******@geo.miyaip.app:8001')
+    for (const [input, scheme, address] of [
+      ['https://******:******@geo.miyaip.app:8002', 'https', '******:******@geo.miyaip.app:8002'],
+      [
+        'https://******:new-pass@geo.miyaip.app:8002',
+        'https',
+        '******:new-pass@geo.miyaip.app:8002',
+      ],
+      ['socks5://user:pass@geo.miyaip.app:8002', 'socks5', 'user:pass@geo.miyaip.app:8002'],
+      ['http://geo.miyaip.app:8002', 'http', 'geo.miyaip.app:8002'],
+    ]) {
+      const { dialog, proxyURL } = await open()
+      await expect(dialog.getByRole('switch', { name: '修改代理凭据' })).toHaveCount(0)
+      await expect(dialog.getByText(/保留 \*{6} 表示沿用已保存的用户名或密码/)).toBeVisible()
+      await proxyURL.fill(input)
+      await expect(dialog.getByLabel('代理协议', { exact: true })).toHaveValue(scheme)
+      await expect(proxyURL).toHaveValue(address)
+      await dialog.getByRole('button', { name: '保存', exact: true }).click()
+      await expect(page.locator('dialog')).toHaveCount(0)
+      expect(state.providerInputs.at(-1)).toEqual(expect.objectContaining({ proxyUrl: input }))
+      expect(state.providerInputs.at(-1)).not.toHaveProperty('updateProxyCredentials')
+    }
+
+    // 已改为无认证，没有可沿用的内容时不能提交占位值。
+    const saved = state.providerInputs.length
+    const { dialog, proxyURL } = await open()
+    await expect(dialog.getByText(/表示沿用已保存的用户名或密码/)).toHaveCount(0)
+    await proxyURL.fill('******:******@geo.miyaip.app:8002')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.toast')).toContainText('没有可沿用的代理用户名或密码')
+    expect(state.providerInputs).toHaveLength(saved)
+  })
+
+  test('测试代理使用未保存的配置并区分结果', async ({ page }) => {
+    const { state, open } = await openProxyEditor(page, 'http://******:******@geo.miyaip.app:8001')
+    const { dialog, proxyURL, testButton, status } = await open()
+    // 两种协议地址都已填写时优先访问 Anthropic 地址。
+    const endpoint = new URL('https://api.deepseek.com/anthropic')
+    await proxyURL.fill('http://******:new-pass@geo.miyaip.app:8002')
+    await testButton.click()
+    await expect(status).toHaveText(`代理可用：${endpoint.host} 返回 HTTP 401，耗时 320 ms。`)
+    expect(state.proxyTestInputs).toEqual([
+      {
+        providerId: state.providers[0].id,
+        baseUrl: endpoint.href,
+        networkScope: 'PUBLIC',
+        proxyUrl: 'http://******:new-pass@geo.miyaip.app:8002',
+        proxyHeaders: [],
+      },
+    ])
+    expect(state.providerInputs).toHaveLength(0)
+
+    state.proxyTest.reply = () => ({ ok: true, code: 'OK', httpStatus: 403, latencyMs: 90 })
+    await testButton.click()
+    await expect(status).toContainText('服务商可能限制了代理的出口地区或 IP')
+    await expect(status).toHaveClass(/is-warning/)
+
+    state.proxyTest.reply = () => ({ ok: false, code: 'PROXY_AUTH_REJECTED', latencyMs: 90 })
+    await testButton.click()
+    await expect(status).toHaveText('代理拒绝认证，请检查代理用户名、密码或访问规则。')
+    await expect(status).toHaveClass(/is-error/)
+
+    state.proxyTest.reply = () => ({
+      ok: false,
+      code: 'PROXY_TARGET_UNREACHABLE',
+      httpStatus: 502,
+      latencyMs: 90,
     })
-    const proxyProtocol = dialog.getByLabel('代理协议', { exact: true })
-    const proxyURLInput = dialog.getByLabel('代理服务器地址', { exact: true })
-    await expect(credentialSwitch).not.toBeChecked()
-    await expect(proxyProtocol).toHaveValue('http')
-    await proxyURLInput.fill('https://******:******@geo.miyaip.app:8002')
-    await expect(proxyProtocol).toHaveValue('https')
-    await expect(proxyURLInput).toHaveValue('******:******@geo.miyaip.app:8002')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    expect(state.providerInputs.at(-1)).toEqual(
-      expect.objectContaining({
-        proxyUrl: 'https://******:******@geo.miyaip.app:8002',
-        updateProxyCredentials: false,
-      }),
-    )
+    await testButton.click()
+    await expect(status).toContainText('无法通过它访问服务商')
+    await expect(status).toContainText('（HTTP 502）')
 
-    await row.getByRole('button', { name: '编辑', exact: true }).click()
-    dialog = page.getByRole('dialog', { name: '编辑服务商' })
-    await dialog.getByRole('tab', { name: '代理配置', exact: true }).click()
-    const proxyURL = dialog.getByLabel('代理服务器地址', { exact: true })
-    await expect(dialog.getByLabel('代理协议', { exact: true })).toHaveValue('https')
-    await dialog.getByRole('switch', { name: '修改代理凭据', exact: true }).check()
-    await expect(proxyURL).toHaveValue('geo.miyaip.app:8002')
-    await proxyURL.fill('socks5://new-user:new-password@geo.miyaip.app:8002')
-    await expect(proxyURL).toHaveValue('new-user:new-password@geo.miyaip.app:8002')
-    await expect(dialog.getByLabel('代理协议', { exact: true })).toHaveValue('socks5')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    expect(state.providerInputs.at(-1)).toEqual(
-      expect.objectContaining({
-        proxyUrl: 'socks5://new-user:new-password@geo.miyaip.app:8002',
-        updateProxyCredentials: true,
-      }),
+    // 改动表单后旧结果作废，测试期间改动时迟到的结果也不展示。
+    let finish = () => {}
+    state.proxyTest.reply = () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ ok: true, code: 'OK', httpStatus: 200, latencyMs: 10 })
+      })
+    await testButton.click()
+    await expect(dialog.getByRole('button', { name: '测试中…', exact: true })).toBeDisabled()
+    await proxyURL.fill('http://other.example.com:8003')
+    await expect(status).toHaveCount(0)
+    finish()
+    await expect(testButton).toBeEnabled()
+    await expect(status).toHaveCount(0)
+
+    const requests = state.proxyTestInputs.length
+    await proxyURL.fill('ftp://proxy.example.com:21')
+    await testButton.click()
+    await expect(page.locator('.toast')).toContainText(
+      '请输入有效的 HTTP、HTTPS 或 SOCKS5 代理地址',
     )
+    expect(state.proxyTestInputs).toHaveLength(requests)
+    for (const label of ['OpenAI 协议地址', 'Anthropic 协议地址'])
+      await dialog.getByLabel(label).fill('')
+    await expect(testButton).toBeDisabled()
+    await expect(testButton).toHaveAttribute('title', '请先填写服务商的协议接口地址，再测试代理。')
   })
 
   test('连接测试允许选择模型并显示实际测试模型', async ({ page }) => {

@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { validText } from '../../composables'
 import { t } from '../../i18n'
 import {
+  hasProxyCredentials,
   isSocksProxyURL,
   normalizeURL,
-  proxyCredentialSignature,
+  proxyMaskResolvable,
   proxySchemeFromURL,
   validProxyHeaders,
   validProxyURL,
   validURL,
 } from '../../providerProxy'
+import { useProviderProxyTest } from '../../providerProxyTest'
 import { showErrorToast } from '../../toast'
 import type { Model, ProviderDetail, ProviderNetworkScope, ProviderProtocol } from '../../types'
 import Modal from '../Modal.vue'
@@ -27,7 +29,6 @@ export type ProviderInput = {
   }>
   proxyEnabled: boolean
   proxyUrl: string
-  updateProxyCredentials: boolean
   proxyHeaders: Array<{ key: string; value: string }>
   mappings: MappingDraft[]
 }
@@ -78,7 +79,6 @@ const proxy = reactive<ProxyDraft>({
   proxyEnabled: props.provider?.proxyEnabled ?? false,
   proxyScheme: proxySchemeFromURL(props.provider?.proxyUrl ?? ''),
   proxyUrl: props.provider?.proxyUrl ?? '',
-  updateProxyCredentials: false,
   proxyHeaders: (props.provider?.proxyHeaders ?? []).map((header) => ({
     key: header.key,
     value: '',
@@ -103,9 +103,8 @@ function invalidMapping(mapping: MappingDraft) {
   )
 }
 
-function save() {
-  let validation = ''
-  const endpointDrafts: ProviderInput['endpoints'] = [
+const endpointInputs = computed(() => {
+  const drafts: ProviderInput['endpoints'] = [
     {
       protocolType: 'OPENAI',
       baseUrl: normalizeURL(form.openaiBaseUrl),
@@ -117,19 +116,67 @@ function save() {
       networkScope: form.anthropicNetworkScope,
     },
   ]
-  const socksProxy = proxy.proxyEnabled && isSocksProxyURL(proxy.proxyUrl)
-  const original = props.provider
+  return drafts.filter((item) => item.baseUrl)
+})
+
+const savedProxyURL = props.provider?.proxyEnabled ? props.provider.proxyUrl : null
+const {
+  testing: proxyTesting,
+  feedback: proxyFeedback,
+  invalidate: invalidateProxyTest,
+  test: submitProxyTest,
+} = useProviderProxyTest()
+// 两种协议地址都填写时优先 Anthropic，与服务商连接测试的默认选择一致。
+const proxyTestEndpoint = computed(
+  () =>
+    endpointInputs.value.find((item) => item.protocolType === 'ANTHROPIC') ??
+    endpointInputs.value[0],
+)
+watch([proxy, proxyTestEndpoint], invalidateProxyTest, { deep: true })
+
+function proxyHeaderInputs() {
+  if (isSocksProxyURL(proxy.proxyUrl)) return []
+  return proxy.proxyHeaders.map((header) => ({ key: header.key.trim(), value: header.value }))
+}
+
+function proxyValidationError() {
+  if (!proxy.proxyEnabled) return ''
+  if (!validProxyURL(proxy.proxyUrl)) return t('providers.proxyUrlInvalid')
+  if (!proxyMaskResolvable(proxy.proxyUrl, savedProxyURL)) return t('providers.proxyMaskInvalid')
+  if (!isSocksProxyURL(proxy.proxyUrl) && !validProxyHeaders(proxy.proxyHeaders))
+    return t('providers.proxyHeadersInvalid')
+  return ''
+}
+
+function testProxy() {
+  const target = proxyTestEndpoint.value
+  if (!target) return
+  const invalid = validURL(target.baseUrl, true, target.networkScope)
+    ? proxyValidationError()
+    : t('providers.urlInvalid')
+  if (invalid) {
+    showErrorToast(invalid)
+    return
+  }
+  submitProxyTest({
+    providerId: props.provider?.id ?? '',
+    baseUrl: target.baseUrl,
+    networkScope: target.networkScope,
+    proxyUrl: proxy.proxyUrl.trim(),
+    proxyHeaders: proxyHeaderInputs(),
+  })
+}
+
+function save() {
+  let validation = ''
+  const proxyError = proxyValidationError()
   const input: ProviderInput = {
     name: form.name.trim(),
     website: normalizeURL(form.website),
-    endpoints: endpointDrafts.filter((item) => item.baseUrl),
+    endpoints: endpointInputs.value,
     proxyEnabled: proxy.proxyEnabled,
     proxyUrl: proxy.proxyEnabled ? proxy.proxyUrl.trim() : '',
-    updateProxyCredentials: proxy.proxyEnabled && (!original || proxy.updateProxyCredentials),
-    proxyHeaders:
-      proxy.proxyEnabled && !socksProxy
-        ? proxy.proxyHeaders.map((header) => ({ key: header.key.trim(), value: header.value }))
-        : [],
+    proxyHeaders: proxy.proxyEnabled ? proxyHeaderInputs() : [],
     mappings: form.mappings.map((mapping) => ({
       modelId: mapping.modelId,
       upstreamModelCode: mapping.upstreamModelCode.trim(),
@@ -142,32 +189,12 @@ function save() {
   )
     validation = t('providers.urlInvalid')
   else if (!input.endpoints.length) validation = t('providers.endpointRequired')
-  else if (input.proxyEnabled && !validProxyURL(input.proxyUrl))
-    validation = t('providers.proxyUrlInvalid')
-  else if (
-    input.proxyEnabled &&
-    original?.proxyEnabled &&
-    !proxy.updateProxyCredentials &&
-    proxyCredentialSignature(input.proxyUrl) !== proxyCredentialSignature(original.proxyUrl)
-  )
-    validation = t('providers.proxyCredentialsUpdateRequired')
-  else if (
-    input.proxyEnabled &&
-    proxy.updateProxyCredentials &&
-    !proxyCredentialSignature(input.proxyUrl)
-  )
-    validation = t('providers.proxyCredentialsRequired')
-  else if (input.proxyEnabled && !socksProxy && !validProxyHeaders(proxy.proxyHeaders))
-    validation = t('providers.proxyHeadersInvalid')
+  else if (proxyError) validation = proxyError
   else if (form.mappings.some(invalidMapping)) validation = t('providers.mappingInvalid')
   else if (new Set(form.mappings.map((mapping) => mapping.modelId)).size !== form.mappings.length)
     validation = t('providers.mappingDuplicate')
   if (validation) {
-    if (
-      input.proxyEnabled &&
-      (!validProxyURL(input.proxyUrl) || (!socksProxy && !validProxyHeaders(proxy.proxyHeaders)))
-    )
-      activeConfigTab.value = 'proxy'
+    if (proxyError) activeConfigTab.value = 'proxy'
     else if (form.mappings.some(invalidMapping)) activeConfigTab.value = 'models'
     showErrorToast(validation)
     return
@@ -343,8 +370,11 @@ function save() {
           <ProviderProxyEditor
             :draft="proxy"
             :busy="busy"
-            :can-update-credentials="Boolean(provider?.proxyEnabled)"
-            :original-proxy-url="provider?.proxyUrl ?? null"
+            :saved-credentials="hasProxyCredentials(savedProxyURL)"
+            :can-test="Boolean(proxyTestEndpoint)"
+            :testing="proxyTesting"
+            :feedback="proxyFeedback"
+            @test="testProxy"
           />
         </section>
       </section>
