@@ -113,20 +113,19 @@ func (request ModelProviderPriorityRequest) inputs() []mgmt.ModelProviderPriorit
 }
 
 type ProviderRequest struct {
-	Name                   string                       `json:"name" binding:"required"`
-	Website                string                       `json:"website"`
-	Endpoints              []ProviderEndpointRequest    `json:"endpoints" binding:"required"`
-	ProxyEnabled           bool                         `json:"proxyEnabled"`
-	ProxyURL               string                       `json:"proxyUrl"`
-	UpdateProxyCredentials bool                         `json:"updateProxyCredentials"`
-	ProxyHeaders           []ProviderProxyHeaderRequest `json:"proxyHeaders"`
-	Mappings               []ProviderMappingRequest     `json:"mappings" binding:"required" allowempty:"true"`
+	Name         string                       `json:"name" binding:"required"`
+	Website      string                       `json:"website"`
+	Endpoints    []ProviderEndpointRequest    `json:"endpoints" binding:"required"`
+	ProxyEnabled bool                         `json:"proxyEnabled"`
+	ProxyURL     string                       `json:"proxyUrl"`
+	ProxyHeaders []ProviderProxyHeaderRequest `json:"proxyHeaders"`
+	Mappings     []ProviderMappingRequest     `json:"mappings" binding:"required" allowempty:"true"`
 }
 
 func (request ProviderRequest) providerInput() mgmt.ProviderInput {
 	input := mgmt.ProviderInput{
 		Name: request.Name, Website: request.Website, ProxyEnabled: request.ProxyEnabled,
-		ProxyURL: request.ProxyURL, UpdateProxyCredentials: request.UpdateProxyCredentials,
+		ProxyURL: request.ProxyURL,
 	}
 	if request.Endpoints != nil {
 		input.Endpoints = make([]mgmt.ProviderEndpoint, len(request.Endpoints))
@@ -152,7 +151,7 @@ func (request ProviderRequest) providerInput() mgmt.ProviderInput {
 func NewProviderRequest(input mgmt.ProviderInput) ProviderRequest {
 	request := ProviderRequest{
 		Name: input.Name, Website: input.Website, ProxyEnabled: input.ProxyEnabled,
-		ProxyURL: input.ProxyURL, UpdateProxyCredentials: input.UpdateProxyCredentials,
+		ProxyURL: input.ProxyURL,
 	}
 	if input.Endpoints != nil {
 		request.Endpoints = make([]ProviderEndpointRequest, len(input.Endpoints))
@@ -182,6 +181,46 @@ func (request *ProviderRequest) Normalize() {
 }
 
 func (request ProviderRequest) Valid() bool { return request.providerInput().Valid() }
+
+// ProviderProxyTestRequest 是代理测试的请求体；字段规则与保存服务商一致。
+type ProviderProxyTestRequest struct {
+	// ProviderID 编辑已有服务商时填写，用于沿用已保存的代理凭据；新增时留空。
+	ProviderID   string                       `json:"providerId"`
+	BaseURL      string                       `json:"baseUrl" binding:"required"`
+	NetworkScope string                       `json:"networkScope" enums:"PUBLIC,PRIVATE"`
+	ProxyURL     string                       `json:"proxyUrl" binding:"required"`
+	ProxyHeaders []ProviderProxyHeaderRequest `json:"proxyHeaders"`
+}
+
+func (request ProviderProxyTestRequest) input() (mgmt.ProviderProxyTestInput, bool) {
+	input := mgmt.ProviderProxyTestInput{
+		BaseURL: request.BaseURL, NetworkScope: request.NetworkScope, ProxyURL: request.ProxyURL,
+		ProxyHeaders: make([]mgmt.ProviderProxyHeaderInput, len(request.ProxyHeaders)),
+	}
+	for index, header := range request.ProxyHeaders {
+		input.ProxyHeaders[index] = mgmt.ProviderProxyHeaderInput{Key: header.Key, Value: header.Value}
+	}
+	if request.ProviderID != "" {
+		id, err := positiveID(request.ProviderID)
+		if err != nil {
+			return mgmt.ProviderProxyTestInput{}, false
+		}
+		input.ProviderID = id
+	}
+	input.Normalize()
+	return input, true
+}
+
+func (request *ProviderProxyTestRequest) Normalize() {
+	request.ProviderID = strings.TrimSpace(request.ProviderID)
+	request.BaseURL = strings.TrimSpace(request.BaseURL)
+	request.ProxyURL = strings.TrimSpace(request.ProxyURL)
+}
+
+func (request ProviderProxyTestRequest) Valid() bool {
+	input, ok := request.input()
+	return ok && input.Valid()
+}
 
 type ProviderInitializeRequest struct {
 	Locale        string   `json:"locale" binding:"required" enums:"zh-CN,en-US"`

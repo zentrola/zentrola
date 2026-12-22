@@ -11,9 +11,15 @@ export function handleProviders(ctx: MockContext): MockResult {
     providerMappings,
     modelSyncRequests,
     providerInitializeRequests,
+    proxyTestInputs,
+    proxyTest,
     flags,
   } = ctx.state
   if (path === '/usage/writer') return reply({ pending: 0, failed: 0 })
+  if (path === '/providers/test-proxy' && method === 'POST') {
+    proxyTestInputs.push(structuredClone(body))
+    return Promise.resolve(proxyTest.reply()).then((result) => reply(result))
+  }
   if (path === '/providers/initialize-options' && method === 'GET') {
     const names = [
       ['openai-official', 'OpenAI', 'https://openai.com'],

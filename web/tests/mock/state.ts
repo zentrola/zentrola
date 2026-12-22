@@ -188,6 +188,11 @@ export function createMockState() {
     ] satisfies ActiveModel[]
   const providerInputs: any[] = []
   const providerActivationInputs: any[] = []
+  const proxyTestInputs: any[] = []
+  // 代理测试的模拟结果，测试可替换；需要延迟时改为返回未完成的 Promise。
+  const proxyTest: { reply: () => any } = {
+    reply: () => ({ ok: true, code: 'OK', httpStatus: 401, latencyMs: 320 }),
+  }
   const safeProviderProxy = (input: any) => {
     if (!input.proxyEnabled) return { proxyEnabled: false, proxyUrl: null, proxyHeaders: [] }
     const parsed = new URL(input.proxyUrl)
@@ -236,6 +241,8 @@ export function createMockState() {
     activeModelRows,
     providerInputs,
     providerActivationInputs,
+    proxyTestInputs,
+    proxyTest,
     safeProviderProxy,
     relationships,
     flags,

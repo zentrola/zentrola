@@ -884,10 +884,17 @@ export const i18n = createI18n({
         proxyUrl: '代理服务器地址',
         proxyProtocol: '代理协议',
         proxyUrlCredentialHint: '用户名和密码将加密保存',
-        proxyCredentialsUpdate: '修改代理凭据',
-        proxyCredentialsUpdateHint: '默认保留原用户名和密码；开启后请在代理地址中填写新凭据。',
-        proxyCredentialsUpdateRequired: '如需修改代理用户名或密码，请先开启“修改代理凭据”。',
-        proxyCredentialsRequired: '开启“修改代理凭据”后，请在代理地址中填写新的用户名或密码。',
+        proxyCredentialKeepHint:
+          '保留 ****** 表示沿用已保存的用户名或密码；删除用户名和密码表示代理无需认证。',
+        proxyMaskInvalid: '没有可沿用的代理用户名或密码，请填写实际内容，或删除 ******。',
+        proxyTest: '测试代理',
+        proxyTesting: '测试中…',
+        proxyTestHint: '用当前填写的代理访问服务商接口地址，不会保存配置，也不会发送服务商凭证。',
+        proxyTestEndpointRequired: '请先填写服务商的协议接口地址，再测试代理。',
+        proxyTestPassed: '代理可用：{host} 返回 HTTP {status}，耗时 {latency} ms。',
+        proxyTestForbidden:
+          '代理可连通，但 {host} 返回 HTTP 403，耗时 {latency} ms；服务商可能限制了代理的出口地区或 IP。',
+        proxyTestFailedStatus: '{text}（HTTP {status}）',
         proxyUrlInvalid:
           '请输入有效的 HTTP、HTTPS 或 SOCKS5 代理地址，地址不能包含路径、查询参数或片段。',
         proxyHeaders: '代理 Header',
@@ -1356,6 +1363,10 @@ export const i18n = createI18n({
         PROXY_CONFIGURATION_UNRECOVERABLE: '代理配置无法解密，请重新保存服务商代理配置。',
         PROXY_AUTH_REJECTED: '代理拒绝认证，请检查代理用户名、密码或访问规则。',
         PROXY_SERVER_UNAVAILABLE: '服务商代理服务器不可用，请检查代理服务器状态或配置后重试。',
+        PROXY_AUTH_SUSPECTED: '可能是代理认证失败，请检查代理用户名、密码或访问规则。',
+        PROXY_TARGET_UNREACHABLE:
+          '已连接到代理，但无法通过它访问服务商，请检查代理协议、访问规则和服务商地址。',
+        PROXY_TARGET_TIMEOUT: '已连接到代理，但通过它访问服务商超时，请稍后重试或更换代理。',
         SERVICE_UNAVAILABLE: '服务暂时不可用，请稍后重试。',
         NETWORK: '无法连接服务，请检查后端是否已启动。写操作请刷新确认结果后再试。',
         TIMEOUT: '请求超时，请刷新确认结果后再试。',
