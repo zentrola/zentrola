@@ -643,20 +643,21 @@ export default {
     editTitle: 'Edit {name}',
     routing: 'Providers and models',
     routingHint:
-      '“All models” shows only enabled models offered by at least one enabled provider. Select the providers this group may route to on the left, and click a provider name to see only the models it serves. Selecting a model on the right grants it and clearing it revokes it, effective after you save. A provider can only be granted while at least one of its models is selected: its checkbox is disabled when none is, selecting a model in its view grants it automatically, and clearing every one of its models revokes it automatically. Model grants are global: when several providers serve the same model, selecting it on either side has the same effect, and which provider actually handles a call is decided by routing and failover among the selected providers, so clear a provider on the left to keep calls off it. Disabled providers cannot be routed to, so they are no longer listed here and their existing grants are revoked when you save.',
-    allModelsScope: 'All models',
+      'Select the providers this group may route to on the left, then click a provider name to see only the enabled models it serves on the right. Selecting a model grants it and clearing it revokes it, effective after you save. A provider can only be granted while at least one of its models is selected: its checkbox is disabled when none is, selecting a model it serves grants it automatically, and clearing every one of its models revokes it automatically. Model grants are global: when several providers serve the same model, selecting it under any provider has the same effect, and which provider actually handles a call is decided by routing and failover among the selected providers, so clear a provider on the left to keep calls off it. Disabled providers cannot be routed to, so they are no longer listed here and their existing grants are revoked when you save.',
     scopeSelectedCount: '{selected} of {total} selected',
     onlySelectedModels: 'Selected only',
     noActiveProviders: 'No enabled providers yet. Add and enable one from the Providers page.',
+    modelsTitle: 'Models',
     providerLocked:
       'This group is disabled and every provider it was granted is disabled too, so provider access cannot be changed here and stays as it is when you save.',
     providerNotGranted:
-      '{name} is not selected, so models selected under it will not be routed through it.',
+      '{name} is not selected, so models selected on the right will not be routed through it.',
     providerNeedsModel:
       'Select at least one model this provider serves on the right before granting routing to it.',
     providerHasNoModels: 'This provider has no enabled models.',
     noOfferedModels: 'No models available. Map an enabled model to an enabled provider.',
     providerModelsFailed: 'Provider models failed to load.',
+    otherProviderModelsFailed: 'Models for {names} failed to load. Retry before saving.',
     modelSearch: 'Search models',
     modelSearchPlaceholder: 'Search by model name, code, or publisher',
     clearModelSearch: 'Clear model search',
@@ -894,13 +895,22 @@ export default {
     proxyUrl: 'Proxy server URL',
     proxyProtocol: 'Proxy protocol',
     proxyUrlCredentialHint: 'Usernames and passwords are stored encrypted',
-    proxyCredentialsUpdate: 'Change proxy credentials',
-    proxyCredentialsUpdateHint:
-      'Existing credentials are kept by default. Turn this on to enter new credentials in the proxy URL.',
-    proxyCredentialsUpdateRequired:
-      'Turn on “Change proxy credentials” before changing the proxy username or password.',
-    proxyCredentialsRequired:
-      'Enter a new username or password in the proxy URL after enabling credential changes.',
+    proxyCredentialKeepHint:
+      'Keep ****** to reuse the saved username or password. Remove both if the proxy needs no authentication.',
+    proxyMaskInvalid:
+      'There is no saved proxy username or password to reuse. Enter the actual value or remove ******.',
+    proxyTest: 'Test proxy',
+    proxyTesting: 'Testing…',
+    proxyTestStart: 'Run test',
+    proxyTestURL: 'Test URL',
+    proxyTestQuickFill: 'Quick fill',
+    proxyTestHint:
+      'Requests this URL through the proxy you entered. Any response means the proxy works. Nothing is saved and no provider credentials are sent.',
+    proxyTestURLInvalid: 'Enter a valid HTTPS URL without a username, query string, or fragment.',
+    proxyTestPassed: 'Proxy works: {host} returned HTTP {status} in {latency} ms.',
+    proxyTestForbidden:
+      'The proxy is reachable, but {host} returned HTTP 403 in {latency} ms. The site may restrict the proxy’s exit region or IP.',
+    proxyTestFailedStatus: '{text} (HTTP {status})',
     proxyUrlInvalid:
       'Enter a valid HTTP, HTTPS, or SOCKS5 proxy URL without a path, query string, or fragment.',
     proxyHeaders: 'Proxy headers',
@@ -924,6 +934,21 @@ export default {
     mappingListTitle: 'Model list',
     selectedMappingsTitle: 'Enabled model mappings',
     selectedMappingsEmpty: 'No models enabled. Select models from the model list.',
+    selectedMappingsEmptyQuickAdd: 'No models enabled. Select from the list or use quick add.',
+    quickAdd: 'Quick add',
+    quickAddTitle: 'Quick add model',
+    quickAddSubmit: 'Add',
+    quickAddHint:
+      'Creates and enables a text chat model immediately. Add embedding, rerank or image-input models on the Models page.',
+    quickAddRequired: 'Enter a model code and name.',
+    quickAddCreated: 'Model "{name}" created and selected.',
+    quickAddExisting: 'Model "{name}" already exists and has been selected.',
+    quickAddDisabled:
+      'Model "{name}" already exists but is disabled. Enable it on the Models page first.',
+    quickAddUnsupported:
+      'This looks like an embedding or rerank model. Create it on the Models page.',
+    quickAddEnableFailed:
+      'Model "{name}" was created but could not be enabled. Enable it on the Models page, then select it.',
     filteredMappingCount: '{count} shown',
     noMatchingMappings: 'No matching models.',
     clearMappingFilters: 'Clear filters',
@@ -939,6 +964,7 @@ export default {
     mappingCodeFor: 'Provider model code for {name}',
     mappingStatusFor: 'Status for mapping {index}',
     noModels: 'No logical models are available. Add a model under Models first.',
+    noModelsQuickAdd: 'No models available. Use quick add on the right.',
     mappingRequired: 'Enable at least one system model.',
     mappingInvalid:
       'Select a valid system model. Provider model codes cannot exceed 128 characters.',
@@ -1029,7 +1055,7 @@ export default {
     },
     addCredential: 'Add credential',
     listHint:
-      'Only non-sensitive details are shown after saving. OpenAI personal subscriptions can be exported as auth.json, and their connection test refreshes quota data. Claude subscription connection tests call the selected model; quota data comes from the unified rate limits in inference responses and is also synced periodically from gateway traffic.',
+      'Only non-sensitive details are shown after saving. OpenAI personal subscriptions can be exported as auth.json. Opening credential settings does not query quota automatically; select Refresh quota to update it. Connection tests and gateway traffic also update quota data.',
     emptyCredentials: 'No credentials yet',
     emptyCredentialsHint: 'Select Add credential to add an API key or supported subscription.',
     provider: 'Provider',
@@ -1072,12 +1098,16 @@ export default {
     plan: 'Subscription plan',
     quotaResetsAt: 'Quota resets at',
     quotaRefreshing: 'Refreshing quota…',
+    quotaLoadFailed: 'Quota load failed',
     quotaRefreshFailed: 'Quota refresh failed',
     refreshQuota: 'Refresh quota',
+    retryQuotaFor: 'Retry quota refresh for {name}',
     quotaCheckedAt: 'Quota checked at',
     refreshQuotaFor: 'Refresh quota for {name}',
     refreshQuotaHint:
       'Sends one minimal model request, preferring a Haiku model, and reads only the quota data in the response. This uses a tiny amount of subscription quota and may start a new 5-hour window. The credential runtime status is not changed.',
+    refreshCodexQuotaHint:
+      'Reads quota from the official Codex App Server without making a model request or changing the credential runtime status.',
     quotaRefreshed: 'Quota refreshed',
     quotaAmountUnknown: 'The provider did not report a specific quota',
     quotaWindowDays: '{value}-day window',
@@ -1161,6 +1191,9 @@ export default {
     deleteQuestion: 'Delete “{name}”?',
     deleteConsequence:
       'This credential will stop routing immediately and cannot be restored. Usage history and operation logs will be retained.',
+    deleteLastConsequence:
+      'This is the last credential for “{provider}”. It cannot be restored, and the provider will be disabled automatically. After adding another credential, enable the provider manually. Saving a group while the provider is disabled revokes that group’s access to it. Usage history and operation logs will be retained.',
+    quotaUnchecked: 'Quota not checked yet, so this credential is not routed. Refresh quota first.',
     runtimeStatus: 'Runtime status',
     errorInfo: 'Error details',
     blockReasons: {
@@ -1397,6 +1430,14 @@ export default {
       'The proxy configuration cannot be decrypted. Save the provider proxy configuration again.',
     PROXY_AUTH_REJECTED:
       'The proxy rejected authentication. Check its username, password, and access policy.',
+    PROXY_AUTH_SUSPECTED:
+      'Proxy authentication may have failed. Check the proxy username, password, and access policy.',
+    PROXY_CONNECT_REJECTED:
+      'The proxy refused to connect to this URL. Check the proxy account plan, region parameters, and access policy.',
+    PROXY_TARGET_UNREACHABLE:
+      'Connected to the proxy, but it could not reach this URL. Check the proxy protocol, access policy, and URL.',
+    PROXY_TARGET_TIMEOUT:
+      'Connected to the proxy, but this URL did not respond in time. Retry later or use another proxy.',
     PROXY_SERVER_UNAVAILABLE:
       'The provider proxy server is unavailable. Check the proxy server or configuration and try again.',
     SERVICE_UNAVAILABLE: 'The service is temporarily unavailable. Try again later.',

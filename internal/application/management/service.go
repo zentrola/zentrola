@@ -24,6 +24,7 @@ type Service struct {
 
 type serviceOptions struct {
 	discoverer    ModelDiscoverer
+	proxyTester   ProxyTester
 	subscriptions []SubscriptionAdapter
 	now           func() time.Time
 	priceStore    PriceStore
@@ -35,6 +36,11 @@ type Option func(*serviceOptions)
 
 func WithModelDiscoverer(discoverer ModelDiscoverer) Option {
 	return func(options *serviceOptions) { options.discoverer = discoverer }
+}
+
+// WithProxyTester 注入服务商代理测试器；未注入时代理测试返回服务不可用。
+func WithProxyTester(tester ProxyTester) Option {
+	return func(options *serviceOptions) { options.proxyTester = tester }
 }
 
 func WithSubscriptionAdapter(adapter SubscriptionAdapter) Option {
@@ -97,7 +103,8 @@ func New(store Store, ids shared.IDGenerator, cipher Cipher, tester ConnectionTe
 		ModelService:  ModelService{store: modelStoreAdapter{Store: store}, ids: ids, now: now},
 		ProviderService: ProviderService{
 			store: providerStoreAdapter{Store: store}, ids: ids, cipher: cipher, now: now,
-			connectionProbe: &resourceService, discoverer: configuration.discoverer, subscriptions: subscriptions,
+			connectionProbe: &resourceService, proxyTester: configuration.proxyTester,
+			discoverer: configuration.discoverer, subscriptions: subscriptions,
 		},
 		ResourceService: resourceService,
 		PriceService:    PriceService{store: configuration.priceStore, ids: ids, now: now},

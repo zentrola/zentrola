@@ -2,20 +2,25 @@
 import { computed, nextTick, reactive, ref } from 'vue'
 import { validText } from '../../composables'
 import { t } from '../../i18n'
+import { useModelQuickAdd } from '../../modelQuickAdd'
 import {
+  hasProxyCredentials,
   isSocksProxyURL,
   normalizeURL,
-  proxyCredentialSignature,
+  proxyMaskResolvable,
   proxySchemeFromURL,
   validProxyHeaders,
   validProxyURL,
   validURL,
 } from '../../providerProxy'
+import { useProviderProxyTest, type ProxyTestTarget } from '../../providerProxyTest'
 import { showErrorToast } from '../../toast'
 import type { Model, ProviderDetail, ProviderNetworkScope, ProviderProtocol } from '../../types'
 import Modal from '../Modal.vue'
+import ModelQuickAddModal from './ModelQuickAddModal.vue'
 import ProviderMappingEditor, { type MappingDraft } from './ProviderMappingEditor.vue'
 import ProviderProxyEditor, { type ProxyDraft } from './ProviderProxyEditor.vue'
+import ProxyTestModal from './ProxyTestModal.vue'
 
 export type ProviderInput = {
   name: string
@@ -27,7 +32,6 @@ export type ProviderInput = {
   }>
   proxyEnabled: boolean
   proxyUrl: string
-  updateProxyCredentials: boolean
   proxyHeaders: Array<{ key: string; value: string }>
   mappings: MappingDraft[]
 }
@@ -44,7 +48,25 @@ type ConfigTab = 'models' | 'proxy'
 const activeConfigTab = ref<ConfigTab>('models')
 const modelConfigTab = ref<HTMLButtonElement | null>(null)
 const proxyConfigTab = ref<HTMLButtonElement | null>(null)
-const availableModels = computed(() => props.models.filter((model) => model.status === 'ACTIVE'))
+// 官方服务商只能映射自己厂商名下的模型，快速添加的模型没有厂商，因此只对其他服务商开放。
+const quickAddAvailable = props.provider?.type !== 'OFFICIAL'
+const {
+  open: quickAddOpen,
+  added: addedModels,
+  adding: modelAdding,
+  add: quickAddModel,
+} = useModelQuickAdd(
+  () => availableModels.value,
+  (model) => {
+    if (!form.mappings.some((mapping) => mapping.modelId === model.id))
+      form.mappings.push({ modelId: model.id, upstreamModelCode: '' })
+  },
+)
+const locked = computed(() => props.busy || modelAdding.value)
+const availableModels = computed(() => [
+  ...addedModels.value,
+  ...props.models.filter((model) => model.status === 'ACTIVE'),
+])
 
 function endpoint(protocolType: ProviderProtocol) {
   return props.provider?.endpoints.find((item) => item.protocolType === protocolType)
@@ -78,7 +100,6 @@ const proxy = reactive<ProxyDraft>({
   proxyEnabled: props.provider?.proxyEnabled ?? false,
   proxyScheme: proxySchemeFromURL(props.provider?.proxyUrl ?? ''),
   proxyUrl: props.provider?.proxyUrl ?? '',
-  updateProxyCredentials: false,
   proxyHeaders: (props.provider?.proxyHeaders ?? []).map((header) => ({
     key: header.key,
     value: '',
@@ -103,9 +124,8 @@ function invalidMapping(mapping: MappingDraft) {
   )
 }
 
-function save() {
-  let validation = ''
-  const endpointDrafts: ProviderInput['endpoints'] = [
+const endpointInputs = computed(() => {
+  const drafts: ProviderInput['endpoints'] = [
     {
       protocolType: 'OPENAI',
       baseUrl: normalizeURL(form.openaiBaseUrl),
@@ -117,19 +137,66 @@ function save() {
       networkScope: form.anthropicNetworkScope,
     },
   ]
-  const socksProxy = proxy.proxyEnabled && isSocksProxyURL(proxy.proxyUrl)
-  const original = props.provider
+  return drafts.filter((item) => item.baseUrl)
+})
+
+const savedProxyURL = props.provider?.proxyEnabled ? props.provider.proxyUrl : null
+const {
+  testing: proxyTesting,
+  invalidate: invalidateProxyTest,
+  test: submitProxyTest,
+} = useProviderProxyTest()
+const proxyTestOpen = ref(false)
+const proxyTestEndpoints = computed(() =>
+  endpointInputs.value
+    .filter((item) => validURL(item.baseUrl, true, item.networkScope))
+    .map((item) => ({ targetUrl: item.baseUrl, networkScope: item.networkScope })),
+)
+
+function proxyHeaderInputs() {
+  if (isSocksProxyURL(proxy.proxyUrl)) return []
+  return proxy.proxyHeaders.map((header) => ({ key: header.key.trim(), value: header.value }))
+}
+
+function proxyValidationError() {
+  if (!proxy.proxyEnabled) return ''
+  if (!validProxyURL(proxy.proxyUrl)) return t('providers.proxyUrlInvalid')
+  if (!proxyMaskResolvable(proxy.proxyUrl, savedProxyURL)) return t('providers.proxyMaskInvalid')
+  if (!isSocksProxyURL(proxy.proxyUrl) && !validProxyHeaders(proxy.proxyHeaders))
+    return t('providers.proxyHeadersInvalid')
+  return ''
+}
+
+function openProxyTest() {
+  const invalid = proxyValidationError()
+  if (invalid) showErrorToast(invalid)
+  else proxyTestOpen.value = true
+}
+
+function closeProxyTest() {
+  invalidateProxyTest()
+  proxyTestOpen.value = false
+}
+
+function testProxy(target: ProxyTestTarget) {
+  submitProxyTest({
+    ...target,
+    providerId: props.provider?.id ?? '',
+    proxyUrl: proxy.proxyUrl.trim(),
+    proxyHeaders: proxyHeaderInputs(),
+  })
+}
+
+function save() {
+  let validation = ''
+  const proxyError = proxyValidationError()
   const input: ProviderInput = {
     name: form.name.trim(),
     website: normalizeURL(form.website),
-    endpoints: endpointDrafts.filter((item) => item.baseUrl),
+    endpoints: endpointInputs.value,
     proxyEnabled: proxy.proxyEnabled,
     proxyUrl: proxy.proxyEnabled ? proxy.proxyUrl.trim() : '',
-    updateProxyCredentials: proxy.proxyEnabled && (!original || proxy.updateProxyCredentials),
-    proxyHeaders:
-      proxy.proxyEnabled && !socksProxy
-        ? proxy.proxyHeaders.map((header) => ({ key: header.key.trim(), value: header.value }))
-        : [],
+    proxyHeaders: proxy.proxyEnabled ? proxyHeaderInputs() : [],
     mappings: form.mappings.map((mapping) => ({
       modelId: mapping.modelId,
       upstreamModelCode: mapping.upstreamModelCode.trim(),
@@ -142,32 +209,12 @@ function save() {
   )
     validation = t('providers.urlInvalid')
   else if (!input.endpoints.length) validation = t('providers.endpointRequired')
-  else if (input.proxyEnabled && !validProxyURL(input.proxyUrl))
-    validation = t('providers.proxyUrlInvalid')
-  else if (
-    input.proxyEnabled &&
-    original?.proxyEnabled &&
-    !proxy.updateProxyCredentials &&
-    proxyCredentialSignature(input.proxyUrl) !== proxyCredentialSignature(original.proxyUrl)
-  )
-    validation = t('providers.proxyCredentialsUpdateRequired')
-  else if (
-    input.proxyEnabled &&
-    proxy.updateProxyCredentials &&
-    !proxyCredentialSignature(input.proxyUrl)
-  )
-    validation = t('providers.proxyCredentialsRequired')
-  else if (input.proxyEnabled && !socksProxy && !validProxyHeaders(proxy.proxyHeaders))
-    validation = t('providers.proxyHeadersInvalid')
+  else if (proxyError) validation = proxyError
   else if (form.mappings.some(invalidMapping)) validation = t('providers.mappingInvalid')
   else if (new Set(form.mappings.map((mapping) => mapping.modelId)).size !== form.mappings.length)
     validation = t('providers.mappingDuplicate')
   if (validation) {
-    if (
-      input.proxyEnabled &&
-      (!validProxyURL(input.proxyUrl) || (!socksProxy && !validProxyHeaders(proxy.proxyHeaders)))
-    )
-      activeConfigTab.value = 'proxy'
+    if (proxyError) activeConfigTab.value = 'proxy'
     else if (form.mappings.some(invalidMapping)) activeConfigTab.value = 'models'
     showErrorToast(validation)
     return
@@ -179,7 +226,7 @@ function save() {
 <template>
   <Modal
     :title="t(provider ? 'providers.editTitle' : 'providers.create')"
-    :busy="busy"
+    :busy="locked"
     :body-class="activeConfigTab === 'models' ? 'provider-model-modal-body' : undefined"
     wide
     @close="emit('close')"
@@ -330,7 +377,13 @@ function save() {
           aria-labelledby="provider-models-tab"
           tabindex="0"
         >
-          <ProviderMappingEditor v-model="form.mappings" :models="availableModels" :busy="busy" />
+          <ProviderMappingEditor
+            v-model="form.mappings"
+            :models="availableModels"
+            :busy="locked"
+            :quick-add="quickAddAvailable"
+            @quick-add="quickAddOpen = true"
+          />
         </section>
         <section
           v-show="activeConfigTab === 'proxy'"
@@ -343,20 +396,33 @@ function save() {
           <ProviderProxyEditor
             :draft="proxy"
             :busy="busy"
-            :can-update-credentials="Boolean(provider?.proxyEnabled)"
-            :original-proxy-url="provider?.proxyUrl ?? null"
+            :saved-credentials="hasProxyCredentials(savedProxyURL)"
+            @test="openProxyTest"
           />
         </section>
       </section>
     </form>
     <template #footer>
-      <button type="button" class="button" :disabled="busy" @click="emit('close')">
+      <button type="button" class="button" :disabled="locked" @click="emit('close')">
         {{ t('common.cancel') }}</button
-      ><button type="submit" form="provider-form" class="button primary" :disabled="busy">
+      ><button type="submit" form="provider-form" class="button primary" :disabled="locked">
         {{ t(busy ? 'common.working' : 'common.save') }}
       </button>
     </template>
   </Modal>
+  <ModelQuickAddModal
+    v-if="quickAddOpen"
+    :busy="modelAdding"
+    @close="quickAddOpen = false"
+    @submit="quickAddModel"
+  />
+  <ProxyTestModal
+    v-if="proxyTestOpen"
+    :endpoints="proxyTestEndpoints"
+    :testing="proxyTesting"
+    @close="closeProxyTest"
+    @test="testProxy"
+  />
 </template>
 
 <style scoped>

@@ -171,6 +171,28 @@ func (s *SecurityHandlers) mountManagementCatalogRoutes(r chi.Router) {
 		data, err := m.CreateProvider(req.Context(), adminFrom(req), input.providerInput(), requestMeta(req))
 		adminResult(w, req, 201, data, err)
 	})
+	// @Summary 测试服务商代理
+	// @Tags 模型与资源
+	// @Description 使用尚未保存的代理配置访问指定网址，不携带服务商凭据，也不保存任何配置。代理地址中的用户名或密码为 ****** 时沿用该服务商已保存的值，Header 值留空时同样沿用。HTTP 200 后仍需检查 data.ok 和 data.code；data.ok 为 true 只表示经代理收到了目标网站的响应，data.httpStatus 可能是 401、404 等状态码。
+	// @Accept json
+	// @Produce json
+	// @Security AdminBearer
+	// @Param body body ProviderProxyTestRequest true "代理配置与目标网址"
+	// @Success 200 {object} response{data=mgmt.ProxyTestResult}
+	// @Failure 400 {object} response
+	// @Failure 401 {object} response
+	// @Failure 404 {object} response
+	// @Failure 503 {object} response
+	// @Router /api/v1/providers/test-proxy [post]
+	r.Post("/providers/test-proxy", func(w http.ResponseWriter, req *http.Request) {
+		request, ok := decodeRequest[ProviderProxyTestRequest](w, req)
+		if !ok {
+			return
+		}
+		input, _ := request.input()
+		data, err := m.TestProviderProxy(req.Context(), adminFrom(req), input)
+		adminResult(w, req, http.StatusOK, data, err)
+	})
 	// @Summary 获取可初始化的官方服务商
 	// @Tags 模型与资源
 	// @Description 返回应用内置的官方服务商选项，不访问外部网络。
@@ -216,7 +238,7 @@ func (s *SecurityHandlers) mountManagementCatalogRoutes(r chi.Router) {
 	})
 	// @Summary 编辑服务商
 	// @Tags 模型与资源
-	// @Description 替换服务商接入信息和模型映射；移除的映射将停用并逻辑删除。
+	// @Description 替换服务商接入信息和模型映射；移除的映射将停用并逻辑删除。代理地址中的用户名或密码为 ****** 时沿用已保存的值，不含用户名和密码表示代理无需认证；代理 Header 值留空时沿用已保存的值。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
@@ -804,7 +826,7 @@ func (s *SecurityHandlers) mountManagementQueryRoutes(r chi.Router) {
 	})
 	// @Summary 刷新订阅额度
 	// @Tags 模型与资源
-	// @Description 仅支持订阅资源。Codex 等订阅由认证适配器只读查询额度；Claude 订阅优先使用 Haiku 系列模型映射发送一次输出 1 个 Token 的最小推理请求，只从响应头读取 5 小时、7 天统一限额并保存。会消耗极少量订阅额度，可能开启新的 5 小时窗口；不改变凭据运行状态。HTTP 200 后仍需检查 data.ok 和 data.code。
+	// @Description 仅支持订阅资源。Codex 等订阅由认证适配器只读查询额度，并返回可用重置卡；Claude 订阅优先使用 Haiku 系列模型映射发送一次输出 1 个 Token 的最小推理请求，只从响应头读取 5 小时、7 天统一限额并保存。会消耗极少量订阅额度，可能开启新的 5 小时窗口；不改变凭据运行状态。HTTP 200 后仍需检查 data.ok 和 data.code。
 	// @Produce json
 	// @Security AdminBearer
 	// @Param id path string true "业务 ID（正整数字符串）"
@@ -1145,6 +1167,7 @@ func (s *SecurityHandlers) mountManagementCommandRoutes(r chi.Router) {
 	})
 	// @Summary 删除资源
 	// @Tags 模型与资源
+	// @Description 删除上游认证凭据；删除后服务商没有剩余凭据时自动停用该服务商。
 	// @Produce json
 	// @Security AdminBearer
 	// @Param id path string true "业务 ID（正整数字符串）"

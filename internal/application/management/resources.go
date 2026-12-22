@@ -35,6 +35,7 @@ type ResourceReadSession interface {
 type ResourceSession interface {
 	ResourceReadSession
 	ResourceWriter
+	ProviderWriter
 	AuditWriter
 }
 
@@ -517,8 +518,34 @@ func (s *ResourceService) DeleteResource(ctx context.Context, actor admin.Identi
 		if !deleted {
 			return ErrConflict
 		}
-		return w.Audit(ctx, Audit{Event: operation.ResourceDelete, Target: "RESOURCE", ID: id, Name: record.Name, Before: record.Resource, After: map[string]bool{"deleted": true}}, meta)
+		if err := w.Audit(ctx, Audit{Event: operation.ResourceDelete, Target: "RESOURCE", ID: id, Name: record.Name, Before: record.Resource, After: map[string]bool{"deleted": true}}, meta); err != nil {
+			return err
+		}
+		return disableProviderIfNoCredentials(ctx, w, record.ProviderID, meta)
 	})
+}
+
+// disableProviderIfNoCredentials 在最后一个凭证被删除后自动停用服务商；仍有未删除凭证时保持原状态。
+func disableProviderIfNoCredentials(ctx context.Context, w ResourceSession, providerID int64, meta appsec.RequestMeta) error {
+	hasCredentials, err := w.ProviderHasCredentials(ctx, providerID)
+	if err != nil || hasCredentials {
+		return err
+	}
+	provider, err := w.Provider(ctx, providerID)
+	if err != nil {
+		return err
+	}
+	if provider.Status == "DISABLED" {
+		return nil
+	}
+	if err := w.SetProviderStatus(ctx, providerID, "DISABLED"); err != nil {
+		return err
+	}
+	return w.Audit(ctx, Audit{
+		Event: operation.ProviderStatusChange, Target: "PROVIDER", ID: providerID, Name: provider.Name,
+		Before: map[string]string{"status": provider.Status},
+		After:  map[string]string{"status": "DISABLED"},
+	}, meta)
 }
 
 // SetResourceEnabled 只控制新请求的选路资格；系统检测的故障状态独立保留。

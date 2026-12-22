@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 import { stamp } from './mock/constants'
 import { fixture } from './mock/fixture'
@@ -136,6 +136,61 @@ test.describe('服务商', () => {
     await expect(removedRow).toHaveCount(0)
   })
 
+  test('删除服务商最后一个凭据后自动停用服务商', async ({ page }) => {
+    const state = await fixture(page)
+    for (const [id, name] of [
+      ['88', 'DeepSeek 主 Key'],
+      ['89', 'DeepSeek 备用 Key'],
+    ])
+      state.resources.push({
+        id,
+        providerId: '81',
+        name,
+        authType: 'API_KEY',
+        authAdapter: 'API_KEY',
+        isEnabled: true,
+        runtimeStatus: 'HEALTHY',
+        priority: 100,
+        credentialConfigured: true,
+        createdAt: stamp,
+        updatedAt: stamp,
+      })
+    await signIn(page)
+    await navigateTo(page, '服务商')
+    const providerRow = page
+      .locator('.providers-table')
+      .getByRole('row')
+      .filter({ hasText: 'DeepSeek' })
+    const providerSwitch = providerRow.getByRole('switch', { name: 'DeepSeek的启用状态' })
+    await expect(providerSwitch).toHaveAttribute('aria-checked', 'true')
+    await providerRow.getByRole('button', { name: '管理 DeepSeek 的认证凭据' }).click()
+    const dialog = modal(page)
+    const titleStatus = dialog.locator('.credential-title-line .status')
+    await expect(titleStatus).toHaveText('启用')
+    const primary = dialog.getByRole('row').filter({ hasText: 'DeepSeek 主 Key' })
+    const backup = dialog.getByRole('row').filter({ hasText: 'DeepSeek 备用 Key' })
+    const deleteCredential = async (row: Locator, last: boolean) => {
+      await row.getByRole('button', { name: '删除', exact: true }).click()
+      const confirmation = page.getByRole('dialog', { name: '删除认证凭据' })
+      // 只有删除最后一个凭据时才提示服务商会被停用。
+      const lastHint = confirmation.getByText(/这是「DeepSeek」的最后一个凭据.*自动停用.*手动启用/)
+      await expect(lastHint).toHaveCount(last ? 1 : 0)
+      await confirmation.getByRole('button', { name: '删除', exact: true }).click()
+    }
+
+    await deleteCredential(backup, false)
+    await expect(backup).toHaveCount(0)
+    await expect(primary).toBeVisible()
+    await expect(titleStatus).toHaveText('启用')
+    await expect(providerSwitch).toHaveAttribute('aria-checked', 'true')
+
+    await deleteCredential(primary, true)
+    await expect(primary).toHaveCount(0)
+    await expect(titleStatus).toHaveText('停用')
+    await expect(providerSwitch).toHaveAttribute('aria-checked', 'false')
+    await expect(providerSwitch).toBeDisabled()
+  })
+
   test('服务商同步入口只由后端能力参数控制', async ({ page }) => {
     await fixture(page)
     await signIn(page, 'home')
@@ -253,7 +308,6 @@ test.describe('服务商', () => {
       '请输入有效的 HTTP、HTTPS 或 SOCKS5 代理地址',
     )
 
-    await dialog.getByRole('switch', { name: '修改代理凭据', exact: true }).check()
     await proxyURL.fill('socks5://proxy-user:proxy-password@proxy.example.com:1080')
     await expect(
       dialog.getByRole('img', {
@@ -273,54 +327,152 @@ test.describe('服务商', () => {
     expect(state.providers[0].proxyUrl).not.toContain('proxy-password')
   })
 
-  test('编辑服务商代理时默认保留凭据并可显式修改', async ({ page }) => {
+  async function openProxyEditor(page: Page, proxyUrl: string) {
     const state = await fixture(page)
-    state.providers[0].proxyEnabled = true
-    state.providers[0].proxyUrl = 'http://******:******@geo.miyaip.app:8001'
-    state.providers[0].proxyHeaders = []
+    Object.assign(state.providers[0], { proxyEnabled: true, proxyUrl, proxyHeaders: [] })
     await signIn(page, 'home')
     await navigateTo(page, '服务商')
+    const open = async () => {
+      await page
+        .getByRole('row')
+        .filter({ hasText: 'DeepSeek' })
+        .getByRole('button', { name: '编辑', exact: true })
+        .click()
+      const dialog = page.getByRole('dialog', { name: '编辑服务商' })
+      await dialog.getByRole('tab', { name: '代理配置', exact: true }).click()
+      return {
+        dialog,
+        proxyURL: dialog.getByLabel('代理服务器地址', { exact: true }),
+        testButton: dialog.getByRole('button', { name: '测试代理', exact: true }),
+      }
+    }
+    return { state, open }
+  }
 
-    const row = page.getByRole('row').filter({ hasText: 'DeepSeek' })
-    await row.getByRole('button', { name: '编辑', exact: true }).click()
-    let dialog = page.getByRole('dialog', { name: '编辑服务商' })
-    await dialog.getByRole('tab', { name: '代理配置', exact: true }).click()
-    const credentialSwitch = dialog.getByRole('switch', {
-      name: '修改代理凭据',
-      exact: true,
+  test('编辑服务商代理时按占位值识别凭据是否改动', async ({ page }) => {
+    const { state, open } = await openProxyEditor(page, 'http://******:******@geo.miyaip.app:8001')
+    for (const [input, scheme, address] of [
+      ['https://******:******@geo.miyaip.app:8002', 'https', '******:******@geo.miyaip.app:8002'],
+      [
+        'https://******:new-pass@geo.miyaip.app:8002',
+        'https',
+        '******:new-pass@geo.miyaip.app:8002',
+      ],
+      ['socks5://user:pass@geo.miyaip.app:8002', 'socks5', 'user:pass@geo.miyaip.app:8002'],
+      ['http://geo.miyaip.app:8002', 'http', 'geo.miyaip.app:8002'],
+    ]) {
+      const { dialog, proxyURL } = await open()
+      await expect(dialog.getByRole('switch', { name: '修改代理凭据' })).toHaveCount(0)
+      await expect(dialog.getByText(/保留 \*{6} 表示沿用已保存的用户名或密码/)).toBeVisible()
+      await proxyURL.fill(input)
+      await expect(dialog.getByLabel('代理协议', { exact: true })).toHaveValue(scheme)
+      await expect(proxyURL).toHaveValue(address)
+      await dialog.getByRole('button', { name: '保存', exact: true }).click()
+      await expect(page.locator('dialog')).toHaveCount(0)
+      expect(state.providerInputs.at(-1)).toEqual(expect.objectContaining({ proxyUrl: input }))
+      expect(state.providerInputs.at(-1)).not.toHaveProperty('updateProxyCredentials')
+    }
+
+    // 已改为无认证，没有可沿用的内容时不能提交占位值。
+    const saved = state.providerInputs.length
+    const { dialog, proxyURL } = await open()
+    await expect(dialog.getByText(/表示沿用已保存的用户名或密码/)).toHaveCount(0)
+    await proxyURL.fill('******:******@geo.miyaip.app:8002')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('.toast')).toContainText('没有可沿用的代理用户名或密码')
+    expect(state.providerInputs).toHaveLength(saved)
+  })
+
+  test('测试代理可填写网址并区分结果', async ({ page }) => {
+    const { state, open } = await openProxyEditor(page, 'http://******:******@geo.miyaip.app:8001')
+    state.providers[0].endpoints = [
+      { protocolType: 'OPENAI', baseUrl: 'http://192.168.1.20:8080/v1', networkScope: 'PRIVATE' },
+    ]
+    const { dialog, proxyURL, testButton } = await open()
+    const toast = page.locator('.toast')
+    const message = toast.locator('.toast-message')
+
+    // 代理配置无效时不打开弹出层。
+    const popup = page.getByRole('dialog', { name: '测试代理', exact: true })
+    await proxyURL.fill('ftp://proxy.example.com:21')
+    await testButton.click()
+    await expect(message).toContainText('请输入有效的 HTTP、HTTPS 或 SOCKS5 代理地址')
+    await expect(popup).toHaveCount(0)
+
+    await proxyURL.fill('http://******:new-pass@geo.miyaip.app:8002')
+    await testButton.click()
+    const url = popup.getByLabel('测试网址', { exact: true })
+    const start = popup.getByRole('button', { name: '开始测试', exact: true })
+    await expect(url).toHaveValue('https://www.google.com')
+    await expect(url).toBeFocused()
+    await url.press('Enter')
+    await expect(message).toHaveText('代理可用：www.google.com 返回 HTTP 401，耗时 320 ms。')
+    await expect(toast).toHaveClass(/toast-success/)
+    const input = {
+      providerId: state.providers[0].id,
+      targetUrl: 'https://www.google.com',
+      networkScope: 'PUBLIC',
+      proxyUrl: 'http://******:new-pass@geo.miyaip.app:8002',
+      proxyHeaders: [],
+    }
+    expect(state.proxyTestInputs).toEqual([input])
+    expect(state.providerInputs).toHaveLength(0)
+
+    // 省略协议时补全 HTTPS；服务商的私有网络地址只能通过已填写的接口地址测试。
+    state.proxyTest.reply = () => ({ ok: true, code: 'OK', httpStatus: 403, latencyMs: 90 })
+    await url.fill(' example.com/ ')
+    await start.click()
+    await expect(message).toContainText('example.com 返回 HTTP 403')
+    await expect(toast).toHaveClass(/toast-warning/)
+    await expect(url).toHaveValue('https://example.com')
+    expect(state.proxyTestInputs.at(-1)).toEqual({ ...input, targetUrl: 'https://example.com' })
+
+    state.proxyTest.reply = () => ({
+      ok: false,
+      code: 'PROXY_CONNECT_REJECTED',
+      httpStatus: 404,
+      latencyMs: 90,
     })
-    const proxyProtocol = dialog.getByLabel('代理协议', { exact: true })
-    const proxyURLInput = dialog.getByLabel('代理服务器地址', { exact: true })
-    await expect(credentialSwitch).not.toBeChecked()
-    await expect(proxyProtocol).toHaveValue('http')
-    await proxyURLInput.fill('https://******:******@geo.miyaip.app:8002')
-    await expect(proxyProtocol).toHaveValue('https')
-    await expect(proxyURLInput).toHaveValue('******:******@geo.miyaip.app:8002')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    expect(state.providerInputs.at(-1)).toEqual(
-      expect.objectContaining({
-        proxyUrl: 'https://******:******@geo.miyaip.app:8002',
-        updateProxyCredentials: false,
-      }),
-    )
+    await popup.getByRole('button', { name: 'http://192.168.1.20:8080/v1', exact: true }).click()
+    await start.click()
+    await expect(message).toContainText('代理拒绝转发到该网址')
+    await expect(message).toContainText('（HTTP 404）')
+    await expect(toast).toHaveClass(/toast-error/)
+    expect(state.proxyTestInputs.at(-1)).toEqual({
+      ...input,
+      targetUrl: 'http://192.168.1.20:8080/v1',
+      networkScope: 'PRIVATE',
+    })
 
-    await row.getByRole('button', { name: '编辑', exact: true }).click()
-    dialog = page.getByRole('dialog', { name: '编辑服务商' })
-    await dialog.getByRole('tab', { name: '代理配置', exact: true }).click()
-    const proxyURL = dialog.getByLabel('代理服务器地址', { exact: true })
-    await expect(dialog.getByLabel('代理协议', { exact: true })).toHaveValue('https')
-    await dialog.getByRole('switch', { name: '修改代理凭据', exact: true }).check()
-    await expect(proxyURL).toHaveValue('geo.miyaip.app:8002')
-    await proxyURL.fill('socks5://new-user:new-password@geo.miyaip.app:8002')
-    await expect(proxyURL).toHaveValue('new-user:new-password@geo.miyaip.app:8002')
-    await expect(dialog.getByLabel('代理协议', { exact: true })).toHaveValue('socks5')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    expect(state.providerInputs.at(-1)).toEqual(
-      expect.objectContaining({
-        proxyUrl: 'socks5://new-user:new-password@geo.miyaip.app:8002',
-        updateProxyCredentials: true,
-      }),
-    )
+    const requests = state.proxyTestInputs.length
+    for (const invalid of ['', 'http://example.com', 'https://example.com?q=1']) {
+      await toast.getByRole('button').click()
+      await url.fill(invalid)
+      await start.click()
+      await expect(message).toContainText('请输入有效的 HTTPS 网址')
+    }
+    expect(state.proxyTestInputs).toHaveLength(requests)
+    await toast.getByRole('button').click()
+
+    // 测试期间关闭弹出层，迟到的结果不再提示，编辑弹窗保持打开。
+    let finish = () => {}
+    state.proxyTest.reply = () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ ok: true, code: 'OK', httpStatus: 200, latencyMs: 10 })
+      })
+    await url.fill('https://example.com')
+    await start.click()
+    await expect(popup.getByRole('button', { name: '测试中…', exact: true })).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(popup).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+    await expect(proxyURL).toHaveValue('******:new-pass@geo.miyaip.app:8002')
+    const finished = page.waitForResponse('**/providers/test-proxy')
+    finish()
+    await finished
+    await testButton.click()
+    await expect(start).toBeEnabled()
+    await expect(toast).toHaveCount(0)
   })
 
   test('连接测试允许选择模型并显示实际测试模型', async ({ page }) => {
@@ -1087,7 +1239,7 @@ test.describe('服务商', () => {
     const claudeMappingCheckbox = dialog.getByRole('checkbox', {
       name: '启用 Claude Sonnet 映射',
     })
-    await expect(dialog.getByText('尚未启用模型，请从左侧模型列表中勾选。')).toBeVisible()
+    await expect(dialog.getByText('尚未启用模型，请从左侧勾选，或快速添加。')).toBeVisible()
     const mappingSearch = dialog.getByRole('searchbox', { name: '搜索模型映射' })
     await expect(mappingSearch).toHaveAttribute(
       'placeholder',
@@ -1554,5 +1706,180 @@ test.describe('服务商', () => {
     await modal(page).screenshot({
       path: '../.cache/web-visual/provider-credential-config-mobile.png',
     })
+  })
+
+  async function openCustomProvider(page: Page) {
+    await signIn(page)
+    await navigateTo(page, '服务商')
+    await page.getByRole('button', { name: '创建服务商', exact: true }).click()
+    await page
+      .getByRole('menu', { name: '创建服务商' })
+      .getByRole('menuitem', { name: /三方服务商/ })
+      .click()
+    await modal(page).getByLabel('服务商名称').fill('自建中转')
+    await modal(page).getByLabel('OpenAI 协议地址').fill('https://relay.example.com/v1')
+  }
+
+  async function openQuickAdd(page: Page, provider: Locator) {
+    await provider.getByRole('button', { name: '快速添加', exact: true }).click()
+    return page.getByRole('dialog', { name: '快速添加模型' })
+  }
+
+  test('新增三方服务商时快速添加模型并随服务商保存映射', async ({ page }) => {
+    const state = await fixture(page)
+    const requests: string[] = []
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname
+      if (path.startsWith('/api/v1/models') && request.method() !== 'GET')
+        requests.push(`${request.method()} ${path.replace('/api/v1', '')}`)
+    })
+    await openCustomProvider(page)
+    const dialog = page.getByRole('dialog', { name: '添加服务商' })
+    const quickAdd = await openQuickAdd(page, dialog)
+    await expect(quickAdd.getByLabel('模型编码')).toBeFocused()
+
+    // Esc 只关闭快速添加，服务商表单内容保留。
+    await page.keyboard.press('Escape')
+    await expect(quickAdd).toHaveCount(0)
+    await expect(dialog.getByLabel('服务商名称')).toHaveValue('自建中转')
+
+    // 编码和名称都必填，缺一项不提交。
+    await openQuickAdd(page, dialog)
+    const code = quickAdd.getByLabel('模型编码')
+    const name = quickAdd.getByLabel('模型名称')
+    await expect(code).toHaveAttribute('required', '')
+    await expect(name).toHaveAttribute('required', '')
+    await code.fill(' relay-chat-1 ')
+    await code.press('Enter')
+    await expect(name).toBeFocused()
+    await name.fill(' ')
+    await name.press('Enter')
+    await expect(page.locator('.toast')).toContainText('请填写模型编码和模型名称。')
+    expect(requests).toEqual([])
+
+    // 回车只提交快速添加，不提交服务商。
+    await name.fill(' Relay Chat 1 ')
+    await name.press('Enter')
+    await expect(page.locator('.toast')).toContainText('已新建并勾选模型“Relay Chat 1”。')
+    await expect(quickAdd).toHaveCount(0)
+    await expect(dialog.getByRole('checkbox', { name: '启用 Relay Chat 1 映射' })).toBeChecked()
+    const created = state.models.find((model) => model.code === 'relay-chat-1')!
+    expect(created).toMatchObject({
+      name: 'Relay Chat 1',
+      status: 'ACTIVE',
+      modelType: 'CHAT',
+      inputModalities: ['TEXT'],
+      publisherProviderId: null,
+    })
+    expect(requests).toEqual(['POST /models', `PATCH /models/${created.id}/status`])
+    expect(state.providerInputs).toHaveLength(0)
+
+    await openQuickAdd(page, dialog)
+    await expect(quickAdd.getByLabel('模型编码')).toHaveValue('')
+    await quickAdd.getByLabel('模型编码').fill('relay-chat-2')
+    await quickAdd.getByLabel('模型名称').fill('中转对话二号')
+    await quickAdd.getByRole('button', { name: '添加', exact: true }).click()
+    await dialog.getByLabel('中转对话二号 的服务商模型编码').fill('upstream-chat-2')
+
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(page.locator('dialog')).toHaveCount(0)
+    const second = state.models.find((model) => model.code === 'relay-chat-2')!
+    expect(state.providerInputs.at(-1).mappings).toEqual([
+      { modelId: created.id, upstreamModelCode: '' },
+      { modelId: second.id, upstreamModelCode: 'upstream-chat-2' },
+    ])
+  })
+
+  test('快速添加遇到已有、停用和非对话模型时不重复创建', async ({ page }) => {
+    const state = await fixture(page)
+    state.models.push({
+      ...state.models[1],
+      id: '73',
+      code: 'claude-retired',
+      name: 'Claude Retired',
+      status: 'DISABLED',
+    })
+    const total = state.models.length
+    await openCustomProvider(page)
+    const dialog = page.getByRole('dialog', { name: '添加服务商' })
+    const quickAdd = await openQuickAdd(page, dialog)
+    const code = quickAdd.getByLabel('模型编码')
+    const name = quickAdd.getByLabel('模型名称')
+    const toast = page.locator('.toast')
+
+    await name.fill('重复模型')
+    await code.fill('claude-sonnet')
+    await code.press('Enter')
+    await expect(toast).toContainText('模型“Claude Sonnet”已存在，已直接勾选。')
+    await expect(quickAdd).toHaveCount(0)
+    await expect(dialog.getByRole('checkbox', { name: '启用 Claude Sonnet 映射' })).toBeChecked()
+
+    // 未成功时弹窗保持打开并保留输入。
+    await openQuickAdd(page, dialog)
+    await name.fill('重复模型')
+    await code.fill('claude-retired')
+    await code.press('Enter')
+    await expect(toast).toContainText('模型“Claude Retired”已存在但已停用')
+    await expect(code).toHaveValue('claude-retired')
+    await expect(dialog.getByLabel('Claude Retired 的服务商模型编码')).toHaveCount(0)
+
+    for (const value of ['BAAI/bge-m3', 'text-embedding-9', 'qwen3-rerank']) {
+      // 先用空白编码换掉上一条提示，确认每个编码都会重新提示。
+      await code.fill(' ')
+      await code.press('Enter')
+      await expect(toast).toContainText('请填写模型编码和模型名称。')
+      await code.fill(value)
+      await code.press('Enter')
+      await expect(toast).toContainText('该编码看起来是向量或重排模型')
+    }
+    expect(state.models).toHaveLength(total)
+  })
+
+  test('快速添加启用失败时提示且不勾选', async ({ page }) => {
+    await fixture(page)
+    await page.route('**/api/v1/models/*/status', (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'SERVICE_UNAVAILABLE', data: null, requestId: 'req_test' }),
+      }),
+    )
+    await openCustomProvider(page)
+    const dialog = page.getByRole('dialog', { name: '添加服务商' })
+    const quickAdd = await openQuickAdd(page, dialog)
+    await quickAdd.getByLabel('模型编码').fill('relay-chat-1')
+    await quickAdd.getByLabel('模型名称').fill('Relay Chat 1')
+    await quickAdd.getByRole('button', { name: '添加', exact: true }).click()
+    await expect(page.locator('.toast')).toContainText('模型“Relay Chat 1”已新建但启用失败')
+    await expect(dialog.locator('.mapping-selected-row')).toHaveCount(0)
+    await expect(quickAdd.getByRole('button', { name: '添加', exact: true })).toBeEnabled()
+  })
+
+  test('没有任何模型时仍可快速添加，官方服务商不提供该入口', async ({ page }) => {
+    const state = await fixture(page)
+    await signIn(page)
+    await navigateTo(page, '服务商')
+    await page
+      .locator('.providers-table tbody tr')
+      .filter({ hasText: 'deepseek-official' })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    await expect(modal(page).getByRole('tab', { name: '模型配置', exact: true })).toBeVisible()
+    await expect(modal(page).getByRole('button', { name: '快速添加', exact: true })).toHaveCount(0)
+    await modal(page).getByRole('button', { name: '取消', exact: true }).click()
+
+    state.models.splice(0)
+    await page.getByRole('button', { name: '创建服务商', exact: true }).click()
+    await page
+      .getByRole('menu', { name: '创建服务商' })
+      .getByRole('menuitem', { name: /三方服务商/ })
+      .click()
+    const dialog = page.getByRole('dialog', { name: '添加服务商' })
+    await expect(dialog.getByText('当前没有可用模型，可在右侧快速添加。')).toBeVisible()
+    const quickAdd = await openQuickAdd(page, dialog)
+    await quickAdd.getByLabel('模型编码').fill('relay-chat-1')
+    await quickAdd.getByLabel('模型名称').fill('Relay Chat 1')
+    await quickAdd.getByLabel('模型名称').press('Enter')
+    await expect(dialog.getByRole('checkbox', { name: '启用 Relay Chat 1 映射' })).toBeChecked()
   })
 })

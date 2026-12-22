@@ -42,14 +42,15 @@ const providers = ref<Provider[]>([])
 const priorityTarget = ref<Model | null>(null)
 const providerLoading = ref(false)
 const providerError = ref('')
-// 厂商下拉只列启用的服务商；停用的服务商不再作为可选项。
-const activeProviders = computed(() => providers.value.filter((p) => p.status === 'ACTIVE'))
-// 编辑已归属停用服务商的模型时补回原厂商，避免保存时把已有厂商清空。
-const editorProviders = computed(() => {
+// 厂商是模型的研发方，只有官方厂商才算；三方服务商只提供调用通道，不作为厂商。
+// 是否启用只影响路由，不影响归属，所以停用的官方厂商也要列出来。
+const publishers = computed(() => providers.value.filter((p) => p.type === 'OFFICIAL'))
+// 编辑已归属非官方服务商的模型时补回原厂商，避免保存时把已有厂商清空。
+const editorPublishers = computed(() => {
   const current = editTarget.value?.publisherProviderId
-  if (!current || activeProviders.value.some((p) => p.id === current)) return activeProviders.value
-  const disabled = providers.value.find((p) => p.id === current)
-  return disabled ? [...activeProviders.value, disabled] : activeProviders.value
+  if (!current || publishers.value.some((p) => p.id === current)) return publishers.value
+  const original = providers.value.find((p) => p.id === current)
+  return original ? [...publishers.value, original] : publishers.value
 })
 const form = reactive<ModelForm>({
   name: '',
@@ -231,7 +232,7 @@ function deleteModel() {
             :disabled="listLoading || providerLoading"
           >
             <option value="">{{ t('common.all') }}</option>
-            <option v-for="provider in activeProviders" :key="provider.id" :value="provider.id">
+            <option v-for="provider in publishers" :key="provider.id" :value="provider.id">
               {{ provider.name }}
             </option>
           </select>
@@ -291,7 +292,7 @@ function deleteModel() {
     :edit-target="editTarget"
     :form="form"
     :busy="busy"
-    :providers="editorProviders"
+    :providers="editorPublishers"
     :provider-loading="providerLoading"
     @close="editing = false"
     @submit="save"

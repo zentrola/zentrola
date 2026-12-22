@@ -83,6 +83,9 @@ export function handleCreate(ctx: MockContext): MockResult {
         : {}),
     }
     if (flags.conflict) return reply(null, 409, 'CONFLICT')
+    // 与数据库的模型编码唯一约束一致。
+    if (path === '/models' && models.some((model) => model.code === body.code))
+      return reply(null, 409, 'CONFLICT')
     const target =
       path === '/members'
         ? members

@@ -487,7 +487,8 @@ test.describe('用户与应用', () => {
                 name: '即将过期',
                 maskedKey: 'vk-expiring********1234',
                 status: 'ACTIVE',
-                expiresAt: '2026-10-09T08:00:01Z',
+                // 留足一分钟，避免机器繁忙时密钥在弹窗打开前就已到期。
+                expiresAt: '2026-10-09T08:01:00Z',
                 revokedAt: null,
                 createdAt: stamp,
               },
@@ -504,7 +505,7 @@ test.describe('用户与应用', () => {
       .getByRole('button', { name: '查看 Key 记录' })
       .click()
     await expect(modal(page).getByText('即将过期')).toBeVisible()
-    await page.clock.fastForward(2000)
+    await page.clock.fastForward(61_000)
     await expect(modal(page).getByText('即将过期')).toHaveCount(0)
     await expect(modal(page)).toContainText('没有有效的访问密钥。')
     expect(requests).toBe(2)

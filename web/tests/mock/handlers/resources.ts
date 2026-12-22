@@ -3,6 +3,70 @@ import { stamp } from '../constants'
 import { recordClaudeQuota } from '../helpers'
 import type { MockContext, MockResult } from '../context'
 
+function codexQuotaDetails() {
+  return [
+    {
+      code: 'codex.primary',
+      name: null,
+      status: 'AVAILABLE',
+      unit: 'PERCENT',
+      limitValue: null,
+      usedValue: null,
+      remainingValue: null,
+      usedPercent: 25,
+      windowDurationSeconds: 18000,
+      resetsAt: stamp,
+      reachedType: null,
+      observedAt: stamp,
+    },
+    {
+      code: 'codex.secondary',
+      name: null,
+      status: 'AVAILABLE',
+      unit: 'PERCENT',
+      limitValue: null,
+      usedValue: null,
+      remainingValue: null,
+      usedPercent: 6,
+      windowDurationSeconds: 604800,
+      resetsAt: stamp,
+      reachedType: null,
+      observedAt: stamp,
+    },
+    {
+      code: 'codex.spark.primary',
+      name: 'Codex Spark',
+      status: 'AVAILABLE',
+      unit: 'PERCENT',
+      limitValue: null,
+      usedValue: null,
+      remainingValue: null,
+      usedPercent: 0,
+      windowDurationSeconds: 604800,
+      resetsAt: stamp,
+      reachedType: null,
+      observedAt: stamp,
+    },
+  ]
+}
+
+function codexResetCredits() {
+  return {
+    availableCount: 1,
+    credits: [
+      {
+        id: 'credit-1',
+        resetType: 'codexRateLimits',
+        status: 'available',
+        grantedAt: stamp,
+        expiresAt: stamp,
+        title: 'Rate-limit reset',
+        description: 'Reset an eligible Codex rate-limit window.',
+      },
+    ],
+  }
+}
+
 // 凭证导出、额度与连接测试
 export function handleResources(ctx: MockContext): MockResult {
   const { route, req, url, method, body, segments, reply } = ctx
@@ -59,17 +123,32 @@ export function handleResources(ctx: MockContext): MockResult {
   if (segments[2] === 'refresh-quota' && method === 'POST') {
     const resource = resources.find((candidate) => candidate.id === segments[1])
     if (!resource) return reply(null, 404, 'NOT_FOUND')
-    if (resource.authAdapter !== 'ANTHROPIC_CLAUDE_CODE')
-      return reply(null, 409, 'QUOTA_REFRESH_UNSUPPORTED')
-    recordClaudeQuota(resource, 1, 7)
-    return reply({
-      ok: true,
-      code: 'OK',
-      httpStatus: 200,
-      latencyMs: 90,
-      testedModelCode: 'claude-haiku',
-      quotas: resource.quotaDetails,
-    })
+    if (resource.authAdapter === 'ANTHROPIC_CLAUDE_CODE') {
+      recordClaudeQuota(resource, 1, 7)
+      return reply({
+        ok: true,
+        code: 'OK',
+        httpStatus: 200,
+        latencyMs: 90,
+        testedModelCode: 'claude-haiku',
+        quotas: resource.quotaDetails,
+      })
+    }
+    if (resource.authAdapter === 'OPENAI_CODEX' && resource.subscriptionType === 'PERSONAL') {
+      resource.quotaStatus = 'AVAILABLE'
+      resource.quotaCheckedAt = stamp
+      resource.quotaResetsAt = stamp
+      resource.quotaDetails = codexQuotaDetails()
+      return reply({
+        ok: true,
+        code: 'OK',
+        httpStatus: 200,
+        latencyMs: 120,
+        quotas: resource.quotaDetails,
+        resetCredits: codexResetCredits(),
+      })
+    }
+    return reply(null, 409, 'QUOTA_REFRESH_UNSUPPORTED')
   }
   if (segments[2] === 'test-connection') {
     const resource = resources.find((candidate) => candidate.id === segments[1])
@@ -92,50 +171,7 @@ export function handleResources(ctx: MockContext): MockResult {
       resource.quotaStatus = 'AVAILABLE'
       resource.quotaCheckedAt = stamp
       resource.quotaResetsAt = stamp
-      resource.quotaDetails = [
-        {
-          code: 'codex.primary',
-          name: null,
-          status: 'AVAILABLE',
-          unit: 'PERCENT',
-          limitValue: null,
-          usedValue: null,
-          remainingValue: null,
-          usedPercent: 25,
-          windowDurationSeconds: 18000,
-          resetsAt: stamp,
-          reachedType: null,
-          observedAt: stamp,
-        },
-        {
-          code: 'codex.secondary',
-          name: null,
-          status: 'AVAILABLE',
-          unit: 'PERCENT',
-          limitValue: null,
-          usedValue: null,
-          remainingValue: null,
-          usedPercent: 6,
-          windowDurationSeconds: 604800,
-          resetsAt: stamp,
-          reachedType: null,
-          observedAt: stamp,
-        },
-        {
-          code: 'codex.spark.primary',
-          name: 'Codex Spark',
-          status: 'AVAILABLE',
-          unit: 'PERCENT',
-          limitValue: null,
-          usedValue: null,
-          remainingValue: null,
-          usedPercent: 0,
-          windowDurationSeconds: 604800,
-          resetsAt: stamp,
-          reachedType: null,
-          observedAt: stamp,
-        },
-      ]
+      resource.quotaDetails = codexQuotaDetails()
     }
     return reply({
       ok: !flags.failedTest,
@@ -145,23 +181,7 @@ export function handleResources(ctx: MockContext): MockResult {
       providerModelMappingId: testedMapping?.id,
       testedModelId: testedModel?.id,
       testedModelCode: testedMapping?.upstreamModelCode || testedModel?.code,
-      resetCredits:
-        resource?.authAdapter === 'OPENAI_CODEX'
-          ? {
-              availableCount: 1,
-              credits: [
-                {
-                  id: 'credit-1',
-                  resetType: 'codexRateLimits',
-                  status: 'available',
-                  grantedAt: stamp,
-                  expiresAt: stamp,
-                  title: 'Rate-limit reset',
-                  description: 'Reset an eligible Codex rate-limit window.',
-                },
-              ],
-            }
-          : undefined,
+      resetCredits: resource?.authAdapter === 'OPENAI_CODEX' ? codexResetCredits() : undefined,
     })
   }
   return undefined

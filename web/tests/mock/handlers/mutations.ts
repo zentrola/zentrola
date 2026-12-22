@@ -184,7 +184,12 @@ export function handleMutations(ctx: MockContext): MockResult {
   if (segments[0] === 'resources' && segments.length === 2 && method === 'DELETE') {
     const index = resources.findIndex((resource) => resource.id === segments[1])
     if (index < 0) return reply(null, 404, 'NOT_FOUND')
+    const providerID = resources[index].providerId
     resources.splice(index, 1)
+    const provider = providers.find((candidate) => candidate.id === providerID)
+    if (provider && !resources.some((resource) => resource.providerId === providerID)) {
+      provider.status = 'DISABLED'
+    }
     return reply({ deleted: true })
   }
   if (segments[0] === 'resources' && segments.length === 2 && method === 'GET') {

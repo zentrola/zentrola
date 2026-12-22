@@ -228,6 +228,13 @@ export interface ConnectionResult {
   testedModelCode?: string
   resetCredits?: RateLimitResetCredits
 }
+// ok 只表示经代理收到了目标网站的响应，httpStatus 可能是 401、404 等。
+export interface ProxyTestResult {
+  ok: boolean
+  code: string
+  httpStatus?: number
+  latencyMs: number
+}
 export interface QuotaRefreshResult {
   ok: boolean
   code: string
@@ -237,6 +244,7 @@ export interface QuotaRefreshResult {
   testedModelId?: string
   testedModelCode?: string
   quotas: ResourceQuota[] | null
+  resetCredits?: RateLimitResetCredits
 }
 export interface ResetCreditConsumeResult {
   outcome: 'reset' | 'alreadyRedeemed' | 'nothingToReset' | 'noCredit'

@@ -83,39 +83,35 @@ export function proxySchemeFromURL(value: string): ProxyScheme {
   return splitProxyAddress(value, 'http').scheme
 }
 
-export function proxyCredentialSignature(value: string | null) {
-  if (!value) return ''
+// 后端展示代理凭据时使用的占位值；原样提交表示沿用已保存的用户名或密码。
+const proxyCredentialMask = '******'
+
+function proxyCredentials(value: string) {
   try {
     const parsed = new URL(value.trim())
-    if (!parsed.username && !parsed.password) return ''
-    return `${parsed.username}\u0000${parsed.password}`
+    return {
+      username: decodeURIComponent(parsed.username),
+      password: decodeURIComponent(parsed.password),
+    }
   } catch {
-    return ''
+    return { username: '', password: '' }
   }
 }
 
-export function proxyURLWithoutCredentials(value: string) {
-  try {
-    const parsed = new URL(value.trim())
-    parsed.username = ''
-    parsed.password = ''
-    return parsed.toString().replace(/\/$/, '')
-  } catch {
-    return value
-  }
+export function hasProxyCredentials(value: string | null) {
+  if (!value) return false
+  const { username, password } = proxyCredentials(value)
+  return Boolean(username || password)
 }
 
-export function proxyURLWithOriginalCredentials(value: string, original: string | null) {
-  if (!original) return value
-  try {
-    const parsed = new URL(value.trim())
-    const originalParsed = new URL(original)
-    parsed.username = originalParsed.username
-    parsed.password = originalParsed.password
-    return parsed.toString().replace(/\/$/, '')
-  } catch {
-    return value
-  }
+// 占位值必须有对应的已保存内容，否则后端无从沿用。
+export function proxyMaskResolvable(value: string, saved: string | null) {
+  const current = proxyCredentials(value)
+  const original = proxyCredentials(saved ?? '')
+  return (
+    (current.username !== proxyCredentialMask || original.username === proxyCredentialMask) &&
+    (current.password !== proxyCredentialMask || original.password === proxyCredentialMask)
+  )
 }
 
 export function isSocksProxyURL(value: string) {

@@ -38,7 +38,7 @@ onBeforeUnmount(() => {
         :role="toast.tone === 'error' ? 'alert' : 'status'"
       >
         <span class="toast-icon"
-          ><Icon :name="toast.tone === 'error' ? 'alert' : 'check'" :size="19"
+          ><Icon :name="toast.tone === 'success' ? 'check' : 'alert'" :size="19"
         /></span>
         <span class="toast-message">{{ toast.message }}</span>
         <button

@@ -51,7 +51,7 @@ func TestProviderRequestRoundTripPreservesOptionalCollections(t *testing.T) {
 		}},
 		{name: "all fields", input: mgmt.ProviderInput{
 			Name: "服务商", Website: "https://example.com", ProxyEnabled: true,
-			ProxyURL: "http://127.0.0.1:8080", UpdateProxyCredentials: true,
+			ProxyURL:     "http://127.0.0.1:8080",
 			Endpoints:    []mgmt.ProviderEndpoint{{ProtocolType: "OPENAI", BaseURL: "https://api.example.com/v1", NetworkScope: "PRIVATE"}},
 			ProxyHeaders: []mgmt.ProviderProxyHeaderInput{{Key: "X-Proxy-Key", Value: "secret"}},
 			Mappings:     []mgmt.ProviderMappingInput{{ModelID: 19, UpstreamModelCode: "upstream", Priority: 250}},
@@ -64,5 +64,41 @@ func TestProviderRequestRoundTripPreservesOptionalCollections(t *testing.T) {
 				t.Fatalf("round trip changed provider input:\ngot  %#v\nwant %#v", got, test.input)
 			}
 		})
+	}
+}
+
+func TestProviderProxyTestRequestValidation(t *testing.T) {
+	valid := ProviderProxyTestRequest{
+		ProviderID: " 81 ", TargetURL: " https://api.example.com/v1 ", ProxyURL: " http://******:new@proxy.example.com:8080 ",
+		ProxyHeaders: []ProviderProxyHeaderRequest{{Key: " X-Token "}},
+	}
+	valid.Normalize()
+	input, ok := valid.input()
+	want := mgmt.ProviderProxyTestInput{
+		ProviderID: 81, TargetURL: "https://api.example.com/v1", NetworkScope: "PUBLIC",
+		ProxyURL: "http://******:new@proxy.example.com:8080", ProxyHeaders: []mgmt.ProviderProxyHeaderInput{{Key: "X-Token"}},
+	}
+	if !ok || !valid.Valid() || !reflect.DeepEqual(input, want) {
+		t.Fatalf("unexpected proxy test input: %+v, %v", input, ok)
+	}
+	for name, change := range map[string]func(*ProviderProxyTestRequest){
+		"服务商 ID 无效":        func(r *ProviderProxyTestRequest) { r.ProviderID = "-1" },
+		"公网地址使用 HTTP":      func(r *ProviderProxyTestRequest) { r.TargetURL = "http://api.example.com" },
+		"网络范围未知":           func(r *ProviderProxyTestRequest) { r.NetworkScope = "OTHER" },
+		"代理协议不支持":          func(r *ProviderProxyTestRequest) { r.ProxyURL = "ftp://proxy.example.com" },
+		"SOCKS5 携带 Header": func(r *ProviderProxyTestRequest) { r.ProxyURL = "socks5://proxy.example.com:1080" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			request := valid
+			change(&request)
+			if request.Valid() {
+				t.Fatal("invalid proxy test request accepted")
+			}
+		})
+	}
+	request := valid
+	request.ProviderID = ""
+	if !request.Valid() {
+		t.Fatal("request for a new provider rejected")
 	}
 }

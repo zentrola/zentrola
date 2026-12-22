@@ -68,9 +68,15 @@ export function resourceQuotaExhausted(resource: Resource, now = Date.now()) {
   return !resource.quotaResetsAt || Date.parse(resource.quotaResetsAt) > now
 }
 
-// 凭据行展示的运行状态：熔断优先，其次额度耗尽。
+// 与网关路由条件一致：从未检查过额度的订阅不会被调度，API Key 不受额度状态影响。
+export function resourceQuotaUnchecked(resource: Resource) {
+  return resource.authType === 'SUBSCRIPTION' && resource.quotaStatus === 'UNKNOWN'
+}
+
+// 凭据行展示的运行状态：熔断优先，其次订阅额度未检查或已耗尽。
 export function resourceRuntimeStatus(resource: Resource) {
   if (resource.runtimeStatus === 'BLOCKED') return 'BLOCKED'
+  if (resourceQuotaUnchecked(resource)) return 'UNKNOWN'
   return resourceQuotaExhausted(resource) ? 'EXHAUSTED' : 'HEALTHY'
 }
 
