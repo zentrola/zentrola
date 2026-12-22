@@ -4,6 +4,48 @@ All notable changes to Zentrola are documented here. Dates use UTC. The project 
 
 Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循语义化版本。
 
+## [1.7.4] - 2026-12-22
+
+### Added / 新增
+
+- The dialog for custom (non-official) providers has a **Quick add** button in the model mapping area. Enter a model code and a name, both required, and the model is created as a text chat model, enabled, and selected for the provider right away. If an enabled model already uses the code, that model is selected instead of creating a duplicate. Disabled models still have to be enabled on the **Models** page, and embedding, rerank, and image-input models still have to be created there. Official providers accept only their own models, so they do not show this button.
+- 三方服务商弹窗的模型映射区新增“快速添加”。填写模型编码和名称（均为必填）后，会立即新建并启用一个文本对话模型，并为该服务商勾选。编码已被某个启用的模型使用时直接勾选该模型，不重复创建。已停用的模型仍需到“模型”页启用，向量、重排和支持图片输入的模型仍需到“模型”页新建。官方服务商只能映射自家模型，因此不显示该按钮。
+- **Test proxy** in the provider dialog requests a URL through the proxy settings currently in the form, before you save them. The URL defaults to `https://www.google.com`, and the provider's own endpoint addresses can be filled in with one click. Any HTTP response counts as a working proxy; a 403 is shown as a warning because the site may restrict the proxy's region or IP. Failures distinguish rejected proxy authentication, an unavailable proxy, a proxy that refuses the URL, an unreachable URL, and a timeout. The test sends no provider credentials and saves nothing. URLs typed by hand must be public HTTPS addresses.
+- 服务商弹窗新增“测试代理”，保存之前就能用表单里当前填写的代理访问一个网址。网址默认为 `https://www.google.com`，也可一键填入该服务商的接口地址。收到任何 HTTP 响应都视为代理可用；返回 403 时单独提醒，因为网站可能限制了代理的出口地区或 IP。失败时会区分代理认证被拒、代理不可用、代理拒绝转发到该网址、网址无法访问和超时。测试不发送服务商凭据，也不保存配置。手动填写的网址只支持公网 HTTPS 地址。
+
+### Changed / 变更
+
+- Deleting a provider's last credential now disables the provider automatically and records the status change in the operation logs. Credentials that are only disabled still count as remaining. The confirmation dialog explains the effect before you delete.
+- 删除服务商的最后一个凭据后，该服务商会自动停用，并在操作日志中记录状态变更。仅被停用、尚未删除的凭据仍算作剩余凭据。删除前的确认框会说明这一影响。
+- Opening a provider's credential dialog no longer queries OpenAI subscription quota from the upstream; it shows the last recorded values. Select **Refresh quota** to update either type of subscription. If a refresh fails, the previous values stay on screen, and temporary errors offer a retry. Connection tests and gateway traffic still update quota as before.
+- 打开服务商的凭据弹窗时，不再自动向上游查询 OpenAI 订阅的额度，只显示最近一次记录的数据。两类订阅都通过“刷新额度”手动更新。刷新失败时保留原有数据，临时性错误可直接重试。连接测试和网关转发仍会照常更新额度。
+- A subscription whose quota has never been checked now shows **Not checked** as its runtime status, with a note that it is not routed until its quota is refreshed. The routing rule itself has not changed.
+- 从未检查过额度的订阅，运行状态现在显示为“待检测”，并提示刷新额度之前不参与路由。路由规则本身没有变化。
+- The **Change proxy credentials** switch is gone. Keep `******` in the proxy URL to reuse the saved username or password, type a new value to replace it, or remove both if the proxy needs no authentication.
+- 移除“修改代理凭据”开关。代理地址中保留 `******` 表示沿用已保存的用户名或密码，填写新内容即为修改，两者都删除表示代理无需认证。
+- The group dialog no longer has an **All models** view. The left column lists only enabled providers and opens on the first one; the model list, counts, search, and bulk selection on the right apply to the provider being viewed. If another provider's models fail to load, the dialog names it and offers a retry.
+- 分组弹窗移除“全部模型”视图。左侧只列出启用的服务商，默认显示第一家；右侧的模型列表、计数、搜索和批量选择都只针对当前查看的服务商。其他服务商的模型加载失败时，会列出名称并提供重试。
+- The publisher filter on the **Models** page and the publisher field in the model dialog now list only official publishers, including disabled ones. Models already assigned to another provider keep that publisher when edited.
+- “模型”页的厂商筛选和模型弹窗的厂商字段现在只列出官方厂商，包括已停用的。已归属其他服务商的模型，编辑时仍保留原厂商。
+
+### Fixed / 修复
+
+- Content in the credential table no longer overlaps on narrow screens.
+- 修复窄屏下凭据表格内容重叠的问题。
+
+### Upgrade / 升级
+
+- Upgrade the Backend and Admin Web together, then reload any Admin Web pages that are still open: an old page cannot save providers against the new Backend. There are no database migrations, dependency changes, or configuration changes.
+- 请同时升级 Backend 和 Admin Web，并刷新仍打开着的管理页面，旧页面无法在新版 Backend 上保存服务商。没有数据库迁移、依赖变化或配置变化。
+- API clients that create or edit providers (`POST /api/v1/providers`, `PUT /api/v1/providers/{id}`) must stop sending `updateProxyCredentials`; requests that still contain it are rejected with HTTP 400. The username and password in `proxyUrl` now take effect as submitted: send `******` to keep a saved value. A URL without them removes the saved proxy credentials, whereas they were previously kept unless the flag was set.
+- 通过接口新增或编辑服务商（`POST /api/v1/providers`、`PUT /api/v1/providers/{id}`）的调用方必须停止发送 `updateProxyCredentials`，仍携带该字段的请求会返回 HTTP 400。`proxyUrl` 中的用户名和密码现在以提交内容为准：传 `******` 表示沿用已保存的值；地址中不带用户名和密码会清除已保存的代理凭据，而此前未设置该字段时会保留。
+- New endpoint: `POST /api/v1/providers/test-proxy`. The quota refresh endpoint (`POST /api/v1/resources/{id}/refresh-quota`) may now also return `resetCredits`.
+- 新增接口 `POST /api/v1/providers/test-proxy`。刷新额度接口（`POST /api/v1/resources/{id}/refresh-quota`）的响应可能新增 `resetCredits` 字段。
+- After adding a subscription or replacing its credential, refresh its quota or run a connection test and make sure it succeeds: until a quota is recorded, the subscription receives no requests. Opening the credential dialog used to do this automatically for OpenAI subscriptions.
+- 新增订阅或更换订阅凭据后，请刷新额度或执行一次连接测试，并确认成功；取得额度数据之前，该订阅不会接到请求。此前打开凭据弹窗会自动为 OpenAI 订阅完成这一步。
+- To replace a provider's only credential, add the new one before deleting the old one. If the provider has been disabled, add a credential and then enable it manually. Avoid saving groups while it is disabled, because saving a group removes its access to disabled providers.
+- 更换服务商唯一的凭据时，请先添加新凭据，再删除旧凭据。服务商已被自动停用的，补充凭据后需手动启用。停用期间请避免保存分组，否则会撤销该分组对它的授权。
+
 ## [1.7.3] - 2026-12-17
 
 ### Changed / 变更
@@ -666,6 +708,7 @@ Zentrola 的重要变化记录在此。日期使用 UTC；从 `1.0.0` 起遵循�
 - 支持协议转换、流式响应、工具调用和服务商故障切换的 OpenAI/Anthropic 兼容网关。
 - 中英文管理界面、独立发布包和 Docker Compose 部署方式。
 
+[1.7.4]: https://github.com/zentrola/zentrola/releases/tag/v1.7.4
 [1.7.3]: https://github.com/zentrola/zentrola/releases/tag/v1.7.3
 [1.7.2]: https://github.com/zentrola/zentrola/releases/tag/v1.7.2
 [1.7.1]: https://github.com/zentrola/zentrola/releases/tag/v1.7.1
