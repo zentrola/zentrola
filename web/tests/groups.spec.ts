@@ -661,6 +661,42 @@ test.describe('用户分组', () => {
     expect(state.relationships.get('groups/51/providers')).toEqual(new Set(['81']))
   })
 
+  test('未查看的服务商映射失败时提示原因，重试后可保存', async ({ page }) => {
+    const state = await fixture(page)
+    state.providers.push({
+      ...state.providers[0],
+      id: '82',
+      name: 'CC Vibe',
+      code: 'cc-vibe',
+      status: 'ACTIVE',
+    })
+    state.providerMappings.set('82', [{ modelId: '72' }])
+    state.groups.push({ id: '51', name: '研发组', status: 'ACTIVE', createdAt: stamp })
+    state.relationships.set('groups/51/models', new Set(['71']))
+    state.relationships.set('groups/51/providers', new Set(['81']))
+    await page.route(
+      '**/api/v1/providers/82',
+      (route) => route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } }),
+      { times: 1 },
+    )
+    await signIn(page)
+    await navigateTo(page, '用户分组')
+    await page.getByRole('button', { name: '编辑', exact: true }).click()
+    const dialog = modal(page)
+    const save = dialog.getByRole('button', { name: '保存', exact: true })
+    const notice = dialog.locator('[data-other-scopes-failed]')
+    // 当前查看的 DeepSeek 正常，失败的是另一家，保存被禁用时要能看到原因。
+    await expect(dialog.getByRole('checkbox', { name: '授权 DeepSeek V4 Flash' })).toBeChecked()
+    await expect(notice).toContainText('CC Vibe 的模型加载失败，请重试后再保存。')
+    await expect(dialog.locator('[data-scope-failed]')).toHaveCount(0)
+    await expect(save).toBeDisabled()
+    await notice.getByRole('button', { name: '重试' }).click()
+    await expect(notice).toHaveCount(0)
+    await save.click()
+    await expect(dialog).toHaveCount(0)
+    expect(state.relationships.get('groups/51/providers')).toEqual(new Set(['81']))
+  })
+
   test('服务商加载失败时不能保存分组', async ({ page }) => {
     const state = await fixture(page)
     state.groups.push({

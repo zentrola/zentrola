@@ -331,6 +331,10 @@ func TestOpenAIIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 删除最后一个凭据时服务商已自动停用，补充凭据后需要重新启用。
+	if err := management.SetProviderStatus(ctx, actor, provider.ID, "ACTIVE", appsec.RequestMeta{}); err != nil {
+		t.Fatal(err)
+	}
 	cancelCtx, cancel := context.WithCancel(ctx)
 	req, _ := http.NewRequestWithContext(cancelCtx, "POST", server.URL+"/v1/chat/completions", strings.NewReader(`{"model":"deepseek-v4-flash","scenario":"cancel"}`))
 	req.Header.Set("Content-Type", "application/json")

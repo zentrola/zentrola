@@ -657,6 +657,7 @@ export default {
     providerHasNoModels: 'This provider has no enabled models.',
     noOfferedModels: 'No models available. Map an enabled model to an enabled provider.',
     providerModelsFailed: 'Provider models failed to load.',
+    otherProviderModelsFailed: 'Models for {names} failed to load. Retry before saving.',
     modelSearch: 'Search models',
     modelSearchPlaceholder: 'Search by model name, code, or publisher',
     clearModelSearch: 'Clear model search',
@@ -1171,6 +1172,9 @@ export default {
     deleteQuestion: 'Delete “{name}”?',
     deleteConsequence:
       'This credential will stop routing immediately and cannot be restored. Usage history and operation logs will be retained.',
+    deleteLastConsequence:
+      'This is the last credential for “{provider}”. It cannot be restored, and the provider will be disabled automatically. After adding another credential, enable the provider manually. Saving a group while the provider is disabled revokes that group’s access to it. Usage history and operation logs will be retained.',
+    quotaUnchecked: 'Quota not checked yet, so this credential is not routed. Refresh quota first.',
     runtimeStatus: 'Runtime status',
     errorInfo: 'Error details',
     blockReasons: {
