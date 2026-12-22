@@ -308,6 +308,14 @@ function exportSubscription(resource: Resource) {
   })
 }
 
+// 删除最后一个凭据会让启用中的服务商自动停用，确认前必须说明后果。
+const credentialDeleteHint = computed(() => {
+  const provider = credentialTarget.value
+  return provider?.status === 'ACTIVE' && resourcesFor(provider).length === 1
+    ? t('resources.deleteLastConsequence', { provider: provider.name })
+    : t('resources.deleteConsequence')
+})
+
 function deleteCredential() {
   if (!credentialDeleteTarget.value) return
   const resourceID = credentialDeleteTarget.value.id
@@ -598,7 +606,7 @@ onMounted(() => {
     v-if="credentialDeleteTarget"
     :title="t('resources.deleteTitle')"
     :message="t('resources.deleteQuestion', { name: credentialDeleteTarget.name })"
-    :hint="t('resources.deleteConsequence')"
+    :hint="credentialDeleteHint"
     :confirm-label="t('resources.delete')"
     :busy="busy"
     tone="danger"

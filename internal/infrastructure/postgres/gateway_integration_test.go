@@ -280,9 +280,14 @@ func TestStage4Integration(t *testing.T) {
 		if err := management.DeleteResource(ctx, actor, resource.ID, appsec.RequestMeta{}); err != nil {
 			t.Fatal(err)
 		}
-		checkFailure(503, "RESOURCE_UNAVAILABLE")
+		// 删除最后一个凭据会自动停用服务商；补充凭据后仍保持停用，需要重新启用才能路由。
+		checkFailure(503, "MODEL_ROUTE_UNAVAILABLE")
 		resource, err = management.CreateResource(ctx, actor, provider.ID, "Anthropic resource replacement", providerKey, appsec.RequestMeta{})
 		if err != nil {
+			t.Fatal(err)
+		}
+		checkFailure(503, "MODEL_ROUTE_UNAVAILABLE")
+		if err := management.SetProviderStatus(ctx, actor, provider.ID, "ACTIVE", appsec.RequestMeta{}); err != nil {
 			t.Fatal(err)
 		}
 		if err := management.SetModelStatus(ctx, actor, modelID, "DISABLED", appsec.RequestMeta{}); err != nil {

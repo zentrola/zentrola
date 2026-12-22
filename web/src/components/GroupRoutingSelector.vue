@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
+import { listFormat } from '../composables'
 import { t } from '../i18n'
 import type { Model } from '../types'
 import type { GroupProvider } from '../groupProviders'
@@ -68,6 +69,16 @@ const scopeCounts = computed(() => {
   }
   return counts
 })
+// 任何一家映射失败都会让编辑弹窗无法保存；当前查看的那家在右栏提示，其余的在左栏置顶提示。
+const otherFailedProviders = computed(() =>
+  props.providers.filter(
+    (provider) =>
+      provider.id !== viewedProviderID.value && props.failedProviderIds.has(provider.id),
+  ),
+)
+function retryOtherScopes() {
+  for (const provider of otherFailedProviders.value) emit('retryScope', provider.id)
+}
 // 左栏角标统一是“已选 / 总数”。映射还没到（或加载失败）时总数先用列表接口给的
 // modelCount 顶着，已选位置按项目约定用半角连字符占位，不让这一栏忽宽忽窄。
 function scopeCountLabel(provider: GroupProvider) {
@@ -200,6 +211,21 @@ function modalityLabel(values: string[]) {
           data-provider-locked
         >
           {{ t('groups.providerLocked') }}
+        </p>
+        <p
+          v-if="otherFailedProviders.length"
+          class="group-routing-notice group-routing-provider-notice"
+          role="alert"
+          data-other-scopes-failed
+        >
+          {{
+            t('groups.otherProviderModelsFailed', {
+              names: listFormat(otherFailedProviders.map((provider) => provider.name)),
+            })
+          }}
+          <button type="button" class="text-button" :disabled="disabled" @click="retryOtherScopes">
+            {{ t('common.retry') }}
+          </button>
         </p>
         <div
           v-for="provider in providers"

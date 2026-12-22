@@ -169,21 +169,22 @@ test.describe('服务商', () => {
     await expect(titleStatus).toHaveText('启用')
     const primary = dialog.getByRole('row').filter({ hasText: 'DeepSeek 主 Key' })
     const backup = dialog.getByRole('row').filter({ hasText: 'DeepSeek 备用 Key' })
-    const deleteCredential = async (row: Locator) => {
+    const deleteCredential = async (row: Locator, last: boolean) => {
       await row.getByRole('button', { name: '删除', exact: true }).click()
-      await page
-        .getByRole('dialog', { name: '删除认证凭据' })
-        .getByRole('button', { name: '删除', exact: true })
-        .click()
+      const confirmation = page.getByRole('dialog', { name: '删除认证凭据' })
+      // 只有删除最后一个凭据时才提示服务商会被停用。
+      const lastHint = confirmation.getByText(/这是「DeepSeek」的最后一个凭据.*自动停用.*手动启用/)
+      await expect(lastHint).toHaveCount(last ? 1 : 0)
+      await confirmation.getByRole('button', { name: '删除', exact: true }).click()
     }
 
-    await deleteCredential(backup)
+    await deleteCredential(backup, false)
     await expect(backup).toHaveCount(0)
     await expect(primary).toBeVisible()
     await expect(titleStatus).toHaveText('启用')
     await expect(providerSwitch).toHaveAttribute('aria-checked', 'true')
 
-    await deleteCredential(primary)
+    await deleteCredential(primary, true)
     await expect(primary).toHaveCount(0)
     await expect(titleStatus).toHaveText('停用')
     await expect(providerSwitch).toHaveAttribute('aria-checked', 'false')
