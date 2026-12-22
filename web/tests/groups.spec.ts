@@ -52,17 +52,15 @@ test.describe('用户分组', () => {
     await expect(createDialog.getByLabel('备注', { exact: true })).toBeVisible()
     await expect(createDialog.getByText('DeepSeek V4 Flash', { exact: true })).toBeVisible()
     await expect(createDialog.getByText('Claude Sonnet', { exact: true })).toHaveCount(0)
-    // 左栏固定一项“全部模型”，后面跟启用的服务商；角标分别是已选/总数与该服务商的模型数。
+    // 左栏只列启用的服务商，默认查看第一家；角标是已选/总数。
     const createScopes = createDialog.locator('.group-routing-provider-row')
-    await expect(createScopes).toHaveCount(2)
-    await expect(createScopes.first()).toContainText('全部模型')
-    await expect(createScopes.first().locator('.group-routing-scope-count')).toHaveText('0 / 1')
+    await expect(createScopes).toHaveCount(1)
+    await expect(createScopes.first()).toContainText('DeepSeek')
     await expect(createScopes.first()).toHaveClass(/is-viewing/)
-    await expect(createScopes.nth(1)).toContainText('DeepSeek')
-    // 服务商行的角标同样是“已选 / 总数”，打开弹窗时就把各家的映射拉齐算出来。
-    await expect(createScopes.nth(1).locator('.group-routing-scope-count')).toHaveText('0 / 1')
+    await expect(createScopes.first().locator('.group-routing-scope-count')).toHaveText('0 / 1')
+    await expect(createDialog.getByRole('button', { name: /^全部模型/ })).toHaveCount(0)
     const createModelsHead = createDialog.locator('.group-routing-models .group-routing-pane-head')
-    await expect(createModelsHead.getByText('全部模型', { exact: true })).toBeVisible()
+    await expect(createModelsHead.getByText('DeepSeek', { exact: true })).toBeVisible()
     await expect(createModelsHead.locator('.group-routing-count-tag')).toHaveText('已选 0 / 1')
     const createBulkActions = createModelsHead.locator('.group-routing-bulk-actions')
     await expect(createBulkActions.getByRole('button', { name: '全选', exact: true })).toBeVisible()
@@ -116,9 +114,9 @@ test.describe('用户分组', () => {
     await dialog.getByLabel('名称', { exact: true }).fill('研发平台组')
     await dialog.getByLabel('备注', { exact: true }).fill('更新后的备注')
     await active.check()
-    // 在“全部模型”视图勾模型不替用户决定走哪家，但这家有了已选模型就能勾上了。
+    // 在服务商的视图里有已选模型，这家就自动授权并可勾选了。
     await expect(deepSeekGrant).toBeEnabled()
-    await deepSeekGrant.check()
+    await expect(deepSeekGrant).toBeChecked()
     state.conflict(true)
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await expect(page.locator('.toast')).toContainText('操作冲突')
@@ -138,16 +136,16 @@ test.describe('用户分组', () => {
     await expect(active).toBeChecked()
     await editModelSearch.fill('没有匹配项')
     await expect(active).toHaveCount(0)
-    // 已选计数按当前范围算，不随搜索词变化；左栏“全部模型”的角标同样是已选/总数。
+    // 已选计数按当前服务商算，不随搜索词变化；左栏角标同样是已选/总数。
     const editModelsHead = dialog.locator('.group-routing-models .group-routing-pane-head')
     await expect(editModelsHead.locator('.group-routing-count-tag')).toHaveText('已选 1 / 1')
     const editScopeCounts = dialog
       .locator('.group-routing-provider-row')
       .locator('.group-routing-scope-count')
-    await expect(editScopeCounts).toHaveText(['1 / 1', '1 / 1'])
+    await expect(editScopeCounts).toHaveText(['1 / 1'])
     await dialog.getByRole('button', { name: '清空模型搜索', exact: true }).click()
     await expect(active).toBeVisible()
-    // “只看已选”能从整份目录里挑出已授权的模型，代替原来的已选模型面板。
+    // “只看已选”能从当前服务商的模型里挑出已授权的模型，代替原来的已选模型面板。
     await dialog.getByLabel('只看已选', { exact: true }).check()
     await expect(dialog.locator('.group-routing-model-row')).toHaveCount(1)
     await expect(dialog.getByText('DeepSeek V4 Flash', { exact: true })).toBeVisible()
@@ -191,19 +189,19 @@ test.describe('用户分组', () => {
     const counts = dialog.locator('.group-routing-scope-count')
     await page.getByRole('button', { name: '创建分组' }).click()
     await expect(rows).toHaveText(['Claude Sonnet'])
-    await expect(counts).toHaveText(['0 / 1', '0 / 1'])
+    await expect(counts).toHaveText(['0 / 1'])
     await expect(dialog.getByRole('button', { name: /^DeepSeek/ })).toHaveCount(0)
     await dialog.getByRole('searchbox').fill('deepseek')
     await expect(dialog.getByText('没有匹配的模型。')).toBeVisible()
-    await dialog.getByRole('button', { name: /^Relay/ }).click()
+    await dialog.getByRole('searchbox').fill('')
     await expect(rows).toHaveText(['Claude Sonnet'])
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
 
     await page.getByRole('button', { name: '编辑', exact: true }).click()
     await expect(rows).toHaveText(['Claude Sonnet'])
-    await expect(counts).toHaveText(['0 / 1', '0 / 1'])
+    await expect(counts).toHaveText(['0 / 1'])
     await dialog.getByRole('button', { name: '全选', exact: true }).click()
-    await expect(counts).toHaveText(['1 / 1', '1 / 1'])
+    await expect(counts).toHaveText(['1 / 1'])
     await dialog.getByRole('button', { name: '反选', exact: true }).click()
     await dialog.getByLabel('名称', { exact: true }).fill('研发平台组')
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
@@ -213,13 +211,15 @@ test.describe('用户分组', () => {
     // 发布方停用但另一家仍在提供，模型可见。再启用发布方也不会重复计数。
     state.providerMappings.get('82')!.push({ modelId: '71' })
     await page.getByRole('button', { name: '编辑', exact: true }).click()
-    await expect(counts).toHaveText(['1 / 2', '1 / 2'])
+    await expect(counts).toHaveText(['1 / 2'])
     await expect(dialog.getByRole('checkbox', { name: '授权 DeepSeek V4 Flash' })).toBeChecked()
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
     state.providers[0].status = 'ACTIVE'
     await page.getByRole('button', { name: '创建分组' }).click()
-    await expect(counts).toHaveText(['0 / 2', '0 / 1', '0 / 2'])
-    await expect(rows).toHaveCount(2)
+    await expect(counts).toHaveText(['0 / 1', '0 / 2'])
+    await expect(rows).toHaveText(['DeepSeek V4 Flash'])
+    await dialog.getByRole('button', { name: /^Relay/ }).click()
+    await expect(rows).toHaveText(['DeepSeek V4 Flash', 'Claude Sonnet'])
   })
 
   test('旧弹窗的服务商映射晚到不会让新弹窗显示未提供的模型', async ({ page }) => {
@@ -250,16 +250,16 @@ test.describe('用户分组', () => {
 
     state.providerMappings.set('81', [])
     await page.getByRole('button', { name: '创建分组' }).click()
-    const empty = dialog.getByText(/暂无可选模型/)
+    const empty = dialog.getByText('该服务商暂无启用的模型。')
     await expect(empty).toBeVisible()
     const stale = page.waitForResponse('**/api/v1/providers/81')
     release()
     await stale
     await dialog.getByRole('button', { name: /^DeepSeek/ }).click()
     await expect(dialog.getByText('该服务商暂无启用的模型。')).toBeVisible()
-    await dialog.getByRole('button', { name: /^全部模型/ }).click()
     await expect(empty).toBeVisible()
-    await expect(dialog.locator('.group-routing-scope-count')).toHaveText(['0 / 0', '0 / 0'])
+    await expect(dialog.locator('.group-routing-model-row')).toHaveCount(0)
+    await expect(dialog.locator('.group-routing-scope-count')).toHaveText(['0 / 0'])
   })
 
   test('访问模型支持对当前筛选结果全选和反选', async ({ page }) => {
@@ -401,26 +401,26 @@ test.describe('用户分组', () => {
     await page.getByRole('button', { name: '创建分组' }).click()
     const createDialog = modal(page)
     await createDialog.getByLabel('名称', { exact: true }).fill('官方组')
-    await createDialog
-      .getByRole('checkbox', { name: '授权 DeepSeek V4 Flash', exact: true })
-      .check()
     const official = createDialog.getByRole('checkbox', {
       name: '授权路由到 DeepSeek',
       exact: true,
     })
+    await createDialog
+      .getByRole('checkbox', { name: '授权 DeepSeek V4 Flash', exact: true })
+      .check()
     // 停用的服务商路由不到，左栏里一个都不列。
     await expect(
       createDialog.getByRole('checkbox', { name: '授权路由到 CC Vibe', exact: true }),
     ).toHaveCount(0)
-    await expect(createDialog.locator('.group-routing-provider-row')).toHaveCount(2)
+    await expect(createDialog.locator('.group-routing-provider-row')).toHaveCount(1)
 
-    // 服务商是必填项：一个都没勾时阻止提交，不发请求。
+    // 勾选服务商的模型会自动授权；服务商仍是必填项，取消后阻止提交，不发请求。
+    await expect(official).toBeChecked()
+    await official.uncheck()
     await createDialog.getByRole('button', { name: '创建', exact: true }).click()
     await expect(page.locator('.toast')).toContainText('请至少勾选一个服务商')
     await expect(createDialog).toHaveCount(1)
 
-    // 刚才那个模型由 DeepSeek 提供，所以这家可以勾上了。
-    await expect(official).toBeEnabled()
     await official.check()
     await createDialog.getByRole('button', { name: '创建', exact: true }).click()
     await expect(createDialog).toHaveCount(0)
@@ -492,7 +492,7 @@ test.describe('用户分组', () => {
     expect([...state.relationships.get('groups/51/providers')!]).toEqual(['81'])
   })
 
-  test('左栏按服务商筛选模型，未勾选的服务商会提示', async ({ page }) => {
+  test('左栏没有全部模型，点击服务商只看它提供的模型并联动授权', async ({ page }) => {
     const state = await fixture(page)
     state.providers.push({
       ...state.providers[0],
@@ -523,9 +523,13 @@ test.describe('用户分组', () => {
       exact: true,
     })
     const claudeModel = dialog.getByRole('checkbox', { name: '授权 Claude Sonnet', exact: true })
-    // “全部模型”视图里两个模型都在。
+    const scopeRows = dialog.locator('.group-routing-provider-row')
+    // 左栏只列服务商，默认查看第一家 DeepSeek，右侧只显示它提供的模型。
+    await expect(scopeRows).toHaveCount(2)
+    await expect(dialog.getByRole('button', { name: /^全部模型/ })).toHaveCount(0)
+    await expect(scopeRows.first()).toHaveClass(/is-viewing/)
     await expect(deepSeekModel).toBeVisible()
-    await expect(claudeModel).toBeVisible()
+    await expect(claudeModel).toHaveCount(0)
 
     await dialog.getByRole('button', { name: /^CC Vibe/ }).click()
     await expect(dialog.locator('.group-routing-models .group-routing-pane-head')).toContainText(
@@ -542,7 +546,7 @@ test.describe('用户分组', () => {
     await dialog.screenshot({ path: '../.cache/web-visual/group-provider-needs-model.png' })
 
     // 在这家的视图里勾模型就是要走这家，授权自动补上；
-    // 模型授权是全局的，回到“全部模型”照样是勾选状态。
+    // 模型授权是全局的，切到别家再切回 CC Vibe 照样是勾选状态。
     await claudeModel.check()
     await expect(
       dialog
@@ -564,19 +568,19 @@ test.describe('用户分组', () => {
     await claudeModel.check()
     await expect(vibeGrant).toBeChecked()
     // 左栏角标按服务商各算各的：勾的是 CC Vibe 的模型，DeepSeek 那行不动。
-    const scopeRows = dialog.locator('.group-routing-provider-row')
-    await expect(scopeRows.first().locator('.group-routing-scope-count')).toHaveText('1 / 2')
+    await expect(scopeRows.first().locator('.group-routing-scope-count')).toHaveText('0 / 1')
     await expect(
       scopeRows.filter({ hasText: 'CC Vibe' }).locator('.group-routing-scope-count'),
     ).toHaveText('1 / 1')
-    await expect(
-      scopeRows.filter({ hasText: 'DeepSeek' }).locator('.group-routing-scope-count'),
-    ).toHaveText('0 / 1')
     await dialog.getByRole('button', { name: /^DeepSeek\b/ }).click()
     await expect(claudeModel).toHaveCount(0)
     await expect(deepSeekModel).toBeVisible()
     await expect(deepSeekModel).not.toBeChecked()
-    await dialog.getByRole('button', { name: /^全部模型/ }).click()
+    await expect(
+      dialog.locator('.group-routing-models .group-routing-pane-head strong'),
+    ).toHaveText('DeepSeek')
+    await dialog.getByRole('button', { name: /^CC Vibe\b/ }).click()
+    await expect(deepSeekModel).toHaveCount(0)
     await expect(claudeModel).toBeChecked()
 
     await dialog.getByLabel('名称', { exact: true }).fill('三方组')
@@ -608,7 +612,7 @@ test.describe('用户分组', () => {
     const dialog = modal(page)
     const count = dialog
       .locator('.group-routing-provider-row')
-      .nth(1)
+      .first()
       .locator('.group-routing-scope-count')
     // 映射没拉到时已选位置用半角连字符占位，总数退回列表接口给的 modelCount。
     await expect(count).toHaveText('- / 1')

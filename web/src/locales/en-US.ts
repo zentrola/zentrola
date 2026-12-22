@@ -643,15 +643,15 @@ export default {
     editTitle: 'Edit {name}',
     routing: 'Providers and models',
     routingHint:
-      '“All models” shows only enabled models offered by at least one enabled provider. Select the providers this group may route to on the left, and click a provider name to see only the models it serves. Selecting a model on the right grants it and clearing it revokes it, effective after you save. A provider can only be granted while at least one of its models is selected: its checkbox is disabled when none is, selecting a model in its view grants it automatically, and clearing every one of its models revokes it automatically. Model grants are global: when several providers serve the same model, selecting it on either side has the same effect, and which provider actually handles a call is decided by routing and failover among the selected providers, so clear a provider on the left to keep calls off it. Disabled providers cannot be routed to, so they are no longer listed here and their existing grants are revoked when you save.',
-    allModelsScope: 'All models',
+      'Select the providers this group may route to on the left, then click a provider name to see only the enabled models it serves on the right. Selecting a model grants it and clearing it revokes it, effective after you save. A provider can only be granted while at least one of its models is selected: its checkbox is disabled when none is, selecting a model it serves grants it automatically, and clearing every one of its models revokes it automatically. Model grants are global: when several providers serve the same model, selecting it under any provider has the same effect, and which provider actually handles a call is decided by routing and failover among the selected providers, so clear a provider on the left to keep calls off it. Disabled providers cannot be routed to, so they are no longer listed here and their existing grants are revoked when you save.',
     scopeSelectedCount: '{selected} of {total} selected',
     onlySelectedModels: 'Selected only',
     noActiveProviders: 'No enabled providers yet. Add and enable one from the Providers page.',
+    modelsTitle: 'Models',
     providerLocked:
       'This group is disabled and every provider it was granted is disabled too, so provider access cannot be changed here and stays as it is when you save.',
     providerNotGranted:
-      '{name} is not selected, so models selected under it will not be routed through it.',
+      '{name} is not selected, so models selected on the right will not be routed through it.',
     providerNeedsModel:
       'Select at least one model this provider serves on the right before granting routing to it.',
     providerHasNoModels: 'This provider has no enabled models.',
