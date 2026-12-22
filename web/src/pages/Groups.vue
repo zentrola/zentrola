@@ -90,18 +90,17 @@ const editSelectableProviderIDs = computed(() =>
     selected.value?.status === 'ACTIVE',
   ),
 )
-// 左栏当前查看的服务商，null 表示“全部模型”。创建与编辑弹窗各记一份，互不影响。
+// 左栏当前查看的服务商，空字符串表示默认查看第一家。创建与编辑弹窗各记一份，互不影响。
 const providerModels = useProviderModels()
-const createViewProviderID = ref<string | null>(null)
-const editViewProviderID = ref<string | null>(null)
+const createViewProviderID = ref('')
+const editViewProviderID = ref('')
 // 左栏每行都要显示“已选 / 总数”，所以服务商目录一到位就把各家的模型映射并发拉齐，
 // 不能等点到谁才拉谁：只有一家加载完的话，那一行的角标格式会和其他行不一样。
 watch(providers.catalog, (list) => {
   for (const provider of list) void providerModels.load(provider.id)
 })
-function retryScope(providerID: string | null) {
-  const ids = providerID ? [providerID] : [...providerModels.failed.value]
-  for (const id of ids) void providerModels.load(id)
+function retryScope(providerID: string) {
+  if (providerID) void providerModels.load(providerID)
 }
 const grantedModelIDs = computed(() => new Set(grantedModels.value.map((model) => model.id)))
 const createModels = computed(() => providerModels.offeredModels(creationModels.value))
@@ -141,7 +140,7 @@ function newGroup() {
   createModelsReady.value = false
   actionError.value = ''
   creating.value = false
-  createViewProviderID.value = null
+  createViewProviderID.value = ''
   providerModels.clear()
   void knowledge.load()
   void providers.load()
@@ -208,7 +207,7 @@ function manage(group: Group) {
   grantedModels.value = []
   modelCandidates.value = []
   actionError.value = ''
-  editViewProviderID.value = null
+  editViewProviderID.value = ''
   providerModels.clear()
   void knowledge.load(group.id)
   void providers.load(group.id)
@@ -484,7 +483,7 @@ function deleteGroup() {
               :provider-model-ids="providerModels.modelIDs.value"
               :failed-provider-ids="providerModels.failed.value"
               :disabled="busy"
-              @retry-scope="retryScope(createViewProviderID)"
+              @retry-scope="retryScope"
             />
             <p v-else-if="providers.failed.value" class="empty-compact">
               {{ t('groups.providersFailed') }}
@@ -608,7 +607,7 @@ function deleteGroup() {
               :provider-model-ids="providerModels.modelIDs.value"
               :failed-provider-ids="providerModels.failed.value"
               :disabled="busy"
-              @retry-scope="retryScope(editViewProviderID)"
+              @retry-scope="retryScope"
             />
             <p v-else-if="providers.failed.value" class="empty-compact">
               {{ t('groups.providersFailed') }}

@@ -15,10 +15,10 @@ const props = defineProps<{
   failedProviderIds: Set<string>
   disabled?: boolean
 }>()
-const emit = defineEmits<{ retryScope: [] }>()
+const emit = defineEmits<{ retryScope: [providerID: string] }>()
 const modelIds = defineModel<string[]>('modelIds', { required: true })
 const providerIds = defineModel<string[]>('providerIds', { required: true })
-const viewProviderId = defineModel<string | null>('viewProviderId', { required: true })
+const viewProviderId = defineModel<string>('viewProviderId', { required: true })
 
 const query = ref('')
 const onlySelected = ref(false)
@@ -29,34 +29,26 @@ const selectableIDSet = computed(() => new Set(props.selectableModelIds))
 const selectableProviderIDSet = computed(() => new Set(props.selectableProviderIds))
 const grantedProviderIDSet = computed(() => new Set(providerIds.value))
 const viewedProvider = computed(
-  () => props.providers.find((provider) => provider.id === viewProviderId.value) || null,
+  () =>
+    props.providers.find((provider) => provider.id === viewProviderId.value) ||
+    props.providers[0] ||
+    null,
 )
+const viewedProviderID = computed(() => viewedProvider.value?.id ?? '')
 const scopeModelIDs = computed(() =>
-  viewProviderId.value === null ? null : props.providerModelIds.get(viewProviderId.value) || null,
-)
-// “全部模型”要等所有启用服务商的映射齐全才能全选、反选，单家视图只依赖本家映射。
-const catalogIncomplete = computed(() =>
-  props.providers.some((p) => !props.providerModelIds.has(p.id)),
+  viewedProviderID.value ? props.providerModelIds.get(viewedProviderID.value) || null : null,
 )
 const scopeFailed = computed(() =>
-  viewProviderId.value === null
-    ? props.failedProviderIds.size > 0
-    : props.failedProviderIds.has(viewProviderId.value),
+  viewedProviderID.value ? props.failedProviderIds.has(viewedProviderID.value) : false,
 )
 const scopeLoading = computed(
-  () =>
-    !scopeFailed.value &&
-    (viewProviderId.value === null ? catalogIncomplete.value : scopeModelIDs.value === null),
+  () => !!viewedProviderID.value && !scopeFailed.value && scopeModelIDs.value === null,
 )
 const scopeModels = computed(() => {
-  if (viewProviderId.value === null) return catalogIncomplete.value ? [] : props.models
   if (!scopeModelIDs.value) return []
   const ids = new Set(scopeModelIDs.value)
   return props.models.filter((model) => ids.has(model.id))
 })
-const catalogSelectedCount = computed(
-  () => props.models.filter((model) => selectedIDSet.value.has(model.id)).length,
-)
 const scopeSelectedCount = computed(
   () => scopeModels.value.filter((model) => selectedIDSet.value.has(model.id)).length,
 )
@@ -121,13 +113,12 @@ watch(
   { deep: true, immediate: true },
 )
 
-// 在某个服务商的视图里勾模型，意思就是要走这家，顺手补上它的授权。
-// “全部模型”视图下同一个模型可能由多家提供，走哪家得由用户在左栏决定，这里不替他勾。
+// 在当前服务商的视图里勾模型，意思就是要走这家，顺手补上它的授权。
 // 选中集合由调用方传进来：父组件绑了 v-model，刚写进 modelIds 的值要等父组件更新才读得到，
 // 这时去读 selectedIDSet 等派生值拿到的还是上一轮的，判断会整个反过来。
 function grantViewedProvider(selected: Set<string>) {
-  const providerID = viewProviderId.value
-  if (providerID === null || !selectableProviderIDSet.value.has(providerID)) return
+  const providerID = viewedProviderID.value
+  if (!providerID || !selectableProviderIDSet.value.has(providerID)) return
   if (providerIds.value.includes(providerID)) return
   const ids = props.providerModelIds.get(providerID)
   if (!ids || !ids.some((id) => selected.has(id))) return
@@ -175,11 +166,14 @@ function invertSelection() {
   )
 }
 
-// 切换查看范围时清掉搜索词：上一个服务商的关键字套到新清单上，常常是一片空白。
-function viewScope(providerID: string | null) {
-  if (viewProviderId.value === providerID) return
-  viewProviderId.value = providerID
+// 切换服务商时清掉搜索词：上一个服务商的关键字套到新清单上，常常是一片空白。
+// 当前服务商被移除、自动回退到第一家时也会触发。
+watch(viewedProviderID, () => {
   query.value = ''
+})
+
+function viewScope(providerID: string) {
+  viewProviderId.value = providerID
 }
 
 function clearFilters() {
@@ -208,23 +202,10 @@ function modalityLabel(values: string[]) {
           {{ t('groups.providerLocked') }}
         </p>
         <div
-          class="group-routing-provider-row"
-          :class="{ 'is-viewing': viewProviderId === null }"
-          data-scope="all"
-        >
-          <span class="group-routing-provider-check" aria-hidden="true"></span>
-          <button type="button" class="group-routing-scope" @click="viewScope(null)">
-            <strong>{{ t('groups.allModelsScope') }}</strong>
-            <span class="group-routing-scope-count">{{
-              catalogIncomplete ? '-' : `${catalogSelectedCount} / ${models.length}`
-            }}</span>
-          </button>
-        </div>
-        <div
           v-for="provider in providers"
           :key="provider.id"
           class="group-routing-provider-row"
-          :class="{ 'is-viewing': viewProviderId === provider.id }"
+          :class="{ 'is-viewing': viewedProviderID === provider.id }"
         >
           <span
             class="group-routing-provider-check"
@@ -253,7 +234,7 @@ function modalityLabel(values: string[]) {
       <header class="group-routing-pane-head">
         <span class="group-routing-pane-title">
           <strong :id="modelTitleID">{{
-            viewedProvider ? viewedProvider.name : t('groups.allModelsScope')
+            viewedProvider ? viewedProvider.name : t('groups.modelsTitle')
           }}</strong>
           <span class="group-routing-count-tag">{{
             scopeLoading || scopeFailed
@@ -320,7 +301,12 @@ function modalityLabel(values: string[]) {
       <p v-if="scopeLoading" class="group-routing-empty">{{ t('common.loading') }}</p>
       <p v-else-if="scopeFailed" class="group-routing-empty" data-scope-failed>
         {{ t('groups.providerModelsFailed') }}
-        <button type="button" class="text-button" :disabled="disabled" @click="emit('retryScope')">
+        <button
+          type="button"
+          class="text-button"
+          :disabled="disabled"
+          @click="emit('retryScope', viewedProviderID)"
+        >
           {{ t('common.retry') }}
         </button>
       </p>
