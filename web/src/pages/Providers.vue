@@ -311,11 +311,19 @@ function exportSubscription(resource: Resource) {
 function deleteCredential() {
   if (!credentialDeleteTarget.value) return
   const resourceID = credentialDeleteTarget.value.id
+  const providerID = credentialTarget.value?.id
   void run(async () => {
     await api(`/resources/${resourceID}`, 'DELETE')
     delete credentialVerifiedAt[resourceID]
     credentialDeleteTarget.value = null
-    await loadResources()
+    await Promise.all([loadResources(), refresh()])
+    if (
+      providerID &&
+      credentialTarget.value?.id === providerID &&
+      !resources.value.some((resource) => resource.providerId === providerID)
+    ) {
+      credentialTarget.value = { ...credentialTarget.value, status: 'DISABLED' }
+    }
   })
 }
 

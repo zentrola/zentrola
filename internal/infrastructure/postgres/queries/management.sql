@@ -187,6 +187,11 @@ SELECT EXISTS(
     SELECT 1 FROM provider_credential
     WHERE provider_id=$1 AND is_deleted=false AND is_enabled
 );
+-- name: ManageProviderHasCredentials :one
+SELECT EXISTS(
+    SELECT 1 FROM provider_credential
+    WHERE provider_id=$1 AND is_deleted=false
+);
 -- name: ManageProviderActivationResourceIDs :many
 SELECT id FROM provider_credential
 WHERE provider_id=$1 AND is_deleted=false AND is_enabled

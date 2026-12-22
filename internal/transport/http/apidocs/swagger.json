@@ -10606,6 +10606,7 @@
                         "AdminBearer": []
                     }
                 ],
+                "description": "删除上游认证凭据；删除后服务商没有剩余凭据时自动停用该服务商。",
                 "produces": [
                     "application/json"
                 ],

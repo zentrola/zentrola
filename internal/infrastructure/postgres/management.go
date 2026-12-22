@@ -264,6 +264,9 @@ func (s *managementSession) ProviderMappings(ctx context.Context, providerID int
 func (s *managementSession) ProviderCredentialConfigured(ctx context.Context, providerID int64) (bool, error) {
 	return s.q.ManageProviderCredentialConfigured(ctx, providerID)
 }
+func (s *managementSession) ProviderHasCredentials(ctx context.Context, providerID int64) (bool, error) {
+	return s.q.ManageProviderHasCredentials(ctx, providerID)
+}
 func (s *managementSession) ProviderActivationResourceIDs(ctx context.Context, providerID int64, at time.Time) ([]int64, error) {
 	return s.q.ManageProviderActivationResourceIDs(ctx, dbgen.ManageProviderActivationResourceIDsParams{ProviderID: providerID, At: pgTime(at)})
 }
