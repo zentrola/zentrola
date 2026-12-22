@@ -116,7 +116,7 @@ test.describe('模型', () => {
       .toBeGreaterThan(0)
   })
 
-  test('模型厂商下拉只列启用的服务商并保留已停用的原厂商', async ({ page }) => {
+  test('模型厂商下拉只列官方厂商，含已停用的，并保留非官方的原厂商', async ({ page }) => {
     const state = await fixture(page)
     state.providers.push(
       {
@@ -128,28 +128,45 @@ test.describe('模型', () => {
       },
       { ...state.providers[0], id: '903', code: 'cc-vibe', name: 'CC Vibe', type: 'CUSTOM' },
     )
+    state.models[1].publisherProviderId = '902'
+    state.models[1].publisherProviderName = '月之暗面'
     await signIn(page)
     await navigateTo(page, '模型管理')
     const publisherFilter = page.getByRole('combobox', { name: '模型厂商', exact: true })
-    // 停用的服务商不出现，启用的非官方服务商也要出现。
-    await expect(publisherFilter.locator('option')).toHaveText(['全部', 'DeepSeek', 'CC Vibe'])
+    // 三方服务商启用了也不算厂商；官方厂商停用后，名下的模型仍要能筛出来。
+    await expect(publisherFilter.locator('option')).toHaveText(['全部', 'DeepSeek', '月之暗面'])
+    await publisherFilter.selectOption('902')
+    await page.getByRole('button', { name: '搜索', exact: true }).click()
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+    await expect(page.locator('tbody tr')).toContainText('Claude Sonnet')
+    await page.getByRole('button', { name: '重置', exact: true }).click()
 
-    // 原厂商停用后筛选项随之消失，编辑已归属它的模型时仍保留该选项，保存不会把厂商清空。
-    state.providers[0].status = 'DISABLED'
-    await page.reload()
-    await expect(publisherFilter.locator('option')).toHaveText(['全部', 'CC Vibe'])
-    await page
-      .getByRole('row')
-      .filter({ hasText: 'DeepSeek V4 Flash' })
-      .getByRole('button', { name: '编辑', exact: true })
-      .click()
     const publisherField = modal(page).getByLabel('模型厂商', { exact: true })
+    const row = page.getByRole('row').filter({ hasText: 'DeepSeek V4 Flash' })
+    await row.getByRole('button', { name: '编辑', exact: true }).click()
     await expect(publisherField).toHaveValue('81')
     await expect(publisherField.locator('option')).toHaveText([
       '请选择模型厂商（可选）',
-      'CC Vibe',
       'DeepSeek',
+      '月之暗面',
     ])
+
+    // 以前归到三方服务商名下的模型，编辑时仍保留该选项，保存不会把厂商清空。
+    state.models[0].publisherProviderId = '903'
+    state.models[0].publisherProviderName = 'CC Vibe'
+    await page.reload()
+    await expect(publisherFilter.locator('option')).toHaveText(['全部', 'DeepSeek', '月之暗面'])
+    await row.getByRole('button', { name: '编辑', exact: true }).click()
+    await expect(publisherField).toHaveValue('903')
+    await expect(publisherField.locator('option')).toHaveText([
+      '请选择模型厂商（可选）',
+      'DeepSeek',
+      '月之暗面',
+      'CC Vibe',
+    ])
+    await modal(page).getByRole('button', { name: '保存', exact: true }).click()
+    await expect(modal(page)).toHaveCount(0)
+    expect(state.models[0].publisherProviderId).toBe('903')
   })
 
   test('模型新增编辑、模态校验、冲突恢复和窄屏表单', async ({ page }) => {
