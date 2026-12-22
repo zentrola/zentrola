@@ -934,6 +934,21 @@ export default {
     mappingListTitle: 'Model list',
     selectedMappingsTitle: 'Enabled model mappings',
     selectedMappingsEmpty: 'No models enabled. Select models from the model list.',
+    selectedMappingsEmptyQuickAdd: 'No models enabled. Select from the list or use quick add.',
+    quickAdd: 'Quick add',
+    quickAddTitle: 'Quick add model',
+    quickAddSubmit: 'Add',
+    quickAddHint:
+      'Creates and enables a text chat model immediately. Add embedding, rerank or image-input models on the Models page.',
+    quickAddRequired: 'Enter a model code and name.',
+    quickAddCreated: 'Model "{name}" created and selected.',
+    quickAddExisting: 'Model "{name}" already exists and has been selected.',
+    quickAddDisabled:
+      'Model "{name}" already exists but is disabled. Enable it on the Models page first.',
+    quickAddUnsupported:
+      'This looks like an embedding or rerank model. Create it on the Models page.',
+    quickAddEnableFailed:
+      'Model "{name}" was created but could not be enabled. Enable it on the Models page, then select it.',
     filteredMappingCount: '{count} shown',
     noMatchingMappings: 'No matching models.',
     clearMappingFilters: 'Clear filters',
@@ -949,6 +964,7 @@ export default {
     mappingCodeFor: 'Provider model code for {name}',
     mappingStatusFor: 'Status for mapping {index}',
     noModels: 'No logical models are available. Add a model under Models first.',
+    noModelsQuickAdd: 'No models available. Use quick add on the right.',
     mappingRequired: 'Enable at least one system model.',
     mappingInvalid:
       'Select a valid system model. Provider model codes cannot exceed 128 characters.',
