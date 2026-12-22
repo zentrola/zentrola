@@ -3,7 +3,7 @@ import { readonly, ref } from 'vue'
 export type ToastMessage = {
   id: number
   message: string
-  tone: 'error' | 'success'
+  tone: 'error' | 'success' | 'warning'
 }
 
 const currentToast = ref<ToastMessage | null>(null)
@@ -23,6 +23,10 @@ export function showErrorToast(message: string) {
 
 export function showSuccessToast(message: string) {
   showToast(message, 'success')
+}
+
+export function showWarningToast(message: string) {
+  showToast(message, 'warning')
 }
 
 export function dismissToast(id?: number) {

@@ -173,11 +173,11 @@ func (s *SecurityHandlers) mountManagementCatalogRoutes(r chi.Router) {
 	})
 	// @Summary 测试服务商代理
 	// @Tags 模型与资源
-	// @Description 使用尚未保存的代理配置访问服务商接口地址，不携带服务商凭据，也不保存任何配置。代理地址中的用户名或密码为 ****** 时沿用该服务商已保存的值，Header 值留空时同样沿用。HTTP 200 后仍需检查 data.ok 和 data.code；data.ok 为 true 只表示经代理收到了服务商响应，data.httpStatus 可能是 401、404 等状态码。
+	// @Description 使用尚未保存的代理配置访问指定网址，不携带服务商凭据，也不保存任何配置。代理地址中的用户名或密码为 ****** 时沿用该服务商已保存的值，Header 值留空时同样沿用。HTTP 200 后仍需检查 data.ok 和 data.code；data.ok 为 true 只表示经代理收到了目标网站的响应，data.httpStatus 可能是 401、404 等状态码。
 	// @Accept json
 	// @Produce json
 	// @Security AdminBearer
-	// @Param body body ProviderProxyTestRequest true "代理与服务商地址"
+	// @Param body body ProviderProxyTestRequest true "代理配置与目标网址"
 	// @Success 200 {object} response{data=mgmt.ProxyTestResult}
 	// @Failure 400 {object} response
 	// @Failure 401 {object} response

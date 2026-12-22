@@ -9872,7 +9872,7 @@
                         "AdminBearer": []
                     }
                 ],
-                "description": "使用尚未保存的代理配置访问服务商接口地址，不携带服务商凭据，也不保存任何配置。代理地址中的用户名或密码为 ****** 时沿用该服务商已保存的值，Header 值留空时同样沿用。HTTP 200 后仍需检查 data.ok 和 data.code；data.ok 为 true 只表示经代理收到了服务商响应，data.httpStatus 可能是 401、404 等状态码。",
+                "description": "使用尚未保存的代理配置访问指定网址，不携带服务商凭据，也不保存任何配置。代理地址中的用户名或密码为 ****** 时沿用该服务商已保存的值，Header 值留空时同样沿用。HTTP 200 后仍需检查 data.ok 和 data.code；data.ok 为 true 只表示经代理收到了目标网站的响应，data.httpStatus 可能是 401、404 等状态码。",
                 "consumes": [
                     "application/json"
                 ],
@@ -9885,7 +9885,7 @@
                 "summary": "测试服务商代理",
                 "parameters": [
                     {
-                        "description": "代理与服务商地址",
+                        "description": "代理配置与目标网址",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -15113,13 +15113,10 @@
         "http.ProviderProxyTestRequest": {
             "type": "object",
             "required": [
-                "baseUrl",
-                "proxyUrl"
+                "proxyUrl",
+                "targetUrl"
             ],
             "properties": {
-                "baseUrl": {
-                    "type": "string"
-                },
                 "networkScope": {
                     "type": "string",
                     "enum": [
@@ -15138,6 +15135,9 @@
                     }
                 },
                 "proxyUrl": {
+                    "type": "string"
+                },
+                "targetUrl": {
                     "type": "string"
                 }
             }

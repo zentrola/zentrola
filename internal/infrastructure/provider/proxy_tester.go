@@ -16,12 +16,13 @@ import (
 
 // 代理测试专用的结果码，区分代理本身与代理之后的故障。
 const (
+	proxyTestConnectRejected   = "PROXY_CONNECT_REJECTED"
 	proxyTestTargetUnreachable = "PROXY_TARGET_UNREACHABLE"
 	proxyTestTargetTimeout     = "PROXY_TARGET_TIMEOUT"
 	proxyTestAuthSuspected     = "PROXY_AUTH_SUSPECTED"
 )
 
-// ProxyTester 经代理访问服务商地址，验证代理是否可用。请求不携带服务商凭据。
+// ProxyTester 经代理访问指定网址，验证代理是否可用。请求不携带服务商凭据。
 type ProxyTester struct {
 	clients UpstreamClients
 	logger  *slog.Logger
@@ -41,7 +42,7 @@ func NewProxyTester(logger *slog.Logger) *ProxyTester {
 func (t *ProxyTester) TestProxy(ctx context.Context, target mgmt.ProxyTestTarget, proxy *catalog.OutboundProxy) (result mgmt.ProxyTestResult) {
 	started := time.Now()
 	defer func() { result.LatencyMS = time.Since(started).Milliseconds() }()
-	base, allowed := BaseURLForScope(target.BaseURL, target.NetworkScope)
+	base, allowed := BaseURLForScope(target.TargetURL, target.NetworkScope)
 	if !allowed {
 		result.Code = "UPSTREAM_URL_REJECTED"
 		return
@@ -76,13 +77,16 @@ func (t *ProxyTester) TestProxy(ctx context.Context, target mgmt.ProxyTestTarget
 	response, err := client.Do(request)
 	if err != nil {
 		result.Code = proxyTestErrorCode(ctx, err)
-		result.HTTPStatus = int(connectStatus.Load())
+		// 代理明确返回了拒绝状态码，多为账号参数、套餐或访问规则的限制，与网络不通分开提示。
+		if status := int(connectStatus.Load()); status != 0 && result.Code == proxyTestTargetUnreachable {
+			result.Code, result.HTTPStatus = proxyTestConnectRejected, status
+		}
 		LogTransportFailure(ctx, proxyLogger(details), result.Code, err, request.Header, UpstreamRequestLog{ProviderID: target.ProviderID})
 		return
 	}
 	defer response.Body.Close()
 	result.HTTPStatus = response.StatusCode
-	// HTTP 代理转发明文请求时不建立隧道，407 与网关错误无法区分来自代理还是服务商，按失败提示。
+	// HTTP 代理转发明文请求时不建立隧道，407 与网关错误无法区分来自代理还是目标网站，按失败提示。
 	if request.URL.Scheme == "http" && !catalog.SOCKSProxyScheme(proxyURL.Scheme) {
 		switch response.StatusCode {
 		case http.StatusProxyAuthRequired:

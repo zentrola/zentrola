@@ -81,21 +81,21 @@ func TestTestProviderProxy(t *testing.T) {
 	}{
 		{
 			name: "沿用已保存的凭据与 Header",
-			input: ProviderProxyTestInput{ProviderID: 81, BaseURL: endpoint + "/", ProxyURL: "http://******:******@q.example.com:81",
+			input: ProviderProxyTestInput{ProviderID: 81, TargetURL: endpoint + "/", ProxyURL: "http://******:******@q.example.com:81",
 				ProxyHeaders: []ProviderProxyHeaderInput{{Key: "x-token"}}},
 			want: &catalog.OutboundProxy{URL: "http://user:pass@q.example.com:81", Headers: map[string]string{"X-Token": "secret"}}, wantCode: "OK",
 		},
 		{
 			name:  "新增服务商使用提交的凭据",
-			input: ProviderProxyTestInput{BaseURL: endpoint, ProxyURL: "socks5://a:b@q.example.com:81"},
+			input: ProviderProxyTestInput{TargetURL: endpoint, ProxyURL: "socks5://a:b@q.example.com:81"},
 			want:  &catalog.OutboundProxy{URL: "socks5://a:b@q.example.com:81", Headers: map[string]string{}}, wantCode: "OK",
 		},
-		{name: "新增服务商不能使用掩码", input: ProviderProxyTestInput{BaseURL: endpoint, ProxyURL: "http://******:******@q.example.com:81"}, wantErr: appsec.ErrInvalidArgument},
+		{name: "新增服务商不能使用掩码", input: ProviderProxyTestInput{TargetURL: endpoint, ProxyURL: "http://******:******@q.example.com:81"}, wantErr: appsec.ErrInvalidArgument},
 		{name: "缺少接口地址", input: ProviderProxyTestInput{ProxyURL: "http://q.example.com:81"}, wantErr: appsec.ErrInvalidArgument},
-		{name: "公网范围拒绝内网地址", input: ProviderProxyTestInput{BaseURL: "https://10.0.0.1", ProxyURL: "http://q.example.com:81"}, wantErr: appsec.ErrInvalidArgument},
+		{name: "公网范围拒绝内网地址", input: ProviderProxyTestInput{TargetURL: "https://10.0.0.1", ProxyURL: "http://q.example.com:81"}, wantErr: appsec.ErrInvalidArgument},
 		{
 			name: "已保存的凭据无法解密", cipher: brokenProxyCipher{},
-			input:    ProviderProxyTestInput{ProviderID: 81, BaseURL: endpoint, ProxyURL: "http://******:******@q.example.com:81"},
+			input:    ProviderProxyTestInput{ProviderID: 81, TargetURL: endpoint, ProxyURL: "http://******:******@q.example.com:81"},
 			wantCode: "PROXY_CONFIGURATION_UNRECOVERABLE",
 		},
 	}
@@ -103,7 +103,7 @@ func TestTestProviderProxy(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var got *catalog.OutboundProxy
 			tester := proxyTesterFunc(func(target ProxyTestTarget, proxy *catalog.OutboundProxy) ProxyTestResult {
-				if target.BaseURL != endpoint || target.NetworkScope != catalog.NetworkScopePublic {
+				if target.TargetURL != endpoint || target.NetworkScope != catalog.NetworkScopePublic {
 					t.Fatalf("unexpected target: %+v", target)
 				}
 				got = proxy
@@ -125,7 +125,7 @@ func TestTestProviderProxy(t *testing.T) {
 	}
 	service := New(resourceTestStore{writer: &resourceTestWriter{provider: stored}}, nil, providerTestCipher{}, nil)
 	if _, err := service.TestProviderProxy(context.Background(), admin.Identity{ID: 1}, ProviderProxyTestInput{
-		BaseURL: endpoint, ProxyURL: "http://q.example.com:81",
+		TargetURL: endpoint, ProxyURL: "http://q.example.com:81",
 	}); !errors.Is(err, appsec.ErrUnavailable) {
 		t.Fatalf("missing tester error = %v", err)
 	}

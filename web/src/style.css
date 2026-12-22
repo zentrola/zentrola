@@ -378,6 +378,13 @@ label textarea {
 .toast-success .toast-icon {
   color: #27845a;
 }
+.toast-warning {
+  border-color: var(--color-warning-border);
+  border-left-color: var(--color-warning-text);
+}
+.toast-warning .toast-icon {
+  color: var(--color-warning-text);
+}
 .toast-message {
   min-width: 0;
   overflow-wrap: anywhere;

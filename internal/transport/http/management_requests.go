@@ -186,7 +186,7 @@ func (request ProviderRequest) Valid() bool { return request.providerInput().Val
 type ProviderProxyTestRequest struct {
 	// ProviderID 编辑已有服务商时填写，用于沿用已保存的代理凭据；新增时留空。
 	ProviderID   string                       `json:"providerId"`
-	BaseURL      string                       `json:"baseUrl" binding:"required"`
+	TargetURL    string                       `json:"targetUrl" binding:"required"`
 	NetworkScope string                       `json:"networkScope" enums:"PUBLIC,PRIVATE"`
 	ProxyURL     string                       `json:"proxyUrl" binding:"required"`
 	ProxyHeaders []ProviderProxyHeaderRequest `json:"proxyHeaders"`
@@ -194,7 +194,7 @@ type ProviderProxyTestRequest struct {
 
 func (request ProviderProxyTestRequest) input() (mgmt.ProviderProxyTestInput, bool) {
 	input := mgmt.ProviderProxyTestInput{
-		BaseURL: request.BaseURL, NetworkScope: request.NetworkScope, ProxyURL: request.ProxyURL,
+		TargetURL: request.TargetURL, NetworkScope: request.NetworkScope, ProxyURL: request.ProxyURL,
 		ProxyHeaders: make([]mgmt.ProviderProxyHeaderInput, len(request.ProxyHeaders)),
 	}
 	for index, header := range request.ProxyHeaders {
@@ -213,7 +213,7 @@ func (request ProviderProxyTestRequest) input() (mgmt.ProviderProxyTestInput, bo
 
 func (request *ProviderProxyTestRequest) Normalize() {
 	request.ProviderID = strings.TrimSpace(request.ProviderID)
-	request.BaseURL = strings.TrimSpace(request.BaseURL)
+	request.TargetURL = strings.TrimSpace(request.TargetURL)
 	request.ProxyURL = strings.TrimSpace(request.ProxyURL)
 }
 

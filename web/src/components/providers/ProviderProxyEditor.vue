@@ -8,7 +8,6 @@ import {
   type ProxyHeaderDraft,
   type ProxyScheme,
 } from '../../providerProxy'
-import type { ProxyTestFeedback } from '../../providerProxyTest'
 import Icon from '../Icon.vue'
 import FieldHelp from '../FieldHelp.vue'
 import ToggleSwitch from '../ToggleSwitch.vue'
@@ -26,10 +25,6 @@ const props = defineProps<{
   busy: boolean
   // 已保存代理用户名或密码时，说明如何沿用、修改或删除。
   savedCredentials: boolean
-  // 测试需要访问服务商接口地址，未填写时不可用。
-  canTest: boolean
-  testing: boolean
-  feedback: ProxyTestFeedback | null
 }>()
 const emit = defineEmits<{ test: [] }>()
 const draft = computed(() => props.draft)
@@ -109,20 +104,11 @@ function removeHeader(index: number) {
           spellcheck="false"
           :disabled="busy"
         />
-        <button
-          type="button"
-          class="button"
-          :disabled="busy || testing || !canTest"
-          :title="t(canTest ? 'providers.proxyTestHint' : 'providers.proxyTestEndpointRequired')"
-          @click="emit('test')"
-        >
-          {{ t(testing ? 'providers.proxyTesting' : 'providers.proxyTest') }}
+        <button type="button" class="button" :disabled="busy" @click="emit('test')">
+          {{ t('providers.proxyTest') }}
         </button>
         <p v-if="savedCredentials" class="proxy-url-note">
           {{ t('providers.proxyCredentialKeepHint') }}
-        </p>
-        <p class="proxy-url-note" role="status" :class="feedback && `is-${feedback.tone}`">
-          {{ feedback?.text }}
         </p>
       </div>
     </div>
@@ -258,18 +244,6 @@ function removeHeader(index: number) {
   font-size: var(--font-size-small);
   line-height: 1.5;
   overflow-wrap: anywhere;
-}
-.proxy-url-note:empty {
-  display: none;
-}
-.proxy-url-note.is-success {
-  color: #27845a;
-}
-.proxy-url-note.is-warning {
-  color: var(--color-warning-text);
-}
-.proxy-url-note.is-error {
-  color: var(--color-danger);
 }
 .proxy-headers-head {
   display: flex;
